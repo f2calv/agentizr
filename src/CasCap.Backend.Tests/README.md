@@ -14,6 +14,7 @@ Document and logging cases run in both configurations; Release proves the publis
 | --- | ---: | ---: |
 | `AdministrationAccessTests` | 5 | 14 |
 | `AdministrationSetupServiceTests` | 3 | 5 |
+| `AgentDefinitionChangesTests` | 5 | 7 |
 | `AgentDefinitionEvaluatorTests` | 4 | 6 |
 | `AgentExecutionCoordinatorTests` | 7 | 12 |
 | `AgentRuntimeAuthorizationTests` | 4 | 6 |

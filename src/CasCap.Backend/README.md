@@ -761,6 +761,13 @@ delegations, across a run and all of its sub-agents; further calls return an err
 model answers with what it has. Tracked defaults permit only local Ollama and no MCP/service
 tools.
 
+Definition publication accepts `agent`, `provider`, optional `realtime`, and optional
+`metadataFilters`. Filters use at most 32 named keys, each with 1–32 nonempty exact string values.
+They are validated and retained in the immutable snapshot and active definition; an empty object
+explicitly removes them. When updating a snapshot, preserve its existing filters and other settings
+in the publication payload. Snapshot `name` and `version` come from the request envelope, not the
+payload.
+
 `AgentRuntimeConfig.SessionCompaction` sets the session compaction policy per provider name for
 every tenant, and `TenantAgentConfig.SessionCompaction` replaces an entry for one tenant. Each
 `SessionCompactionConfig` strips tool calls and results on every run, trims the history to

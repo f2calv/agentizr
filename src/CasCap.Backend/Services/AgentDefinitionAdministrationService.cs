@@ -128,6 +128,7 @@ internal sealed class AgentDefinitionAdministrationService(
             Agent = validatedPayload.Agent,
             Provider = validatedPayload.Provider with { ApiKey = null },
             Realtime = validatedPayload.Realtime,
+            MetadataFilters = validatedPayload.MetadataFilters,
         };
         try
         {
@@ -389,6 +390,10 @@ internal sealed class AgentDefinitionAdministrationService(
             return "Definition must contain non-null agent and provider objects.";
         if (!policyConfig.Value.SupportedSchemaVersions.Contains(schemaVersion))
             return $"Schema version {schemaVersion} is not supported.";
+        if (payload.MetadataFilters is null)
+            return "Metadata filters cannot be null.";
+        if (KnowledgeMetadata.ValidateFilters(payload.MetadataFilters).FirstOrDefault() is { } filterError)
+            return filterError.ErrorMessage ?? "Metadata filters are invalid.";
         if (!string.IsNullOrWhiteSpace(payload.Provider.ApiKey))
             return "Provider credentials are not permitted in definitions.";
         if (!string.IsNullOrWhiteSpace(payload.Agent.InstructionsSource))

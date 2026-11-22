@@ -9,7 +9,7 @@ internal static class AgentDefinitionChanges
     /// <summary>The label for a version with no earlier version to compare with.</summary>
     public const string InitialVersion = "initial version";
 
-    private static readonly string[] Sections = ["agent", "provider", "realtime"];
+    private static readonly string[] Sections = ["agent", "provider", "realtime", "metadataFilters"];
 
     private static readonly Dictionary<string, string> Labels = new(StringComparer.Ordinal)
     {
@@ -20,6 +20,7 @@ internal static class AgentDefinitionChanges
         ["provider.modelName"] = "model",
         ["provider.reasoningEffort"] = "reasoning effort",
         ["realtime"] = "realtime",
+        ["metadataFilters"] = "metadata filters",
     };
 
     /// <summary>Returns readable labels of the changed properties, in definition order.</summary>
@@ -36,7 +37,8 @@ internal static class AgentDefinitionChanges
         {
             var before = GetProperty(previous.RootElement, section);
             var after = GetProperty(current.RootElement, section);
-            if (section == "realtime" || before?.ValueKind != JsonValueKind.Object || after?.ValueKind != JsonValueKind.Object)
+            if (section is "realtime" or "metadataFilters"
+                || before?.ValueKind != JsonValueKind.Object || after?.ValueKind != JsonValueKind.Object)
             {
                 if (!AreEqual(before, after))
                     changes.Add(Label(section, null));

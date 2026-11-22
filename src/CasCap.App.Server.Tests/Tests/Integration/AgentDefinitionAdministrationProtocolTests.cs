@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using System.Text.Json;
 
 namespace CasCap.IntegrationTests;
@@ -70,6 +71,73 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task DefinitionLifecycle_PreservesMetadataFiltersAndAllowsExplicitRemoval()
+    {
+        using var httpClient = factory.CreateClient();
+        var client = new AgentDefinitionAdminClient(httpClient);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var filters = new Dictionary<string, string[]>
+        {
+            ["topic"] = ["language"],
+            ["level"] = ["beginner", "intermediate"],
+        };
+        var published = await client.PublishAsync(
+            "metadata-assistant",
+            CreateMetadataPublishRequest("filtered", filters),
+            cancellationToken);
+        Assert.Equivalent(filters, published.Definition.GetProperty("metadataFilters")
+            .Deserialize<Dictionary<string, string[]>>());
+        Assert.True(await client.ActivateAsync(
+            "metadata-assistant", "filtered",
+            new ActivateAgentDefinitionRequest { ChangeReason = "activate filters" }, cancellationToken));
+        var active = await client.GetActiveAsync("metadata-assistant", cancellationToken);
+        Assert.NotNull(active);
+        Assert.Equivalent(filters, active.Definition.GetProperty("metadataFilters")
+            .Deserialize<Dictionary<string, string[]>>());
+
+        await client.PublishAsync(
+            "metadata-assistant",
+            CreateMetadataPublishRequest("unfiltered", []),
+            cancellationToken);
+        Assert.True(await client.ActivateAsync(
+            "metadata-assistant", "unfiltered",
+            new ActivateAgentDefinitionRequest { ChangeReason = "remove filters" }, cancellationToken));
+        var unfiltered = await client.GetActiveAsync("metadata-assistant", cancellationToken);
+        Assert.NotNull(unfiltered);
+        Assert.Empty(unfiltered.Definition.GetProperty("metadataFilters").EnumerateObject());
+        var historical = await client.GetVersionAsync("metadata-assistant", "filtered", cancellationToken);
+        Assert.NotNull(historical);
+        Assert.Equivalent(filters, historical.Definition.GetProperty("metadataFilters")
+            .Deserialize<Dictionary<string, string[]>>());
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("empty-values")]
+    [InlineData("blank-key")]
+    public async Task PublishDefinition_RejectsInvalidMetadataFilters(string scenario)
+    {
+        using var httpClient = factory.CreateClient();
+        Dictionary<string, string[]>? filters = scenario switch
+        {
+            "null" => null,
+            "empty-values" => new() { ["topic"] = [] },
+            "blank-key" => new() { [""] = ["language"] },
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
+        };
+        using var response = await httpClient.PostAsJsonAsync(
+            "/api/v1/agents/metadata-assistant/definitions",
+            CreateMetadataPublishRequest($"invalid-{scenario}", filters),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(problem);
+        Assert.Contains(nameof(PublishAgentDefinitionRequest.Definition), problem.Errors.Keys);
     }
 
     [Fact]
@@ -334,6 +402,19 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
         Assert.Equal(HttpStatusCode.Created, publishResponse.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, activateResponse.StatusCode);
     }
+
+    private static PublishAgentDefinitionRequest CreateMetadataPublishRequest(
+        string version,
+        Dictionary<string, string[]>? filters) =>
+        AgentDefinitionTestData.CreatePublishRequest(version) with
+        {
+            Definition = JsonSerializer.SerializeToElement(new
+            {
+                agent = AgentDefinitionTestData.CreateAgent("metadata-assistant"),
+                provider = AgentDefinitionTestData.CreateProvider(),
+                metadataFilters = filters,
+            }, JsonSerializerOptions.Web),
+        };
 
     private static PublishAgentDefinitionRequest CreateUnsafePublishRequest(string scenario)
     {

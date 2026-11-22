@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace CasCap.Tests.Unit;
 
-/// <summary>Verifies that editor drafts carry the optional realtime section without dropping or inventing it.</summary>
+/// <summary>Verifies that editor drafts preserve optional realtime settings and document metadata filters.</summary>
 [Trait("Category", "Generation")]
 public sealed class DefinitionDraftRealtimeTests
 {
@@ -11,7 +11,8 @@ public sealed class DefinitionDraftRealtimeTests
         {
           "agent": { "name": "Tutor", "provider": "example", "tools": [] },
           "provider": { "type": "AzureOpenAI", "modelName": "example-model" },
-          "realtime": { "provider": "example-realtime", "deployment": "example-deployment" }
+          "realtime": { "provider": "example-realtime", "deployment": "example-deployment" },
+          "metadataFilters": { "topic": ["language"] }
         }
         """;
 
@@ -23,6 +24,7 @@ public sealed class DefinitionDraftRealtimeTests
 
         Assert.True(draft.TryCreatePayload(form, out var payload, out var error), error);
         Assert.Equal("example-deployment", payload.GetProperty("realtime").GetProperty("deployment").GetString());
+        Assert.Equal("language", payload.GetProperty("metadataFilters").GetProperty("topic")[0].GetString());
     }
 
     [Fact]
@@ -34,6 +36,7 @@ public sealed class DefinitionDraftRealtimeTests
 
         Assert.True(draft.TryCreatePayload(form, out var payload, out var error), error);
         Assert.False(payload.TryGetProperty("realtime", out _));
+        Assert.Equal("language", payload.GetProperty("metadataFilters").GetProperty("topic")[0].GetString());
     }
 
     [Theory]
@@ -47,5 +50,17 @@ public sealed class DefinitionDraftRealtimeTests
 
         Assert.False(draft.TryCreatePayload(form, out _, out var error));
         Assert.StartsWith(expectedError, error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    public void InvalidMetadataFilters_AreRejected(string metadataJson)
+    {
+        using var document = JsonDocument.Parse($$"""
+            { "agent": {}, "provider": {}, "metadataFilters": {{metadataJson}} }
+            """);
+
+        Assert.Throws<FormatException>(() => DefinitionDraft.FromDefinition(document.RootElement));
     }
 }

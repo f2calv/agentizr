@@ -23,6 +23,9 @@ Everything below is specific to this repository.
   select the active version through a separate tenant-and-agent-qualified pointer.
 - Keep publication and activation separate: publication appends an inactive immutable snapshot;
   activation alone advances the pointer and appends actor/reason audit history.
+- Treat `metadataFilters` as part of the immutable definition in publication, editor drafts and
+  change summaries. Preserve unedited filters and validate explicit replacements; an empty object
+  clears them.
 - Protect definition reads, publication and activation with separate scopes. Derive tenant,
   publisher and activation actor identity from validated claims, never request DTOs.
 - Use Redis only for definition caching and revision-qualified durable-state payload caching. Provider
