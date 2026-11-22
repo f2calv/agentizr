@@ -38,6 +38,12 @@ public sealed class AdministrationApiClient(HttpClient httpClient, Administratio
                 + (string.IsNullOrWhiteSpace(collection) ? string.Empty : $"&collection={Uri.EscapeDataString(collection)}"),
             cancellationToken);
 
+    /// <summary>Saves document access and answer retention with antiforgery and an observed policy revision.</summary>
+    public Task<ApiResult<DocumentPolicyResponse>> SaveDocumentPolicyAsync(
+        string appId, string collectionId, string documentId, DocumentPolicyRequest request, CancellationToken cancellationToken) =>
+        SendMutationAsync<DocumentPolicyResponse>(HttpMethod.Put,
+            DocumentCatalogueRoutes.PolicyPath(appId, collectionId, documentId), request, cancellationToken);
+
     /// <summary>Reads source synchronization settings/progress without returning source coordinates.</summary>
     public Task<ApiResult<DocumentSynchronizationResponse>> GetDocumentSynchronizationAsync(
         string appId, CancellationToken cancellationToken) =>

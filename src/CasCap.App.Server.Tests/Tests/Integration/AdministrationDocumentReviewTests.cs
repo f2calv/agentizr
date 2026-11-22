@@ -147,6 +147,62 @@ public sealed partial class AdministrationDocumentReviewTests : IAsyncLifetime
             Assert.Null(item.JobId);
     }
 
+    [Fact]
+    public async Task DocumentPolicy_SavesIndependentChoicesWithoutPreparationAndRejectsStaleEdits()
+    {
+        using var http = await ClientAsync();
+        var client = new AdministrationApiClient(http, new AdministrationSessionState());
+        var page = await client.GetDocumentsAsync("tenant-a", null, 1, 25, Token);
+        var original = Assert.Single(page.Value!.Items).Policy;
+        Assert.False(original.PublicReference);
+        Assert.False(original.AllowConversationRetention);
+        await using var db = _database.CreateDbContext();
+        var preparation = JsonSerializer.Serialize(await db.DocumentIngestionJobs.AsNoTracking().SingleAsync(Token));
+        var source = await db.KnowledgeDocuments.AsNoTracking().SingleAsync(Token);
+        var request = new DocumentPolicyRequest { Revision = original.Revision, PublicReference = false, AllowConversationRetention = true };
+        var saved = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId, request, Token);
+        Assert.True(saved.IsSuccess);
+        Assert.False(saved.Value!.PublicReference);
+        Assert.True(saved.Value.AllowConversationRetention);
+        Assert.Equal(original.Revision + 1, saved.Value.Revision);
+        var stale = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId,
+            request with { PublicReference = true }, Token);
+        Assert.Equal(ApiStatus.Conflict, stale.Status);
+        var unchanged = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId,
+            request with { Revision = saved.Value.Revision }, Token);
+        Assert.Equal(saved.Value, unchanged.Value);
+        var publicReference = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId,
+            request with { Revision = saved.Value.Revision, PublicReference = true }, Token);
+        Assert.True(publicReference.IsSuccess);
+        Assert.Equal(preparation, JsonSerializer.Serialize(await db.DocumentIngestionJobs.AsNoTracking().SingleAsync(Token)));
+        var updated = await db.KnowledgeDocuments.AsNoTracking().SingleAsync(Token);
+        Assert.Equal(source.ETag, updated.ETag);
+        Assert.Equal(source.Sequencer, updated.Sequencer);
+        Assert.Equal(source.UpdatedAtUtc, updated.UpdatedAtUtc);
+        Assert.Empty(await db.DocumentIndexingJobs.ToArrayAsync(Token));
+        Assert.Equal(1, _provider.Submissions);
+        Assert.Equal(1, _provider.ModelCalls);
+        var refreshed = await client.GetDocumentsAsync("tenant-a", null, 1, 25, Token);
+        Assert.Equal(publicReference.Value, Assert.Single(refreshed.Value!.Items).Policy);
+        Assert.Equal(ApiStatus.NotFound, (await client.SaveDocumentPolicyAsync("default",
+            _source.CollectionId, _source.DocumentId, request, Token)).Status);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"publicReference":true,"revision":0}""")]
+    [InlineData("""{"publicReference":true,"allowConversationRetention":true,"revision":-1}""")]
+    public async Task DocumentPolicy_RequiresExplicitChoicesAndValidRevision(string json)
+    {
+        using var http = await ClientAsync();
+        using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        using var response = await http.PutAsync(
+            DocumentCatalogueRoutes.PolicyPath("tenant-a", _source.CollectionId, _source.DocumentId), content, Token);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await using var db = _database.CreateDbContext();
+        Assert.Equal(0, (await db.KnowledgeDocuments.SingleAsync(Token)).PolicyRevision);
+    }
+
     [Theory]
     [InlineData("page=0")]
     [InlineData("page=10001")]
@@ -174,6 +230,9 @@ public sealed partial class AdministrationDocumentReviewTests : IAsyncLifetime
                 AdministrationSignInWebApplicationFactory.OtherAppAdministrator);
         using var preview = await http.GetAsync(Path(DocumentReviewRoutes.Source), Token);
         using var catalogue = await http.GetAsync(AdministrationRoutes.Format(DocumentCatalogueRoutes.Documents, "tenant-a"), Token);
+        using var policy = await http.PutAsJsonAsync(
+            DocumentCatalogueRoutes.PolicyPath("tenant-a", _source.CollectionId, _source.DocumentId),
+            new DocumentPolicyRequest { PublicReference = true, AllowConversationRetention = true, Revision = 0 }, Token);
         using var read = await http.GetAsync(Path(DocumentReviewRoutes.Generation, "missing"), Token);
         using var write = await http.PostAsJsonAsync(Path(DocumentReviewRoutes.Generations), Request(), Token);
         using var selection = await http.PutAsJsonAsync(Path(DocumentReviewRoutes.ChunkReview, "missing"), SelectionRequest(), Token);
@@ -183,6 +242,7 @@ public sealed partial class AdministrationDocumentReviewTests : IAsyncLifetime
         using var indexingStatus = await http.GetAsync(Path(DocumentReviewRoutes.IndexingJobs, "missing") + "/missing-index", Token);
         Assert.Equal(status, preview.StatusCode);
         Assert.Equal(status, catalogue.StatusCode);
+        Assert.Equal(status, policy.StatusCode);
         Assert.Equal(status, read.StatusCode);
         Assert.Equal(status, write.StatusCode);
         Assert.Equal(status, selection.StatusCode);
@@ -208,10 +268,14 @@ public sealed partial class AdministrationDocumentReviewTests : IAsyncLifetime
         using var selection = await http.PutAsJsonAsync(Path(DocumentReviewRoutes.ChunkReview, "missing"), SelectionRequest(), Token);
         using var approval = await http.PutAsJsonAsync(Path(DocumentReviewRoutes.Approval, "missing"), ApprovalRequest(), Token);
         using var indexing = await http.PostAsJsonAsync(Path(DocumentReviewRoutes.IndexingJobs, "missing"), IndexingRequest(), Token);
+        using var policy = await http.PutAsJsonAsync(
+            DocumentCatalogueRoutes.PolicyPath("tenant-a", _source.CollectionId, _source.DocumentId),
+            new DocumentPolicyRequest { PublicReference = true, AllowConversationRetention = true, Revision = 0 }, Token);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, selection.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, approval.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, indexing.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, policy.StatusCode);
         await using var db = _database.CreateDbContext();
         Assert.Empty(await db.DocumentMarkdownGenerations.ToArrayAsync(Token));
     }

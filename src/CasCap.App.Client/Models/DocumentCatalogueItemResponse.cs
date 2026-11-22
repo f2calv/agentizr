@@ -38,4 +38,8 @@ public sealed record DocumentCatalogueItemResponse
     /// <summary>Gets one current-source immutable review identity, not necessarily the newest, if present.</summary>
     /// <example>null</example>
     public string? StoredGenerationId { get; init; }
+
+    /// <summary>Gets the document's independently editable access and conversation-retention settings.</summary>
+    /// <example>{"publicReference":false,"allowConversationRetention":false,"revision":0}</example>
+    public DocumentPolicyResponse Policy { get; init; } = new();
 }

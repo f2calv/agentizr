@@ -28,6 +28,7 @@ public sealed class PersistenceModelTests
             "20261030121900_DocumentVectorIndexing",
             "20261111042918_RealtimeCallRecords",
             "20261112032521_DefinitionArchiving",
+            "20261122035334_DocumentAccessAndRetention",
         ];
 
         Assert.Equal("CasCap.Data", typeof(AgentRuntimeDbContext).Assembly.GetName().Name);

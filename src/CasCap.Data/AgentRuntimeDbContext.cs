@@ -144,6 +144,9 @@ public sealed partial class AgentRuntimeDbContext(
             entity.Property(item => item.Status).HasColumnName("status").HasMaxLength(30);
             entity.Property(item => item.UpdatedAtUtc).HasColumnName("updated_at_utc");
             entity.Property(item => item.LastSeenSyncId).HasColumnName("last_seen_sync_id");
+            entity.Property(item => item.PublicReference).HasColumnName("public_reference").HasDefaultValue(false);
+            entity.Property(item => item.AllowConversationRetention).HasColumnName("allow_conversation_retention").HasDefaultValue(false);
+            entity.Property(item => item.PolicyRevision).HasColumnName("policy_revision").HasDefaultValue(0);
             entity.HasAlternateKey(item => new { item.TenantId, item.CollectionId, item.Id })
                 .HasName("ak_knowledge_documents_tenant_collection_id");
         });
