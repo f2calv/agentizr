@@ -39,7 +39,8 @@ public sealed class DocumentKnowledgeService
 
     /// <summary>Searches only if the configured binding still matches the one authorized for the call.</summary>
     internal async Task<DocumentKnowledgeOutcome> SearchBoundAsync(
-        string agentName, SearchKnowledgeRequest request, DocumentKnowledgeBindingConfig? expectedBinding, CancellationToken token)
+        string agentName, SearchKnowledgeRequest request, DocumentKnowledgeBindingConfig? expectedBinding, CancellationToken token,
+        bool publicOnly = false)
     {
         Validator.ValidateObject(request, new ValidationContext(request), validateAllProperties: true);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -56,7 +57,7 @@ public sealed class DocumentKnowledgeService
                     return new() { ValidationError = "The requested CEFR level exceeds the agent's knowledge grant." };
                 binding = binding with { MaximumCefrLevel = level };
             }
-            var generations = await _store!.ReadAsync(binding, deadline.Token);
+            var generations = await _store!.ReadAsync(binding, deadline.Token, publicOnly);
             if (generations.Count == 0)
                 return new() { Response = new() { Matches = [], EmbeddingInputTokens = 0 } };
             var profile = generations[0].Manifest.Profile;
@@ -75,7 +76,7 @@ public sealed class DocumentKnowledgeService
                 throw new InvalidDataException("Native query usage exceeds the configured input-token ceiling.");
             if (await BindingAsync(agentName, deadline.Token) != originalBinding)
                 return new();
-            var matches = await _store.SearchAsync(binding, generations, result.Vectors[0], request.MaximumResults, deadline.Token);
+            var matches = await _store.SearchAsync(binding, generations, result.Vectors[0], request.MaximumResults, deadline.Token, publicOnly);
             return new() { Response = new() { Matches = matches, EmbeddingInputTokens = result.InputTokens } };
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested && deadline.IsCancellationRequested)
@@ -100,13 +101,14 @@ public sealed class DocumentKnowledgeService
 
     /// <summary>Reads a passage only within the originally authorized binding when one is supplied.</summary>
     internal async Task<KnowledgePassageResponse?> ReadBoundPassageAsync(
-        string agentName, string indexJobId, int ordinal, DocumentKnowledgeBindingConfig? expectedBinding, CancellationToken token)
+        string agentName, string indexJobId, int ordinal, DocumentKnowledgeBindingConfig? expectedBinding, CancellationToken token,
+        bool publicOnly = false)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(_config.Value.TimeoutSeconds));
         var binding = await BindingAsync(agentName, deadline.Token);
         return binding is null || (expectedBinding is not null && binding != expectedBinding)
-            ? null : await _store!.ReadPassageAsync(binding, indexJobId, ordinal, deadline.Token);
+            ? null : await _store!.ReadPassageAsync(binding, indexJobId, ordinal, deadline.Token, publicOnly);
     }
 
     /// <summary>Checks the active definition and binding together for a realtime call.</summary>

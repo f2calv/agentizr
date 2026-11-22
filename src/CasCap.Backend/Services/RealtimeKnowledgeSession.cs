@@ -35,11 +35,14 @@ internal sealed class RealtimeKnowledgeSession(
         (Func<string, CancellationToken, Task<JsonObject>>)SearchAsync,
         ToolName, "Retrieves cited, reviewed A1 vocabulary evidence once per voice call, at the start of one lesson topic. No retries; reuse the evidence across turns.");
 
-    /// <summary>Gets the stable identity of the approved public-reference binding, or null for protected calls.</summary>
+    /// <summary>Gets the stable binding identity; current document policies determine retention separately.</summary>
     public string? RetentionPolicyId { get; init; }
 
     /// <summary>Captures the eligible corpus for replay and enables corpus revalidation for this retained call.</summary>
-    internal Func<CancellationToken, Task<string>>? CapturePublicCorpusAsync { get; init; }
+    internal Func<CancellationToken, Task<string?>>? CaptureRetentionCorpusAsync { get; init; }
+
+    /// <summary>Checks current public-reference access for callers without the private-search scope.</summary>
+    internal Func<CancellationToken, Task<bool>>? HasPublicReferenceAsync { get; init; }
 
     public Task<bool> IsCurrentAsync(CancellationToken token) => revalidate(_passages, token);
 

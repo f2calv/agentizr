@@ -23,6 +23,21 @@ GET {{baseUrl}}/admin/api/apps/{{appId}}/documents?collection={{collectionId}}&p
 Cookie: {{cookie}}
 Accept: application/json
 
+### Save document access and answer retention - expected 200; 400 invalid, 404 absent, 409 stale policy, 501 unavailable storage
+# @name saveDocumentPolicy
+# @note Updates only document policy metadata. Public reference allows authenticated tutor use without private-search scope, not anonymous file access. Retention permits saved document-derived answers. Copy revision from the exact document's catalogue policy before saving. No ingestion, embedding or publication is triggered. Changed policy prevents earlier conversation replay; stored text follows its existing expiry. Read the catalogue after an uncertain outcome, never automatically retry.
+PUT {{baseUrl}}/admin/api/apps/{{appId}}/documents/{{collectionId}}/{{documentId}}/policy HTTP/1.1
+Cookie: {{cookie}}
+X-XSRF-TOKEN: {{antiforgery}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "publicReference": false,
+  "allowConversationRetention": false,
+  "revision": 0
+}
+
 ### Read configured source synchronization progress - expected 200 or 501 when storage is unavailable
 # @name getDocumentSynchronization
 GET {{baseUrl}}/admin/api/apps/{{appId}}/documents/synchronization HTTP/1.1

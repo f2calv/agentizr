@@ -53,7 +53,7 @@ Document and logging cases run in both configurations; Release proves the publis
 | `SessionCompactionConfigTests` | 3 | 6 |
 | `TenantStateIsolationTests` | 2 | 2 |
 | `PersistenceModelTests` | 1 | 1 |
-| `RealtimeKnowledgeTests` | 10 | 25 |
+| `RealtimeKnowledgeTests` | 11 | 26 |
 | `RealtimeConversationTests` | 7 | 8 |
 
 Observed focused Release verification passed 76 offline cases across realtime knowledge,

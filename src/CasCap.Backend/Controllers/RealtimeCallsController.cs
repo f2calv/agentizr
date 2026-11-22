@@ -19,7 +19,7 @@ public sealed class RealtimeCallsController(RealtimeCallService realtimeCallSvc)
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<Results<Ok<RealtimeCapabilitiesResponse>, NotFound>> GetCapabilitiesAsync(
         string agentName, CancellationToken cancellationToken) =>
-        await realtimeCallSvc.GetCapabilitiesAsync(agentName, cancellationToken) is { } capabilities
+        await realtimeCallSvc.GetCapabilitiesAsync(agentName, cancellationToken, User) is { } capabilities
             ? TypedResults.Ok(capabilities)
             : TypedResults.NotFound();
 

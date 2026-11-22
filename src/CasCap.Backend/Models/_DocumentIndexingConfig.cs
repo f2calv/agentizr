@@ -232,7 +232,8 @@ public sealed record DocumentIndexingCollectionConfig : IValidatableObject
     [Required, StringLength(200, MinimumLength = 1)]
     public string CollectionId { get; init; } = string.Empty;
 
-    /// <summary>Gets the operator-approved access classification; existing collections remain private.</summary>
+    /// <summary>Gets the classification stored in immutable index snapshots, not current document access.</summary>
+    /// <remarks>Retained for existing manifest integrity. Edit access and answer retention through document administration.</remarks>
     // Keep existing private manifest hashes stable when the classification is omitted.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     [JsonConverter(typeof(JsonStringEnumConverter<DocumentCollectionAccess>))]

@@ -139,6 +139,16 @@ not that processing has run. **Preview** or **Stored snapshot** appears
 only when the source has a finished, released review-required job. The server rechecks ownership
 and current-source fences for every review operation; a catalogue link is not an authorization grant.
 
+Each row also has **Public reference** and **Allow conversation retention**, followed by
+**Save policy** and the confirmed saved settings. These independent choices default to off.
+Public reference permits authenticated tutor use without private-search permission, not anonymous
+download of the file. Retention permits saved answers incorporating the document; it does not
+persist raw tool payloads. Unsaved edits are protected from navigation/refresh, and a stale save
+requires refreshing rather than automatically replaying the mutation.
+Saving updates only document metadata and takes effect without reingestion, reindexing, embedding,
+deployment configuration or a restart. Normal review/publication remains necessary for search.
+See [Resume eligibility and policy changes](realtime-conversations.md#knowledge-boundary).
+
 Catalogue technical details and the review's source metadata pair bold labels with their values
 in two columns. Long identifiers, hashes and source sequences wrap inside the value column.
 The raw source state describes admission separately from the preparation job state; a source

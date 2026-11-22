@@ -101,10 +101,10 @@ public sealed partial class PostgresAdministrationDocumentReviewTests
         public string TenantId => tenantId;
     }
 
-    private sealed class KnowledgeDefinitions : IAgentDefinitionStore
+    private sealed class KnowledgeDefinitions(AgentDefinition? definition = null) : IAgentDefinitionStore
     {
         public ValueTask<AgentDefinition?> GetAsync(string agentName, CancellationToken cancellationToken) =>
-            ValueTask.FromResult<AgentDefinition?>(DocumentHybridPreparationTestData.Plan.Definition);
+            ValueTask.FromResult<AgentDefinition?>(definition ?? DocumentHybridPreparationTestData.Plan.Definition);
     }
 
     private sealed class KnowledgeCredential : TokenCredential

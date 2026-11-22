@@ -2,6 +2,7 @@ using CasCap.Client.Models;
 using CasCap.Client.Pages;
 using CasCap.Client.Constants;
 using CasCap.Client.Services;
+using CasCap.Client.Components;
 using System.Text.Json;
 using static CasCap.Tests.Integration.AdministrationComponentTestRenderer;
 
@@ -16,6 +17,34 @@ public sealed class AdministrationDocumentUiTests
     private const string Collection = "manuals";
     private const string Document = "example-document";
     private const string Job = "example-job";
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task DocumentPolicy_RendersIndependentSavedChoicesWithoutMutations(bool isPublic, bool retain)
+    {
+        using var handler = new Handler();
+        var html = await RenderAsync<DocumentPolicyEditor>(handler, new()
+        {
+            [nameof(DocumentPolicyEditor.AppId)] = App,
+            [nameof(DocumentPolicyEditor.Document)] = new DocumentCatalogueItemResponse
+            {
+                DocumentId = Document,
+                CollectionId = Collection,
+                FileName = "example.pdf",
+                SourceState = "Completed",
+                Policy = new() { PublicReference = isPublic, AllowConversationRetention = retain, Revision = 3 },
+            },
+        }, string.Empty);
+        Assert.Contains("Public reference", html, StringComparison.Ordinal);
+        Assert.Contains("Allow conversation retention", html, StringComparison.Ordinal);
+        Assert.Contains(isPublic ? "Saved: Public reference" : "Saved: Private", html, StringComparison.Ordinal);
+        Assert.Contains(retain ? "answer retention allowed" : "answer retention blocked", html, StringComparison.Ordinal);
+        Assert.Contains("Save policy", html, StringComparison.Ordinal);
+        Assert.Empty(handler.Requests);
+    }
 
     [Fact]
     public async Task Catalogue_UsesTypedReadsAndEscapesSourceNames()

@@ -47,7 +47,7 @@ public sealed class RealtimeCallService
 
     /// <summary>Reads realtime policy for the active tenant-scoped agent without starting a call.</summary>
     public async ValueTask<RealtimeCapabilitiesResponse?> GetCapabilitiesAsync(
-        string agentName, CancellationToken cancellationToken)
+        string agentName, CancellationToken cancellationToken, ClaimsPrincipal? caller = null)
     {
         var definition = await definitionStore.GetAsync(agentName, cancellationToken);
         if (definition is null)
@@ -55,23 +55,22 @@ public sealed class RealtimeCallService
 
         var voiceEnabled = definition.Realtime is not null;
         var knowledgeToolsEnabled = definition.Realtime is { } realtime && HasKnowledgeTools(realtime);
-        var knowledge = knowledgeToolsEnabled ? CreateKnowledgeSession(definition) : null;
+        var knowledge = knowledgeToolsEnabled ? CreateKnowledgeSession(definition, caller) : null;
         return new()
         {
             VoiceEnabled = voiceEnabled,
             KnowledgeToolsEnabled = knowledgeToolsEnabled,
-            RetentionAllowed = voiceEnabled && AllowsRetention(knowledgeToolsEnabled, knowledge),
+            RetentionAllowed = voiceEnabled && (!knowledgeToolsEnabled
+                || knowledge?.CaptureRetentionCorpusAsync is { } capture && await capture(cancellationToken) is not null),
         };
     }
 
     private static bool HasKnowledgeTools(AgentRealtimeConfig realtime) =>
         realtime.Tools.Contains(RealtimeKnowledgeSession.ToolName, StringComparer.Ordinal);
 
-    private RealtimeKnowledgeSession? CreateKnowledgeSession(AgentDefinition definition) =>
-        serviceProvider.GetRequiredService<RealtimeKnowledgeSessionFactory>().Create(tenantContext.TenantId, definition);
-
-    private static bool AllowsRetention(bool knowledgeToolsEnabled, RealtimeKnowledgeSession? knowledge) =>
-        !knowledgeToolsEnabled || knowledge?.RetentionPolicyId is not null;
+    private RealtimeKnowledgeSession? CreateKnowledgeSession(AgentDefinition definition, ClaimsPrincipal? caller) =>
+        serviceProvider.GetRequiredService<RealtimeKnowledgeSessionFactory>().Create(
+            tenantContext.TenantId, definition, caller is not null && AgentRuntimeAuthorization.HasPermission(caller, AgentRuntimePermissions.KnowledgeSearch));
 
     /// <summary>
     /// Starts a call from a client SDP offer, or returns <see langword="null"/> when the agent is unavailable or
@@ -90,18 +89,21 @@ public sealed class RealtimeCallService
         {
             if (caller?.Identity?.IsAuthenticated is not true)
                 return new() { IsKnowledgeForbidden = true };
-            knowledge = CreateKnowledgeSession(definition);
-            if (knowledge?.RetentionPolicyId is null
-                && !AgentRuntimeAuthorization.HasPermission(caller, AgentRuntimePermissions.KnowledgeSearch))
+            knowledge = CreateKnowledgeSession(definition, caller);
+            if (!AgentRuntimeAuthorization.HasPermission(caller, AgentRuntimePermissions.KnowledgeSearch)
+                && (knowledge?.HasPublicReferenceAsync is not { } hasPublic || !await hasPublic(cancellationToken)))
                 return new() { IsKnowledgeForbidden = true };
             if (knowledge is null)
                 return new() { IsProviderUnavailable = true };
         }
         if (!registry.HasCapacity)
             return new RealtimeCallOutcome { IsAtCapacity = true };
+        string? retentionCorpus = null;
+        if (retainConversation && knowledge?.CaptureRetentionCorpusAsync is { } capture)
+            retentionCorpus = await capture(cancellationToken);
         if ((conversationId is not null && !retainConversation)
-            || (retainConversation && (!AllowsRetention(knowledgeToolsEnabled, knowledge)
-                || (knowledge is not null && !await knowledge.IsCurrentAsync(cancellationToken)))))
+            || (retainConversation && knowledgeToolsEnabled
+                && (retentionCorpus is null || knowledge is null || !await knowledge.IsCurrentAsync(cancellationToken))))
             return new() { IsConversationUnavailable = true };
 
         var logger = loggerFactory.CreateLogger<RealtimeCallService>();
@@ -122,9 +124,9 @@ public sealed class RealtimeCallService
             if (retainConversation)
             {
                 var retentionIdentity = knowledge?.RetentionPolicyId;
-                if (knowledge?.CapturePublicCorpusAsync is { } capture)
+                if (retentionCorpus is not null)
                     retentionIdentity = DocumentPreparationIdentity.Digest("voice-reference-corpus-v1",
-                        retentionIdentity, await capture(cancellationToken));
+                        retentionIdentity, retentionCorpus);
                 conversation = await serviceProvider.GetRequiredService<RealtimeConversationStore>().OpenAsync(
                     tenantContext.TenantId, agentName, definition.Version, caller, conversationId, cancellationToken,
                     retentionIdentity);

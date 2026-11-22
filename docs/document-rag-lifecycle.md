@@ -170,9 +170,9 @@ tenant/agent binding. That binding's `MaximumCefrLevel` must be `A1`; other leve
 this pilot. `MaximumRealtimeDurationMinutes` defaults to 10 (range 1-30), and the smaller of this
 limit and the definition's duration ends the call. The immutable active definition must separately
 include `search_document_knowledge` in `realtime.tools`, preserving its other intended tool names.
-The authenticated caller needs `agent.realtime`. Private or unclassified collections also require
-`agent.knowledge.search`; an explicitly public-reference collection does not require the extra
-permission for in-call search. Standalone knowledge search and citation preview still require
+The authenticated caller needs `agent.realtime`. Private documents also require
+`agent.knowledge.search`; callers without it can retrieve only documents saved as public references.
+Standalone knowledge search and citation preview still require
 `agent.knowledge.search`, regardless of classification.
 No new Tutorizr MCP tool or realtime request field is needed. The local MAUI update accepts
 whitespace-separated scope entries in the existing `ApiScope` setting and splits them for MSAL,
@@ -231,8 +231,9 @@ speech-start, response-created and response-done events it checks the binding, a
 current cited sources without further embeddings. A failed check ends the controlled call as
 `ControlLost`; source/database unavailability is not permission to keep answering from old evidence.
 Passages and tool payloads are not added to durable call records, text-session history or logs.
-Knowledge-enabled calls are also excluded from opt-in durable voice conversation retention and
-true resume, including derived assistant history. Provider-side audio/transcripts are distinct
+Knowledge-enabled calls support opt-in retention and Resume only when the current document
+policies allow saving derived assistant history; see the [knowledge boundary](realtime-conversations.md#knowledge-boundary).
+Provider-side audio/transcripts are distinct
 from application retention; these checks do not prove immediate erasure of provider context.
 
 This is **not** preventive output validation: WebRTC audio flows directly from Azure and can already
@@ -777,19 +778,23 @@ Application rollback must not implicitly reactivate stale corpus data.
 
 ## Proposed Retrieval And Model Gates
 
-Collection indexing policies can declare `Access` as `Private` (the default) or
-`PublicReference`. Use `PublicReference` only for a collection whose entire contents are
-approved for reference use without individual document grants. Public availability alone does
-not establish reuse rights. This designation does not publish storage or grant access across
-tenants. Realtime uses the same process-lifetime collection policy as the knowledge store;
-restart affected runtimes to apply a classification change. Advance the collection revision and
-run the existing publication workflow before relying on the changed policy for retrieval.
+Document access and answer-retention settings are durable application data, edited on the
+**Documents** page. **Public reference** permits authenticated tutor use without the private-search
+scope; **Allow conversation retention** separately permits saved document-derived answers.
+Both default to off, including for existing documents after the additive policy migration.
+Public availability alone does not establish reuse rights; neither choice publishes storage or
+grants cross-tenant access.
 
-Set `Access: "PublicReference"` once in the operator-owned `DocumentIndexingConfig.Collections`
-entry for a dedicated reference corpus. All current and future documents in that collection
-inherit its access policy; there is no per-document access setting. Normal preparation, quality
-review, and publication still determine whether a document is searchable. Private collections
-keep their existing protected retrieval path.
+These edits do not change content, review or embedding identity, and make no preparation or
+inference calls. Existing published pointers and vectors remain intact and usable. Retrieval and
+citation reads enforce current document access; retained calls also track current policy revisions.
+See [knowledge retention and Resume](realtime-conversations.md#knowledge-boundary).
+
+The collection `Access` value remains only as a field in immutable indexing snapshots so existing
+manifest hashes can still be verified. It is not a current access grant; do not change collection
+`Access` or `Revision` to edit document permissions. Collection revisions continue to govern
+indexing rules, not the two admin controls. Normal preparation, quality review and publication
+still determine whether a document is searchable.
 
 The protected API now implements the bounded search/source portion below locally. Trusted learner
 policy, answering-model integration and end-to-end acceptance remain proposed.

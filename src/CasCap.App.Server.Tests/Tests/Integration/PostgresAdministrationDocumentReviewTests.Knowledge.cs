@@ -1,17 +1,31 @@
 using CasCap.Constants;
+using CasCap.Client.Models;
+using CasCap.Client.Services;
+using CasCap.Tests;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Logging.Abstractions;
+using System.Security.Claims;
 
 namespace CasCap.IntegrationTests;
 
 public sealed partial class PostgresAdministrationDocumentReviewTests
 {
     [Fact]
-    public async Task Knowledge_PublicReferenceInheritsCollectionAccessAndWithdrawalsChangeCorpusIdentity()
+    public async Task Knowledge_DocumentPolicyPreservesPublishedVectorsAndWithdrawalChangesCorpusIdentity()
     {
         var (store, binding, observed) = await PublishedKnowledgeAsync(access: DocumentCollectionAccess.PublicReference);
         var generation = Assert.Single(observed);
         var ordinal = generation.Manifest.Inputs[0].Chunk.Ordinal;
-        var initialCorpus = await store.PublicCorpusIdAsync(binding, Token);
+        using var http = await ClientAsync(_host);
+        var client = new AdministrationApiClient(http, new());
+        var saved = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId,
+            new() { Revision = 0, PublicReference = true, AllowConversationRetention = true }, Token);
+        Assert.True(saved.IsSuccess);
+        var initialCorpus = await store.RetentionCorpusIdAsync(binding, Token, publicOnly: true);
+        Assert.NotNull(initialCorpus);
+        Assert.True(await store.HasPublicReferenceAsync(binding, Token));
         Assert.NotNull(await store.ReadPassageAsync(binding, generation.JobId, ordinal, Token));
         Assert.Single(await store.SearchAsync(binding, observed, [1, 2, 3, 4, 5, 6, 7, 8], 1, Token));
 
@@ -24,9 +38,160 @@ public sealed partial class PostgresAdministrationDocumentReviewTests
             await transaction.CommitAsync(Token);
         }
 
-        Assert.NotEqual(initialCorpus, await store.PublicCorpusIdAsync(binding, Token));
+        Assert.Null(await store.RetentionCorpusIdAsync(binding, Token, publicOnly: true));
+        Assert.False(await store.HasPublicReferenceAsync(binding, Token));
         Assert.Empty(await store.SearchAsync(binding, observed, [1, 2, 3, 4, 5, 6, 7, 8], 3, Token));
         Assert.Null(await store.ReadPassageAsync(binding, generation.JobId, ordinal, Token));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Knowledge_PolicyChoicesAreIndependentAndNeverRebuildOrEmbed(bool isPublic, bool retain)
+    {
+        var (store, binding, observed) = await PublishedKnowledgeAsync();
+        var generation = Assert.Single(observed);
+        await using var db = _database.DbContextFactory.CreateDbContext();
+        var originalJob = System.Text.Json.JsonSerializer.Serialize(await db.DocumentIndexingJobs.AsNoTracking().SingleAsync(Token));
+        var originalVectors = await VectorFingerprintAsync(db);
+        var originalReceipts = await ReceiptJsonAsync(db);
+        using var http = await ClientAsync(_host);
+        var client = new AdministrationApiClient(http, new());
+        var result = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId,
+            new() { Revision = 0, PublicReference = isPublic, AllowConversationRetention = retain }, Token);
+        Assert.True(result.IsSuccess);
+        var current = Assert.Single(await store.ReadAsync(binding, Token));
+        Assert.Equal(generation.JobId, current.JobId);
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(generation.Manifest),
+            System.Text.Json.JsonSerializer.Serialize(current.Manifest));
+        Assert.Equal(isPublic, await store.HasPublicReferenceAsync(binding, Token));
+        Assert.Equal(retain, await store.RetentionCorpusIdAsync(binding, Token) is not null);
+        Assert.Equal(isPublic && retain, await store.RetentionCorpusIdAsync(binding, Token, publicOnly: true) is not null);
+        await using var services = new ServiceCollection().AddLogging()
+            .AddSingleton(store).AddSingleton<IOptionsMonitor<DocumentKnowledgeConfig>>(new PolicyKnowledgeOptions(binding))
+            .AddSingleton<RealtimeKnowledgeSessionFactory>().BuildServiceProvider();
+        var definition = DocumentHybridPreparationTestData.Plan.Definition with
+        {
+            Name = binding.AgentName,
+            Realtime = new()
+            {
+                Provider = "synthetic",
+                Endpoint = new Uri("https://example.com"),
+                Deployment = "synthetic",
+                Tools = [RealtimeKnowledgeSession.ToolName],
+            },
+        };
+        var calls = new RealtimeCallService(new KnowledgeDefinitions(definition), null!, null!,
+            new FixedTenantContext(binding.TenantId), null!, null!, Options.Create(new AgentRuntimeConfig()),
+            services, NullLoggerFactory.Instance);
+        var learner = new ClaimsPrincipal(new ClaimsIdentity([new Claim("scp", AgentRuntimePermissions.Realtime)], "synthetic"));
+        var capabilities = await calls.GetCapabilitiesAsync(binding.AgentName, Token, learner);
+        Assert.NotNull(capabilities);
+        Assert.True(capabilities.VoiceEnabled);
+        Assert.True(capabilities.KnowledgeToolsEnabled);
+        Assert.Equal(isPublic && retain, capabilities.RetentionAllowed);
+        learner.AddIdentity(new ClaimsIdentity([new Claim("scp", AgentRuntimePermissions.KnowledgeSearch)], "synthetic"));
+        Assert.Equal(retain, (await calls.GetCapabilitiesAsync(binding.AgentName, Token, learner))!.RetentionAllowed);
+        Assert.Equal(isPublic, await store.ReadPassageAsync(binding, generation.JobId,
+            generation.Manifest.Inputs[0].Chunk.Ordinal, Token, publicOnly: true) is not null);
+        Assert.Equal(originalJob, System.Text.Json.JsonSerializer.Serialize(await db.DocumentIndexingJobs.AsNoTracking().SingleAsync(Token)));
+        Assert.Equal(originalVectors, await VectorFingerprintAsync(db));
+        Assert.Equal(originalReceipts, await ReceiptJsonAsync(db));
+        Assert.Equal(1, _provider.Submissions);
+        Assert.Equal(1, _provider.ModelCalls);
+    }
+
+    [Fact]
+    public async Task Knowledge_PolicyRevocationBlocksOldCorpusEvenAfterReallowingRetention()
+    {
+        var (store, binding, _) = await PublishedKnowledgeAsync();
+        using var http = await ClientAsync(_host);
+        var client = new AdministrationApiClient(http, new());
+        var request = new DocumentPolicyRequest { Revision = 0, PublicReference = true, AllowConversationRetention = true };
+        var allowed = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId, request, Token);
+        Assert.True(allowed.IsSuccess);
+        var original = await store.RetentionCorpusIdAsync(binding, Token, publicOnly: true);
+        Assert.NotNull(original);
+        await using var services = new ServiceCollection().AddLogging().AddMetrics().AddOptions()
+            .AddSingleton(_database.DbContextFactory).AddSingleton(TimeProvider.System)
+            .AddSingleton<AgentRuntimeMetrics>().BuildServiceProvider();
+        var conversations = new RealtimeConversationStore(services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+        var caller = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("iss", "https://example.com/issuer"), new Claim("sub", "synthetic-learner")], "synthetic"));
+        Guid conversationId;
+        await using (var conversation = await conversations.OpenAsync(binding.TenantId, binding.AgentName,
+            "v1", caller, null, Token, original))
+        {
+            Assert.NotNull(conversation);
+            conversationId = conversation.Id;
+            await conversation.RecordAsync("answer", "assistant", "Synthetic reference answer", Token);
+        }
+        await using (var resumed = await conversations.OpenAsync(binding.TenantId, binding.AgentName,
+            "v1", caller, conversationId, Token, await store.RetentionCorpusIdAsync(binding, Token, publicOnly: true)))
+        {
+            Assert.NotNull(resumed);
+            Assert.Single(resumed.Conversation.Replay());
+        }
+        var revoked = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId,
+            request with { Revision = allowed.Value!.Revision, AllowConversationRetention = false }, Token);
+        Assert.True(revoked.IsSuccess);
+        Assert.Null(await store.RetentionCorpusIdAsync(binding, Token, publicOnly: true));
+        Assert.Null(await conversations.OpenAsync(binding.TenantId, binding.AgentName,
+            "v1", caller, conversationId, Token, await store.RetentionCorpusIdAsync(binding, Token, publicOnly: true)));
+        var restored = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId,
+            request with { Revision = revoked.Value!.Revision }, Token);
+        Assert.True(restored.IsSuccess);
+        Assert.NotEqual(original, await store.RetentionCorpusIdAsync(binding, Token, publicOnly: true));
+        Assert.Null(await conversations.OpenAsync(binding.TenantId, binding.AgentName,
+            "v1", caller, conversationId, Token, await store.RetentionCorpusIdAsync(binding, Token, publicOnly: true)));
+        Assert.Single(await store.ReadAsync(binding, Token));
+        await using var retained = _database.DbContextFactory.CreateDbContext();
+        Assert.Equal(1, await retained.AgentStates.CountAsync(Token));
+    }
+
+    [Fact]
+    public async Task Knowledge_AdditivePolicyMigrationPreservesHistoricalPublication()
+    {
+        var (store, binding, observed) = await PublishedKnowledgeAsync();
+        var generation = Assert.Single(observed);
+        await using var db = _database.DbContextFactory.CreateDbContext();
+        var vectors = await VectorFingerprintAsync(db);
+        var manifest = (await db.DocumentIndexingJobs.AsNoTracking().SingleAsync(Token)).ManifestJson;
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261112032521_DefinitionArchiving", Token);
+        // Historical tables retain their publication while the new document-policy columns are absent.
+        Assert.Equal(vectors, await VectorFingerprintAsync(db));
+        await migrator.MigrateAsync(cancellationToken: Token);
+        Assert.Equal(manifest, (await db.DocumentIndexingJobs.AsNoTracking().SingleAsync(Token)).ManifestJson);
+        Assert.Equal(vectors, await VectorFingerprintAsync(db));
+        var current = Assert.Single(await store.ReadAsync(binding, Token));
+        Assert.Equal(generation.JobId, current.JobId);
+        Assert.NotNull(await store.ReadPassageAsync(binding, generation.JobId, generation.Manifest.Inputs[0].Chunk.Ordinal, Token));
+        var policy = await db.KnowledgeDocuments.AsNoTracking().SingleAsync(Token);
+        Assert.False(policy.PublicReference);
+        Assert.False(policy.AllowConversationRetention);
+        Assert.Equal(0, policy.PolicyRevision);
+    }
+
+    private static Task<string> VectorFingerprintAsync(AgentRuntimeDbContext db) =>
+        db.Database.SqlQuery<string>($"""
+            SELECT md5(string_agg(job_id || ':' || ordinal::text || ':' || input_sha256 || ':' || embedding::text,
+                '|' ORDER BY job_id, ordinal)) AS "Value" FROM agent_runtime.document_index_vectors
+            """).SingleAsync(Token);
+
+    private sealed class PolicyKnowledgeOptions(DocumentKnowledgeBindingConfig binding) : IOptionsMonitor<DocumentKnowledgeConfig>
+    {
+        public DocumentKnowledgeConfig CurrentValue { get; } = new()
+        {
+            Enabled = true,
+            Bindings = [binding with { RealtimeEnabled = true, MaximumCefrLevel = "A1" }],
+        };
+
+        public DocumentKnowledgeConfig Get(string? name) => CurrentValue;
+
+        public IDisposable? OnChange(Action<DocumentKnowledgeConfig, string?> listener) => null;
     }
 
     [Fact]

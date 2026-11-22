@@ -77,25 +77,22 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
     }
 
     [Theory]
-    [InlineData(DocumentCollectionAccess.PublicReference, true)]
-    [InlineData(DocumentCollectionAccess.Private, false)]
-    public async Task Capabilities_ReportsRetentionForTheConfiguredCollection(DocumentCollectionAccess access, bool retention)
+    [InlineData(DocumentCollectionAccess.PublicReference)]
+    [InlineData(DocumentCollectionAccess.Private)]
+    public async Task Capabilities_CollectionAccessCannotGrantRetentionWithoutCurrentDocuments(DocumentCollectionAccess access)
     {
         using var configured = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             // The metadata probe needs neither PostgreSQL nor a working embedding provider.
             services.AddSingleton(provider => new RealtimeKnowledgeSessionFactory(
                 provider.GetRequiredService<IServiceScopeFactory>(), new CapabilityKnowledgeOptions(),
-                Options.Create(new DocumentIndexingConfig
-                {
-                    Enabled = true,
-                    Collections =
-                    [
-                        new() { TenantId = "default", CollectionId = "reference", Access = access, ProfileId = "example-profile" },
-                    ],
-                    Profiles = [new() { Id = "example-profile", Azure = new() }],
-                }),
                 provider.GetRequiredService<ILogger<RealtimeKnowledgeSessionFactory>>()));
+            var indexing = DocumentIndexingTestData.Config("default", "reference");
+            services.PostConfigure<DocumentIndexingConfig>(options =>
+            {
+                options.Collections.Add(indexing.Collections[0] with { Access = access });
+                options.Profiles.AddRange(indexing.Profiles);
+            });
         }));
         using var httpClient = configured.CreateClient();
         var before = factory.Handler.RequestCount;
@@ -106,7 +103,7 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
         var capabilities = await response.Content.ReadFromJsonAsync<RealtimeCapabilitiesResponse>(TestContext.Current.CancellationToken);
         Assert.NotNull(capabilities);
         Assert.True(capabilities.KnowledgeToolsEnabled);
-        Assert.Equal(retention, capabilities.RetentionAllowed);
+        Assert.False(capabilities.RetentionAllowed);
         Assert.Equal(before, factory.Handler.RequestCount);
     }
 

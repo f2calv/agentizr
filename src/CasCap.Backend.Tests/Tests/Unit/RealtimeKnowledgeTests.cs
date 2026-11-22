@@ -214,7 +214,7 @@ public sealed class RealtimeKnowledgeTests
         var monitor = new KnowledgeOptionsMonitor(new() { Enabled = variation != "disabled", Bindings = [binding] });
         await using var container = new ServiceCollection().BuildServiceProvider();
         var factory = new RealtimeKnowledgeSessionFactory(container.GetRequiredService<IServiceScopeFactory>(),
-            monitor, Options.Create(new DocumentIndexingConfig()), NullLogger<RealtimeKnowledgeSessionFactory>.Instance);
+            monitor, NullLogger<RealtimeKnowledgeSessionFactory>.Instance);
         var session = factory.Create("tenant-a", Definition());
         Assert.Equal(available, session is not null);
         if (session is not null)
@@ -225,13 +225,8 @@ public sealed class RealtimeKnowledgeTests
         }
     }
 
-    [Theory]
-    [InlineData("tenant-a", "collection-a", DocumentCollectionAccess.PublicReference, true)]
-    [InlineData("tenant-b", "collection-a", DocumentCollectionAccess.PublicReference, false)]
-    [InlineData("tenant-a", "collection-b", DocumentCollectionAccess.PublicReference, false)]
-    [InlineData("tenant-a", "collection-a", DocumentCollectionAccess.Private, false)]
-    public async Task Factory_SelectsPublicPolicyOnlyForTheExactTenantAndBoundCollection(
-        string tenant, string collection, DocumentCollectionAccess access, bool isPublic)
+    [Fact]
+    public async Task Factory_BindingIdentityDoesNotGrantRetentionWithoutCurrentDocumentStorage()
     {
         var definition = Definition();
         var binding = new DocumentKnowledgeBindingConfig
@@ -242,31 +237,19 @@ public sealed class RealtimeKnowledgeTests
             RealtimeEnabled = true,
             MaximumCefrLevel = "A1",
         };
-        var profile = new DocumentEmbeddingProfileConfig { Id = "example-profile", Azure = new() };
-        var policy = new DocumentIndexingCollectionConfig
-        {
-            TenantId = tenant,
-            CollectionId = collection,
-            Access = access,
-            ProfileId = profile.Id,
-        };
         var monitor = new KnowledgeOptionsMonitor(new() { Enabled = true, Bindings = [binding] });
         await using var container = new ServiceCollection().BuildServiceProvider();
         var factory = new RealtimeKnowledgeSessionFactory(container.GetRequiredService<IServiceScopeFactory>(),
-            monitor, Options.Create(new DocumentIndexingConfig
-            {
-                Enabled = true,
-                Collections = [policy],
-                Profiles = [profile],
-            }),
+            monitor,
             NullLogger<RealtimeKnowledgeSessionFactory>.Instance);
 
         var session = Assert.IsType<RealtimeKnowledgeSession>(factory.Create(binding.TenantId, definition));
-        Assert.Equal(isPublic, session.RetentionPolicyId is not null);
+        Assert.NotNull(session.RetentionPolicyId);
+        Assert.Null(await session.CaptureRetentionCorpusAsync!(Token));
+        Assert.False(await session.HasPublicReferenceAsync!(Token));
         Assert.Equal(session.RetentionPolicyId, factory.Create(binding.TenantId, definition)?.RetentionPolicyId);
         monitor.Value = monitor.Value with { Bindings = [binding with { MaximumRealtimeDurationMinutes = 6 }] };
-        if (isPublic)
-            Assert.NotEqual(session.RetentionPolicyId, factory.Create(binding.TenantId, definition)?.RetentionPolicyId);
+        Assert.NotEqual(session.RetentionPolicyId, factory.Create(binding.TenantId, definition)?.RetentionPolicyId);
         monitor.Value = monitor.Value with { Bindings = [binding with { CollectionId = "replacement" }] };
         Assert.False(await session.IsCurrentAsync(Token));
     }

@@ -429,7 +429,7 @@ management authorization, semantic/visual approval, embedding, activation or dep
 | Class or partial suite | Methods | Expanded cases |
 | --- | ---: | ---: |
 | [DocumentKnowledgeProtocolTests](Tests/Integration/DocumentKnowledgeProtocolTests.cs) | 2 | 6 |
-| [PostgresAdministrationDocumentReviewTests knowledge cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.Knowledge.cs) and [query cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.KnowledgeQueries.cs) | 6 | 18 |
+| [PostgresAdministrationDocumentReviewTests knowledge cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.Knowledge.cs) and [query cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.KnowledgeQueries.cs) | 10 | 25 |
 
 Observed focused Release results: **94 host/fake-provider cases** passed, covering knowledge HTTP
 validation and disabled/no-store responses, endpoint metadata, bearer-policy separation and the
@@ -545,6 +545,8 @@ Forged JSON tenant/actor/location/state cannot replace trusted metadata or creat
 Source lookup translation is checked offline with Npgsql, not by executing against PostgreSQL.
 Catalogue coverage adds tenant/collection filters, bounded paging, current-job availability,
 stored-generation discovery, revocation and no-store metadata without source URIs or plans.
+Document-policy cases verify independent public-reference/answer-retention choices, explicit
+required values, stale edits, unchanged preparation receipts and zero new provider calls.
 The [chunk-review cases](Tests/Integration/AdministrationDocumentReviewTests.ChunkReview.cs)
 prove explicit required members, exact revision bounds, snapshot-local exclusions, optional bounded
 notes, authenticated attribution, optimistic concurrency/idempotency and unchanged preparation
@@ -609,13 +611,15 @@ zero failed/skipped. Fixture database counts return to baseline and task-started
 #### Catalogue And Review Browser Coverage
 
 [`AdministrationDocumentUiTests`](Tests/Integration/AdministrationDocumentUiTests.cs) adds
-**14 methods / 41 cases**, tagged `Integration` and `DocumentReviewManagement`.
+**15 methods / 45 cases**, tagged `Integration` and `DocumentReviewManagement`.
 The shared [static renderer](Tests/Integration/AdministrationComponentTestRenderer.cs) also serves
 the existing definition UI tests. Synthetic HTTP verifies catalogue reads, escaped source names/
 Markdown, heading context, separate/nonempty notes, exact snapshots without storage controls,
 401/403/404/409/501 states, unsupported projections and honest empty-state wording.
 Stored-snapshot rendering additionally checks selection controls, counts, filters, escaped exclusion
 reasons and the explicit indexing block. These static checks do not prove checkbox clicks or dialogs.
+Policy rendering checks all four access/retention combinations and shows confirmed saved settings
+without issuing requests. The typed-client/HTTP cases separately exercise the actual save.
 The [selection-draft tests](Tests/Unit/DocumentChunkSelectionDraftTests.cs) add **two methods/cases**
 for default inclusion, edits/restoration, explanations, counts and all-excluded decisions without I/O.
 

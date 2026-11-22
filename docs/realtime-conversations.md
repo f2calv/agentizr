@@ -11,9 +11,9 @@ The [realtime architecture decision](adr-0002-realtime-voice-calls.md) owns call
 policy. It reports `voiceEnabled`, `knowledgeToolsEnabled` and `retentionAllowed` for the
 active definition in the caller's tenant, or 404 if there is no active definition. A known agent
 without voice returns all three flags as false. The response is not cacheable and the check does
-not start a call or invoke any provider or tool. The retention flag also considers the configured
-collection binding. It does not verify current publications, provider readiness, knowledge-search
-authorization, durable storage, or a specific conversation's eligibility.
+not start a call or invoke any provider or tool. For knowledge calls, the retention flag reads
+current published documents and their saved retention settings within the caller's knowledge
+access. It does not verify provider readiness or a specific conversation's eligibility.
 
 `POST /api/v1/agents/{agentName}/realtime/calls` accepts the existing `sdpOffer`, an opt-in
 `retainConversation` boolean (default false) and an optional `conversationId` GUID from an earlier
@@ -52,8 +52,9 @@ version, never the text-session codec, snapshots or text history.
   accidentally inherit incompatible previous context.
 - Voice reads bypass Redis, so expiry does not leave a cached transcript projection behind.
 
-No schema migration is required. Existing call records continue to store usage and summaries,
-not conversation text.
+Conversation text uses the existing state schema. The document-policy migration adds only
+access/retention fields to document metadata. Existing call records continue to store usage and
+summaries, not conversation text.
 
 ## Retention And Replay
 
@@ -78,19 +79,34 @@ Do not treat this feature as an unlimited transcript archive.
 
 ## Knowledge Boundary
 
-Only calls bound to an approved `PublicReference` collection can combine document knowledge with
-opt-in retention. Private or unclassified collections remain ineligible: their text could repeat
-evidence that requires a separate grant. A retained public-reference answer can repeat approved
-material, but raw passages and tool payloads are not retained.
+In the app's **Documents** page, save two independent choices for each document:
 
-The retained conversation records an identity tied to the tenant/agent binding, collection policy
-revision and embedding profile. Resume rejects a different identity. The runtime rechecks current
-policy before replay and at conversation events, and ends the call on a detected change. A newer
-persisted indexing policy also invalidates the earlier one. These are checks at event boundaries,
-not instantaneous revocation of text already sent to the voice provider. Retained public-reference
-calls are also bound to the eligible published corpus. A document withdrawal or republication that
-changes that corpus prevents replay; it does not erase stored transcript text.
-Older public-reference conversations without a corpus identity cannot be resumed.
+- **Public reference** lets authenticated realtime callers use that document without
+  `agent.knowledge.search`. Private documents still require that scope. This does not make Blob
+  Storage or the original file anonymously accessible, or grant access across tenants.
+- **Allow conversation retention** permits saving tutor answers incorporating that document.
+  Private documents may also allow retention for callers with the private-search scope.
+
+Both choices default to off. Saving them changes only document metadata, not sources, review
+snapshots, index manifests, published pointers or vectors. No ingestion, embedding, reindexing,
+deployment YAML edit or restart is needed. Normal review/publication is still required for search.
+For the A1 wordlist, enable both choices, save, and start a new retained call; its conversation
+reference can then be used for Resume.
+
+Retention requires a nonempty eligible corpus with retention enabled for every document available
+to that call. Callers without private-search permission search only public references, including
+when reauthorizing citations. Raw passages and tool payloads are never retained.
+
+The conversation identity includes the tenant/agent binding, available published generations and
+their document-policy revisions. The runtime reads current policy before replay and at conversation
+events. Changing a participating document's policy, withdrawing it or republishing it prevents old
+history from being replayed and ends a retained call at the next checked event boundary. Reallowing
+retention does not resurrect old conversations. These checks cannot recall text already sent to
+the voice provider.
+
+Policy changes do not immediately delete stored text; the existing 24-hour expiry and cleanup
+remain in force. Conversations created under the previous collection-only retention identity
+cannot be resumed. Existing indexed documents remain usable through the protected search path.
 
 ## Verification
 

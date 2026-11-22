@@ -25,7 +25,7 @@ secret. Do not weaken authorization to make an example work.
 | [realtime.http](realtime.http) | Inspect active definition policy without starting a call | `agent.realtime` |
 | [knowledge.http](knowledge.http) | Explicit bounded semantic search and protected current source previews | `agent.knowledge.search` |
 | [definitions.http](definitions.http) | Immutable publication/history, evaluation, activation/rollback and deactivation | `agent.definition.read`, `agent.definition.publish` or `agent.definition.activate`, per action |
-| [document-reviews.http](document-reviews.http) | Catalogue, synchronization, source preview, immutable snapshots, chunk selection and readiness assessments | Assigned app administrator's session cookie, plus antiforgery on POST/PUT; machine scopes do not qualify |
+| [document-reviews.http](document-reviews.http) | Catalogue, document access/retention policy, synchronization, source preview, immutable snapshots, chunk selection and readiness assessments | Assigned app administrator's session cookie, plus antiforgery on POST/PUT; machine scopes do not qualify |
 
 Document-review examples require enabled administration sign-in; preview/storage also requires
 existing finished review-required receipts. The catalogue lists admitted metadata, not every Blob.
@@ -42,6 +42,13 @@ ETag and latest review revision (zero before the first review). It appends authe
 history, preserving the snapshot; exclusions are zero-based candidate ordinals with optional
 500-character reasons. A stale revision/source returns 409. GET the generation after an uncertain
 outcome rather than automatically retrying. Selection never approves indexing or invokes providers.
+
+The document-policy PUT sends independent `publicReference` and `allowConversationRetention`
+booleans with the observed `policy.revision` from that document's catalogue entry. It changes only
+metadata, returning the saved policy with its current revision; unchanged choices keep the revision.
+Stale edits return 409, omitted choices or invalid revisions return 400. Policy changes neither
+reingest nor reembed documents; earlier retained conversations cannot replay after a participating
+policy revision changes. Refresh the catalogue after an uncertain response instead of retrying.
 
 The approval PUT requires a saved selection and its exact revision, plus the observed assessment
 revision (zero initially). Classification and provenance/content/safety attestations are explicit;
