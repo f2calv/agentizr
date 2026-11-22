@@ -436,8 +436,7 @@ FodyWeavers.xsd
 *.lock
 !charts/agentizr/Chart.lock
 manifest*
-appsettings.Local.json
-appsettings.Local.*.json
+appsettings.Local*.json
 appsettings.*.Local.json
 
 # Local sibling repositories used by Debug builds in isolated environments
