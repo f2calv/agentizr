@@ -35,14 +35,23 @@ public sealed class AdministrationDocumentUiTests
                 CollectionId = Collection,
                 FileName = "example.pdf",
                 SourceState = "Completed",
-                Policy = new() { PublicReference = isPublic, AllowConversationRetention = retain, Revision = 3 },
+                Policy = new()
+                {
+                    PublicReference = isPublic,
+                    AllowConversationRetention = retain,
+                    Revision = 3,
+                    Metadata = JsonSerializer.SerializeToElement(new { equipment = "<script>heat pump</script>" }),
+                },
             },
         }, string.Empty);
         Assert.Contains("Public reference", html, StringComparison.Ordinal);
         Assert.Contains("Allow conversation retention", html, StringComparison.Ordinal);
         Assert.Contains(isPublic ? "Saved: Public reference" : "Saved: Private", html, StringComparison.Ordinal);
         Assert.Contains(retain ? "answer retention allowed" : "answer retention blocked", html, StringComparison.Ordinal);
-        Assert.Contains("Save policy", html, StringComparison.Ordinal);
+        Assert.Contains("Save metadata and policy", html, StringComparison.Ordinal);
+        Assert.Contains("Document metadata (JSON object)", html, StringComparison.Ordinal);
+        Assert.Contains("heat pump", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<script>", html, StringComparison.Ordinal);
         Assert.Empty(handler.Requests);
     }
 

@@ -31,11 +31,31 @@ identity; they are not current document metadata or retrieval grants.
 New assessments do not need a tutor classification. Metadata-only edits change the existing
 document policy revision, not source, assessment or embedding revisions.
 
-Before rollout, publish a new version of every previously level-restricted agent definition with
-its explicit metadata filters. For example, an A2 tutor permits `["A1", "A2"]` for `cefrLevel`;
-a general assistant needs no CEFR filter. Do not infer policy from an agent's name.
-Apply the additive database migration through the existing finite migration role before the
-application rollout. This implementation does not authorize a live migration or deployment.
+The finite database migration role applies the additive schema/backfill first, then publishes and
+activates a new immutable version of each existing unfiltered definition with a configured legacy
+ceiling. An A2 binding becomes `{"cefrLevel":["A1","A2"]}`; an old realtime-enabled binding preserves
+its former fixed A1 restriction. General assistants without a legacy ceiling remain unfiltered.
+Activation checks the observed active version; conflicts fail the migration rather than widening
+access. A recorded activation makes the conversion one-time, including after a deliberate later
+removal of filters. Original definitions remain unchanged.
+
+`metadataFilters` is a root agent-definition property, edited through ordinary definition
+publication and activation. For example:
+
+```json
+{
+  "metadataFilters": {
+    "cefrLevel": ["A1", "A2"],
+    "language": ["de"]
+  }
+}
+```
+
+Use `{}` for a general assistant with no classification restrictions. Filters match exact
+top-level string values; the runtime has no CEFR ordering. Request filters intersect the definition
+and cannot broaden it. Legacy `MaximumCefrLevel` configuration is migration input only: retain it
+through the first successful migration, then remove it. Keep historical indexing classification
+configuration unchanged while its immutable manifests remain active.
 
 The first UI is a labelled JSON editor, not a schema registry or custom-form framework.
 Metadata contains public-safe classification data, never credentials or instructions.

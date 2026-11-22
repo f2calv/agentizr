@@ -25,7 +25,12 @@ public static partial class WebApplicationBuilderExtensions
         }
 
         builder.Services.AddDbContextFactory<AgentRuntimeDbContext>(options => options.UseNpgsql(EffectiveDatabaseConnectionString(config)));
-        builder.Services.AddScoped<AgentRuntimeDatabaseMigrator>();
+        builder.Services.AddScoped(services => new AgentRuntimeDatabaseMigrator(
+            services.GetRequiredService<ILogger<AgentRuntimeDatabaseMigrator>>(),
+            Options.Create(builder.Configuration.GetSection(DocumentKnowledgeConfig.ConfigurationSectionName)
+                .Get<DocumentKnowledgeConfig>() ?? new()),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<IDbContextFactory<AgentRuntimeDbContext>>()));
         return true;
     }
 

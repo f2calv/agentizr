@@ -1,4 +1,5 @@
 using CasCap.Client.Constants;
+using System.Text.Json.Serialization;
 
 namespace CasCap.Models;
 
@@ -59,17 +60,19 @@ public sealed record DocumentKnowledgeBindingConfig : IValidatableObject
     [Required, StringLength(200, MinimumLength = 1)]
     public string CollectionId { get; init; } = string.Empty;
 
-    /// <summary>Gets the maximum permitted reviewed document CEFR level.</summary>
-    [Required, StringLength(2, MinimumLength = 2)]
+    /// <summary>Gets the historical CEFR ceiling used only by the finite definition migration, not retrieval.</summary>
+    [MaxLength(2)]
     public string MaximumCefrLevel { get; init; } = string.Empty;
+
+    /// <summary>Gets captured definition-owned filters; not deployment configuration or a model-writable grant.</summary>
+    [JsonIgnore]
+    internal string MetadataFilterJson { get; init; } = "{}";
 
     /// <summary>Gets the captured query-token ceiling; every search sends at most one embedding input.</summary>
     [Range(1, 512)]
     public int MaximumQueryTokens { get; init; } = 128;
 
-    /// <summary>Gets whether an explicitly allowlisted realtime call may retrieve one A1 lesson topic.</summary>
-    // TODO: Replace the fixed A1 pilot with consumer-owned learner policy before multi-level sessions.
-    // A model-writable estimate cannot authorize scope; policy changes must retire old model context.
+    /// <summary>Gets whether an explicitly allowlisted realtime call may retrieve document evidence.</summary>
     public bool RealtimeEnabled { get; init; }
 
     /// <summary>Gets the maximum lifetime of a realtime call carrying retrieved evidence.</summary>
@@ -79,9 +82,7 @@ public sealed record DocumentKnowledgeBindingConfig : IValidatableObject
     /// <inheritdoc/>
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (!DocumentApprovalValues.CefrLevels.Contains(MaximumCefrLevel, StringComparer.Ordinal))
-            yield return new("A supported maximum CEFR level is required.");
-        if (RealtimeEnabled && MaximumCefrLevel != "A1")
-            yield return new("The bounded realtime pilot requires an operator-owned A1 ceiling.");
+        if (MaximumCefrLevel.Length > 0 && !DocumentApprovalValues.CefrLevels.Contains(MaximumCefrLevel, StringComparer.Ordinal))
+            yield return new("The historical migration ceiling must be a supported CEFR level or omitted.");
     }
 }

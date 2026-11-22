@@ -51,12 +51,11 @@ public sealed class DocumentKnowledgeService
             if (binding is null || (expectedBinding is not null && binding != expectedBinding))
                 return new();
             var originalBinding = binding;
-            if (request.MaximumCefrLevel is { } level)
-            {
-                if (!DocumentKnowledgeStore.AllowsLevel(binding.MaximumCefrLevel, level))
-                    return new() { ValidationError = "The requested CEFR level exceeds the agent's knowledge grant." };
-                binding = binding with { MaximumCefrLevel = level };
-            }
+            var filters = JsonSerializer.Deserialize<Dictionary<string, string[]>>(binding.MetadataFilterJson)!;
+            foreach (var (key, values) in request.MetadataFilters)
+                filters[key] = filters.TryGetValue(key, out var permitted)
+                    ? permitted.Intersect(values, StringComparer.Ordinal).ToArray() : values;
+            binding = binding with { MetadataFilterJson = JsonSerializer.Serialize(filters) };
             var generations = await _store!.ReadAsync(binding, deadline.Token, publicOnly);
             if (generations.Count == 0)
                 return new() { Response = new() { Matches = [], EmbeddingInputTokens = 0 } };
@@ -116,7 +115,7 @@ public sealed class DocumentKnowledgeService
         string agentName, string version, DocumentKnowledgeBindingConfig binding, CancellationToken token) =>
         _config.Value.Enabled && _store is not null
         && _config.Value.Bindings.SingleOrDefault(item => item.TenantId == _tenantContext.TenantId
-            && item.AgentName == agentName) == binding
+            && item.AgentName == agentName) == binding with { MetadataFilterJson = "{}" }
         && (await _definitionStore.GetAsync(agentName, token))?.Version == version;
 
     private async Task<DocumentKnowledgeBindingConfig?> BindingAsync(string agentName, CancellationToken token)
@@ -125,7 +124,12 @@ public sealed class DocumentKnowledgeService
             return null;
         var binding = _config.Value.Bindings.SingleOrDefault(item =>
             item.TenantId == _tenantContext.TenantId && item.AgentName == agentName);
-        return binding is not null && await _definitionStore.GetAsync(agentName, token) is not null ? binding : null;
+        var definition = binding is null ? null : await _definitionStore.GetAsync(agentName, token);
+        return definition is null ? null : binding! with
+        {
+            MetadataFilterJson = JsonSerializer.Serialize(definition.MetadataFilters.OrderBy(item => item.Key, StringComparer.Ordinal)
+                .ToDictionary(item => item.Key, item => item.Value)),
+        };
     }
 
 }

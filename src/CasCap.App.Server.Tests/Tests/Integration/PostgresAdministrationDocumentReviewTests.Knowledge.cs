@@ -224,6 +224,52 @@ public sealed partial class PostgresAdministrationDocumentReviewTests
                 '|' ORDER BY job_id, ordinal)) AS "Value" FROM agent_runtime.document_index_vectors
             """).SingleAsync(Token);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Knowledge_DefinitionMigrationPreservesHistoricalVersionsAndExistingCeilings(bool realtime)
+    {
+        var (_, binding, _) = await PublishedKnowledgeAsync();
+        var definitionStore = new PostgresAgentDefinitionStore(_database.DbContextFactory,
+            new FixedTenantContext(binding.TenantId), TimeProvider.System);
+        var definition = DocumentHybridPreparationTestData.Plan.Definition with { Name = binding.AgentName, Version = "historical" };
+        await definitionStore.PublishAsync(definition, 1, null, null, Token);
+        Assert.True(await definitionStore.ActivateAsync(binding.AgentName, definition.Version, null, null, Token));
+        var generic = definition with { Name = "general-assistant", Version = "generic" };
+        await definitionStore.PublishAsync(generic, 1, null, null, Token);
+        Assert.True(await definitionStore.ActivateAsync(generic.Name, generic.Version, null, null, Token));
+        await using var db = _database.DbContextFactory.CreateDbContext();
+        var historical = (await db.AgentDefinitionSnapshots.AsNoTracking()
+            .SingleAsync(item => item.AgentName == binding.AgentName, Token)).DefinitionJson;
+        var snapshots = await db.AgentDefinitionSnapshots.CountAsync(Token);
+        var activations = await db.AgentDefinitionActivations.CountAsync(Token);
+        var migrator = new AgentRuntimeDatabaseMigrator(NullLogger<AgentRuntimeDatabaseMigrator>.Instance,
+            Options.Create(new DocumentKnowledgeConfig
+            {
+                Enabled = true,
+                Bindings = [binding with { MaximumCefrLevel = "A2", RealtimeEnabled = realtime }],
+            }), TimeProvider.System, _database.DbContextFactory);
+        await migrator.MigrateAsync(Token);
+        var current = await definitionStore.GetAsync(binding.AgentName, Token);
+        Assert.NotNull(current);
+        Assert.NotEqual(definition.Version, current.Version);
+        Assert.Equal(realtime ? ["A1"] : ["A1", "A2"], current.MetadataFilters["cefrLevel"]);
+        Assert.Equal(generic.Version, (await definitionStore.GetAsync(generic.Name, Token))!.Version);
+        Assert.Equal(historical, (await db.AgentDefinitionSnapshots.AsNoTracking()
+            .SingleAsync(item => item.DefinitionVersion == definition.Version, Token)).DefinitionJson);
+        await migrator.MigrateAsync(Token);
+        Assert.Equal(snapshots + 1, await db.AgentDefinitionSnapshots.CountAsync(Token));
+        Assert.Equal(current.Version, (await definitionStore.GetAsync(binding.AgentName, Token))!.Version);
+        Assert.Equal(activations + 1, await db.AgentDefinitionActivations.CountAsync(Token));
+        var unfiltered = current with { Version = "explicitly-unfiltered", MetadataFilters = [] };
+        await definitionStore.PublishAsync(unfiltered, 1, null, null, Token);
+        Assert.True(await definitionStore.ActivateAsync(binding.AgentName, unfiltered.Version, null, null, Token));
+        await migrator.MigrateAsync(Token);
+        Assert.Equal(unfiltered.Version, (await definitionStore.GetAsync(binding.AgentName, Token))!.Version);
+        Assert.Equal(snapshots + 2, await db.AgentDefinitionSnapshots.CountAsync(Token));
+        Assert.Equal(activations + 2, await db.AgentDefinitionActivations.CountAsync(Token));
+    }
+
     private sealed class PolicyKnowledgeOptions(DocumentKnowledgeBindingConfig binding) : IOptionsMonitor<DocumentKnowledgeConfig>
     {
         public DocumentKnowledgeConfig CurrentValue { get; } = new()
@@ -371,7 +417,7 @@ public sealed partial class PostgresAdministrationDocumentReviewTests
     public async Task Knowledge_ReviewedDocumentLevelIsFilteredBeforeRanking(string reviewedLevel, bool permitted)
     {
         var (store, binding, observed) = await PublishedKnowledgeAsync(reviewedLevel);
-        var restricted = binding with { MaximumCefrLevel = "A1" };
+        var restricted = binding with { MetadataFilterJson = """{"cefrLevel":["A1"]}""" };
         var hits = await store.SearchAsync(restricted, observed, [1, 2, 3, 4, 5, 6, 7, 8], 1, Token);
         Assert.Equal(permitted ? 1 : 0, hits.Count);
         var generation = Assert.Single(observed);
@@ -398,6 +444,12 @@ public sealed partial class PostgresAdministrationDocumentReviewTests
                 await ExpireEmbeddingPacingAsync();
             }
             var store = new DocumentKnowledgeStore(Options.Create(settings), _database.DbContextFactory, indexing);
+            await using (var db = _database.DbContextFactory.CreateDbContext())
+            {
+                var document = await db.KnowledgeDocuments.SingleAsync(Token);
+                document.MetadataJson = System.Text.Json.JsonSerializer.Serialize(new { cefrLevel = reviewedLevel });
+                await db.SaveChangesAsync(Token);
+            }
             var binding = new DocumentKnowledgeBindingConfig
             {
                 TenantId = _source.TenantId,

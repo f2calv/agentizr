@@ -29,9 +29,9 @@ Document and logging cases run in both configurations; Release proves the publis
 | `DocumentChunkingTests` | 5 | 15 |
 | `DocumentEmbeddingProviderTests` | 3 | 16 |
 | `DocumentEmbeddingPacingTests` | 6 | 25 |
-| `DocumentIndexingConfigTests` | 6 | 51 |
-| `DocumentIndexingPlanTests` | 6 | 34 |
-| `DocumentKnowledgeTests` | 5 | 27 |
+| `DocumentIndexingConfigTests` | 7 | 53 |
+| `DocumentIndexingPlanTests` | 7 | 32 |
+| `DocumentKnowledgeTests` | 7 | 34 |
 | `DocumentKnowledgeClientTests` | 2 | 9 |
 | `DocumentIngestionAdmissionTests` | 9 | 20 |
 | `DocumentIngestionConfigTests` | 7 | 23 |

@@ -20,6 +20,13 @@ public sealed partial class PostgresAdministrationDocumentReviewTests
     public async Task Knowledge_QueryReusesAzureAndNeverSubmitsForInvalidOrEmptySearches(string variation, int submissions)
     {
         var (store, binding, _) = await PublishedKnowledgeAsync();
+        if (variation == "level")
+        {
+            await using var db = _database.DbContextFactory.CreateDbContext();
+            var document = await db.KnowledgeDocuments.SingleAsync(Token);
+            document.MetadataJson = """{"cefrLevel":"B1"}""";
+            await db.SaveChangesAsync(Token);
+        }
         if (variation == "tokens")
             binding = binding with { MaximumQueryTokens = 1 };
         async Task RevokeAsync()
@@ -66,16 +73,18 @@ public sealed partial class PostgresAdministrationDocumentReviewTests
             new(container, clients), new(container, clients));
         var service = new DocumentKnowledgeService(NullLogger<DocumentKnowledgeService>.Instance,
             Options.Create(new DocumentKnowledgeConfig { Enabled = true, Bindings = [binding] }),
-            new KnowledgeTenant(binding.TenantId), new KnowledgeDefinitions(), store, provider, new());
+            new KnowledgeTenant(binding.TenantId), new KnowledgeDefinitions(variation == "level"
+                ? DocumentHybridPreparationTestData.Plan.Definition with { MetadataFilters = new() { ["cefrLevel"] = ["A1"] } }
+                : null), store, provider, new());
         var outcome = await service.SearchAsync(binding.AgentName, new()
         {
             Query = "synthetic short query",
             MaximumResults = 2,
-            MaximumCefrLevel = variation == "level" ? "B1" : null,
+            MetadataFilters = variation == "level" ? new() { ["cefrLevel"] = ["B1"] } : [],
         }, Token);
         Assert.Equal(submissions, handler.Submissions);
         Assert.Equal(submissions * 2, handler.MetadataReads);
-        if (variation is "tokens" or "level")
+        if (variation == "tokens")
         {
             Assert.NotNull(outcome.ValidationError);
             Assert.Null(outcome.Response);
@@ -88,7 +97,7 @@ public sealed partial class PostgresAdministrationDocumentReviewTests
         else
         {
             Assert.NotNull(outcome.Response);
-            Assert.Equal(variation == "empty" ? 0 : 3, outcome.Response.EmbeddingInputTokens);
+            Assert.Equal(variation is "empty" or "level" ? 0 : 3, outcome.Response.EmbeddingInputTokens);
             if (variation == "success")
                 Assert.Equal(2, outcome.Response.Matches.Count);
             else

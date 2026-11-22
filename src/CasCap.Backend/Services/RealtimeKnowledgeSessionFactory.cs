@@ -13,14 +13,15 @@ internal sealed class RealtimeKnowledgeSessionFactory(
 {
     public RealtimeKnowledgeSession? Create(string tenantId, AgentDefinition definition, bool includePrivate = false)
     {
-        var binding = Binding(tenantId, definition.Name);
-        if (binding is not { RealtimeEnabled: true, MaximumCefrLevel: "A1" })
+        var binding = Binding(tenantId, definition);
+        if (binding is not { RealtimeEnabled: true })
             return null;
         string? retainedCorpusId = null;
         return new(TimeSpan.FromMinutes(binding.MaximumRealtimeDurationMinutes), SearchAsync, RevalidateAsync)
         {
             RetentionPolicyId = DocumentPreparationIdentity.Digest(
-                "voice-document-policy-v1", JsonSerializer.Serialize(binding, JsonSerializerOptions.Web), includePrivate.ToString()),
+                "voice-document-policy-v2", JsonSerializer.Serialize(binding, JsonSerializerOptions.Web),
+                binding.MetadataFilterJson, includePrivate.ToString()),
             CaptureRetentionCorpusAsync = CaptureRetentionCorpusAsync,
             HasPublicReferenceAsync = HasPublicReferenceAsync,
         };
@@ -54,7 +55,7 @@ internal sealed class RealtimeKnowledgeSessionFactory(
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             var service = CreateService(scope.ServiceProvider, tenantId);
-            return binding == Binding(tenantId, definition.Name)
+            return binding == Binding(tenantId, definition)
                 && await service.IsCurrentAsync(definition.Name, definition.Version, binding, token)
                 ? await service.SearchBoundAsync(definition.Name, request, binding, token, publicOnly: !includePrivate) : new();
         }
@@ -65,7 +66,7 @@ internal sealed class RealtimeKnowledgeSessionFactory(
             try
             {
                 deadline.CancelAfter(TimeSpan.FromSeconds(config.CurrentValue.TimeoutSeconds));
-                if (binding != Binding(tenantId, definition.Name))
+                if (binding != Binding(tenantId, definition))
                     return false;
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var service = CreateService(scope.ServiceProvider, tenantId);
@@ -95,9 +96,13 @@ internal sealed class RealtimeKnowledgeSessionFactory(
         }
     }
 
-    private DocumentKnowledgeBindingConfig? Binding(string tenantId, string agentName) =>
+    private DocumentKnowledgeBindingConfig? Binding(string tenantId, AgentDefinition definition) =>
         config.CurrentValue.Enabled ? config.CurrentValue.Bindings.SingleOrDefault(binding =>
-            binding.TenantId == tenantId && binding.AgentName == agentName) : null;
+            binding.TenantId == tenantId && binding.AgentName == definition.Name) is { } binding ? binding with
+            {
+                MetadataFilterJson = JsonSerializer.Serialize(definition.MetadataFilters.OrderBy(item => item.Key, StringComparer.Ordinal)
+                    .ToDictionary(item => item.Key, item => item.Value)),
+            } : null : null;
 
     private static DocumentKnowledgeService CreateService(IServiceProvider services, string tenantId)
     {

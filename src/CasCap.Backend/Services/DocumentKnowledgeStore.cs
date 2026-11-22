@@ -1,6 +1,4 @@
 using CasCap.AgentRuntime.Contracts.V1;
-using CasCap.Client.Constants;
-using CasCap.Client.Models;
 using CasCap.Constants;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
@@ -129,25 +127,22 @@ internal sealed class DocumentKnowledgeStore(
         var documents = await db.KnowledgeDocuments.AsNoTracking()
             .Where(document => document.TenantId == binding.TenantId && document.CollectionId == binding.CollectionId
                 && documentIds.Contains(document.Id))
-            .Select(document => new { document.Id, document.PolicyRevision, document.AllowConversationRetention })
+            .Select(document => new { document.Id, document.PolicyRevision, document.AllowConversationRetention, document.MetadataJson })
             .ToDictionaryAsync(document => document.Id, token);
+        var filters = JsonSerializer.Deserialize<Dictionary<string, string[]>>(binding.MetadataFilterJson)
+            ?? throw new InvalidDataException("The captured metadata filters are empty.");
         foreach (var job in jobs)
         {
             var manifest = await indexingStore.CurrentManifestAsync(db, job, token);
             if (manifest is null)
                 continue;
-            var assessmentJson = await db.DocumentApprovals.AsNoTracking()
-                .Where(item => item.TenantId == binding.TenantId && item.GenerationId == manifest.GenerationId
-                    && item.Revision == manifest.AssessmentRevision)
-                .Select(item => item.AssessmentJson).SingleAsync(token);
-            var assessment = JsonSerializer.Deserialize<DocumentApprovalRequest>(assessmentJson, JsonSerializerOptions.Web)
-                ?? throw new InvalidDataException("The saved document assessment is empty.");
-            if (assessment.CefrLevel is not { } level || !AllowsLevel(binding.MaximumCefrLevel, level))
+            var document = documents[job.DocumentId];
+            var metadata = JsonSerializer.Deserialize<JsonElement>(document.MetadataJson);
+            if (!KnowledgeMetadata.Matches(metadata, filters))
                 continue;
             if (validateVectors)
                 await DocumentVectorStore.ValidateAsync(db, job.Id, manifest, token);
-            var document = documents[job.DocumentId];
-            result.Add(new(job.Id, manifest, level)
+            result.Add(new(job.Id, manifest, metadata)
             {
                 PolicyRevision = document.PolicyRevision,
                 AllowConversationRetention = document.AllowConversationRetention,
@@ -155,11 +150,6 @@ internal sealed class DocumentKnowledgeStore(
         }
         return result;
     }
-
-    /// <summary>Checks ordered CEFR membership, never lexical ordering or an unrecognized level.</summary>
-    internal static bool AllowsLevel(string maximum, string level) =>
-        DocumentApprovalValues.CefrLevels.Contains(maximum, StringComparer.Ordinal)
-        && DocumentApprovalValues.CefrLevels.TakeWhile(value => value != maximum).Append(maximum).Contains(level, StringComparer.Ordinal);
 
     private static bool CanReturn(DocumentMarkdownChunk chunk) =>
         chunk.Body.Length is > 0 and <= 8_000 && chunk.SourceSpans.Count is > 0 and <= 64;
@@ -170,7 +160,7 @@ internal sealed class DocumentKnowledgeStore(
         DocumentId = generation.Manifest.DocumentId,
         ChunkOrdinal = chunk.Ordinal,
         SourceSha256 = generation.Manifest.SourceSha256,
-        CefrLevel = generation.CefrLevel,
+        Metadata = generation.Metadata,
         Text = chunk.Body,
         SourceSpans = chunk.SourceSpans.Select(span => new KnowledgeSourceSpan
         {

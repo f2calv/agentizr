@@ -24,8 +24,8 @@ public sealed class DocumentApprovalUiTests
             Assert.Contains("Save a chunk review", html, StringComparison.Ordinal);
         if (selected)
         {
-            Assert.Contains("No checkbox can bypass", html, StringComparison.Ordinal);
-            Assert.Contains("Highest reviewed CEFR", html, StringComparison.Ordinal);
+            Assert.Contains("Check figures, captions", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("CEFR", html, StringComparison.Ordinal);
         }
         if (saved)
         {
@@ -91,7 +91,7 @@ public sealed class DocumentApprovalUiTests
     }
 
     [Fact]
-    public async Task SavedManualAssessmentShowsSuccessfulPersistenceAndVisualBlocker()
+    public async Task SavedManualAssessmentDoesNotDisplayTutorSpecificClassification()
     {
         using var handler = new ReadOnlyHandler();
         var review = DocumentApprovalTestData.Review(true, true, current: true, approved: false);
@@ -99,11 +99,11 @@ public sealed class DocumentApprovalUiTests
         review = review with { Approval = review.Approval with { Assessment = assessment, Blockers = assessment.Blockers(1) } };
         var html = await RenderAsync<DocumentApproval>(handler, new() { [nameof(DocumentApproval.Review)] = review }, string.Empty);
         Assert.Contains("Assessment saved", html, StringComparison.Ordinal);
-        Assert.Contains("Readiness: blocked despite the saved approval request.", html, StringComparison.Ordinal);
-        Assert.Contains("Manual figure/caption/source associations", html, StringComparison.Ordinal);
-        Assert.Contains("No checkbox can bypass", html, StringComparison.Ordinal);
+        Assert.Contains("Readiness: approved.", html, StringComparison.Ordinal);
+        Assert.Contains("Check figures, captions", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("CEFR", html, StringComparison.Ordinal);
         Assert.Contains("Indexing authorization: not granted", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("Readiness: approved.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Highest CEFR", html, StringComparison.Ordinal);
         Assert.Equal(0, handler.RequestCount);
     }
 

@@ -170,7 +170,7 @@ public sealed partial class AdministrationDocumentReviewTests : IAsyncLifetime
         Assert.Equal(ApiStatus.Conflict, stale.Status);
         var unchanged = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId,
             request with { Revision = saved.Value.Revision }, Token);
-        Assert.Equal(saved.Value, unchanged.Value);
+        Assert.Equal(JsonSerializer.Serialize(saved.Value), JsonSerializer.Serialize(unchanged.Value));
         var publicReference = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId,
             request with { Revision = saved.Value.Revision, PublicReference = true }, Token);
         Assert.True(publicReference.IsSuccess);
@@ -183,7 +183,8 @@ public sealed partial class AdministrationDocumentReviewTests : IAsyncLifetime
         Assert.Equal(1, _provider.Submissions);
         Assert.Equal(1, _provider.ModelCalls);
         var refreshed = await client.GetDocumentsAsync("tenant-a", null, 1, 25, Token);
-        Assert.Equal(publicReference.Value, Assert.Single(refreshed.Value!.Items).Policy);
+        Assert.Equal(JsonSerializer.Serialize(publicReference.Value),
+            JsonSerializer.Serialize(Assert.Single(refreshed.Value!.Items).Policy));
         Assert.Equal(ApiStatus.NotFound, (await client.SaveDocumentPolicyAsync("default",
             _source.CollectionId, _source.DocumentId, request, Token)).Status);
     }
@@ -192,6 +193,8 @@ public sealed partial class AdministrationDocumentReviewTests : IAsyncLifetime
     [InlineData("{}")]
     [InlineData("""{"publicReference":true,"revision":0}""")]
     [InlineData("""{"publicReference":true,"allowConversationRetention":true,"revision":-1}""")]
+    [InlineData("""{"publicReference":true,"allowConversationRetention":true,"revision":0,"metadata":[]}""")]
+    [InlineData("""{"publicReference":true,"allowConversationRetention":true,"revision":0,"metadata":{"language":"de","language":"en"}}""")]
     public async Task DocumentPolicy_RequiresExplicitChoicesAndValidRevision(string json)
     {
         using var http = await ClientAsync();

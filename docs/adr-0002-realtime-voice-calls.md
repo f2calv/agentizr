@@ -91,9 +91,10 @@ version stays at 1. The section holds:
 Instructions are not duplicated: a call uses the definition's instructions. An agent without the
 section rejects realtime calls.
 
-The local [A1 knowledge pilot](document-rag-lifecycle.md#bounded-a1-realtime-pilot) optionally appends
+The local [document knowledge tool](document-rag-lifecycle.md#bounded-a1-realtime-pilot) optionally appends
 evidence-handling instructions and a `search_document_knowledge` tool. It requires an operator-owned
-A1 binding, and the caller's `agent.knowledge.search` grant for private documents. Document-level
+collection binding, optional definition-owned metadata filters, and the caller's
+`agent.knowledge.search` grant for private documents. Document-level
 public-reference and answer-retention choices are saved separately through administration;
 policy edits never require reembedding. Opt-in retention requires permission for every available
 document, as specified by the [knowledge boundary](realtime-conversations.md#knowledge-boundary). Its

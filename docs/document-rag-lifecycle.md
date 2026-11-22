@@ -103,8 +103,7 @@ merge fragment, not authorization to enable inference:
         {
           "TenantId": "example-tenant",
           "AgentName": "example-agent",
-          "CollectionId": "example-collection",
-          "MaximumCefrLevel": "A1"
+          "CollectionId": "example-collection"
         }
       ]
     }
@@ -114,7 +113,11 @@ merge fragment, not authorization to enable inference:
 
 Each agent has one configured collection; that collection's existing indexing policy chooses the
 profile. Requests contain only `query`, optional `maximumResults` (default 3, range 1-8) and optional
-`maximumCefrLevel`, which may narrow but never broaden the binding. The query has a 2,000-character
+`metadataFilters`, which may narrow but never broaden the active definition's filters.
+The definition's root `metadataFilters` maps top-level metadata keys to permitted string values
+(AND across keys, OR across values). Empty filters impose no classification requirement; an A2 tutor
+can explicitly permit `{"cefrLevel":["A1","A2"]}`. See the
+[metadata migration contract](document-metadata-plan.md). The query has a 2,000-character
 limit and a captured-token ceiling of 128 by default (binding range 1-512), additionally capped by
 the profile. The complete search deadline defaults to 30 seconds (range 1-120).
 Empty eligible corpora do not invoke embeddings. A nonempty search submits one input once, without
@@ -131,7 +134,7 @@ not cap aggregate requests, client retries or spend across replicas.
 The [knowledge store](../src/CasCap.Backend/Services/DocumentKnowledgeStore.cs) checks active pointers,
 current source/review/assessment/policy identity, exact included input hashes and vector dimensions.
 It releases the source mutation fence before HTTP, then reacquires it and revalidates the observed
-generations before ranking. Tenant, collection, profile and reviewed-document CEFR eligibility
+generations before ranking. Tenant, collection, profile, current access and document metadata eligibility
 precede exact cosine top-k, not a filter over global results. This baseline supports at most
 32 active documents per collection; exceeding the bound fails rather than silently truncating.
 Only complete bodies up to 8,000 UTF-16 code units with 1-64 source spans are eligible for delivery.
@@ -140,7 +143,7 @@ Source previews reauthorize the same generation and return 404 after withdrawal 
 Both surfaces emit `Cache-Control: no-store`; citations contain opaque identities, source hashes and
 physical-page/Markdown-block offsets, never signed URLs or internal endpoints.
 
-These are reviewed **document-level** CEFR filters, not word-level validation or a binding to the
+These are mutable **document-level** metadata filters, not word-level validation or a binding to the
 learner's progress profile. Passages remain untrusted data. The bounded realtime pilot below supplies
 one topic's evidence per call; trusted learner policy, general topic scheduling and live evaluation
 of grounded answers and abstention remain subsequent work.
@@ -161,13 +164,15 @@ The deployed [call-owned knowledge tool](../src/CasCap.Backend/Services/Realtime
 uses the existing protected search service, not another embedding implementation or a loop through
 the public HTTP endpoint. It sends at most one short-query embedding request per voice call.
 The model supplies only a topic, never a tenant, collection, model, CEFR level or result count.
-The server fixes A1 and at most three passages; invalid text is rejected before the attempt,
+The server applies definition-owned metadata filters and returns at most three passages;
+invalid text is rejected before the attempt,
 but an attempted search consumes the call's allowance even on provider failure or empty results.
 Different tool-call identifiers cannot authorize retries. Reuse the evidence across turns.
 
 The operator must enable `DocumentKnowledgeConfig` and set `RealtimeEnabled: true` on the existing
-tenant/agent binding. That binding's `MaximumCefrLevel` must be `A1`; other levels are rejected for
-this pilot. `MaximumRealtimeDurationMinutes` defaults to 10 (range 1-30), and the smaller of this
+tenant/agent binding. The shared tool is generic: the pilot's A1 restriction belongs in its active
+definition, not a runtime constant. Legacy ceilings are converted once by the finite migrator.
+`MaximumRealtimeDurationMinutes` defaults to 10 (range 1-30), and the smaller of this
 limit and the definition's duration ends the call. The immutable active definition must separately
 include `search_document_knowledge` in `realtime.tools`, preserving its other intended tool names.
 The authenticated caller needs `agent.realtime`. Private documents also require
@@ -192,7 +197,6 @@ These are illustrative merge fragments, not authorization to enable either featu
           "TenantId": "example-tenant",
           "AgentName": "example-tutor",
           "CollectionId": "example-vocabulary",
-          "MaximumCefrLevel": "A1",
           "MaximumQueryTokens": 128,
           "RealtimeEnabled": true,
           "MaximumRealtimeDurationMinutes": 10
@@ -348,11 +352,11 @@ flowchart TD
 
     subgraph consumption["5. Authorized retrieval and bounded realtime pilot"]
         Request["Current: authenticated consumer search API"]
-        Scope["Current: operator binding, document CEFR and per-request limits"]
+        Scope["Current: operator binding, definition metadata filters and per-request limits"]
         Query["Current: reuse existing Azure query embedding"]
         Search["Current: fenced eligibility filters before exact ranking and limit"]
         Evidence["Current: bounded passages and protected source previews"]
-        Model["Current: opt-in A1 realtime tool supplies call-owned evidence"]
+        Model["Current: opt-in document realtime tool supplies call-owned evidence"]
         Validate["Planned: grounding checks and strict tutoring output validation"]
         Answer(["Current: direct realtime audio; phone smoke reported"])
         Unavailable["Current: explicit retrieval failure; live abstention acceptance pending"]
@@ -409,15 +413,13 @@ The [review workbench](administration-frontend.md#document-catalogue-and-review)
 selection, then a document-level assessment. The assessment binds the current source, immutable
 snapshot and selection revision, with an authenticated audit record.
 
-- Classify document type, content language, optional edition and CEFR where applicable.
-  The current **Reviewed language** field means the document's content language, not the
-  language used to write the review.
+- Edit optional application-owned classification through the JSON metadata editor.
+  Metadata is independent of the immutable readiness assessment.
 - Explicitly attest provenance, included-content fidelity and safety; supply a rationale and
   request readiness approval. Missing attestations or an empty included selection block readiness.
-- Vocabulary lists and exam papers need reviewed CEFR. Classification is reviewer metadata today,
-  not an implemented trusted collection policy.
-- Device manuals remain blocked until figure/caption/source associations are implemented and
-  verified. A checkbox cannot substitute for those associations.
+- No document type or CEFR value is required by the shared runtime.
+- Verify essential figure/caption/source associations against the original; a text projection
+  does not establish visual fidelity. There is no automatic document-type blacklist.
 - A changed saved selection makes the assessment stale. Another snapshot does not inherit it.
   Source replacement/deletion revokes access to derived review content.
 
@@ -445,9 +447,10 @@ under `CasCap:DocumentIndexingConfig`. It defaults to `Enabled=false`, with empt
 
 - A profile with provider registration, model/revision, dimensions, cosine metric, exact snapshot
   tokenizer encoding/version and explicit per-input, total-token and included-chunk ceilings.
-- A tenant-qualified collection policy with revision, one trusted document type, language,
-  learning-content CEFR ceiling and profile reference. The first slice deliberately rejects
-  classification mismatches instead of guessing the type of a mixed collection.
+- A tenant-qualified collection policy with revision and profile reference. Historical type,
+  language and CEFR fields remain only for existing manifest identity; keep those values stable
+  while their publications remain active. Current classification is mutable JSON metadata and
+  retrieval restrictions belong to the consuming definition.
 
 These settings are operator-owned, not supplied by the preflight caller. Invalid settings fail
 startup validation. Policy/profile contents are included in the manifest identity, so forgetting
@@ -700,9 +703,9 @@ and [server-side checks](https://github.com/ggml-org/llama.cpp/blob/master/tools
 
 ### Eligibility Authority
 
-Introduce tenant-qualified, versioned collection policy covering permitted document types,
-languages, required CEFR, visual requirements and embedding profile. Reviewer classification
-cannot override that policy: relabeling a manual as vocabulary must not bypass visual requirements.
+Use tenant-qualified, versioned collection policy for embedding profile and execution limits.
+Keep application classification in editable document JSON metadata and optional definition-owned
+filters. Readiness attestations concern the actual source, not a document-type label.
 Default to no indexing and require a separate confirmed indexing action.
 
 Bind that action and its durable job to:
@@ -802,11 +805,12 @@ policy, answering-model integration and end-to-end acceptance remain proposed.
 1. Authenticate the consumer and derive tenant context on the server. Add an explicit knowledge
    permission rather than treating agent execution permission as document-search authorization.
 2. Resolve the operator-owned tenant/agent collection binding, embedding profile and per-request
-   result/token/CEFR bounds. Arguments may narrow scope, never broaden it. Trusted learner/session
+   result/token bounds and active definition metadata filters. Arguments may narrow scope,
+   never broaden it. Trusted learner/session
    policy and aggregate spending allowances remain subsequent work.
 3. Generate a compatible query embedding. Apply tenant, allowed collections, current source,
-   generation, approval/policy revisions, deletion status and CEFR predicates in SQL before
-   ranking and `LIMIT`; do not fetch global top-k and filter afterward.
+   generation, approval/policy revisions, deletion status and metadata predicates before
+   exact ranking and `LIMIT`; do not fetch global top-k and filter afterward.
 4. Return bounded passages, relevance information and source/page/heading citations. Source
    expansion must use the same authorization. Page/Markdown provenance exists; precise PDF
    geometry and trustworthy visual highlights must not be invented.
@@ -820,8 +824,9 @@ policy, answering-model integration and end-to-end acceptance remain proposed.
    Validate citation/grounding behavior and prevent injected passages from becoming ordinary
    persisted chat messages. Generated answers can themselves quote sensitive source content.
 
-CEFR is cumulative using an ordered level mapping: A2 permits authorized A1+A2 material, not B1.
-Do not use lexical string comparison or trust a model-supplied level. Retrieval restriction alone
+Tutoring definitions explicitly list cumulative CEFR values: A2 permits A1+A2 material, not B1.
+The generic runtime performs exact string matching and knows no CEFR ordering.
+Do not trust a model-supplied level. Retrieval restriction alone
 does **not** make generated German level-safe. Strict tutoring needs versioned lexical/grammar
 policy and pre-delivery validation with bounded repair/abstention, including buffered streaming,
 as required by the ADR. A protected search API can be delivered before that learner-facing gate;

@@ -429,7 +429,14 @@ management authorization, semantic/visual approval, embedding, activation or dep
 | Class or partial suite | Methods | Expanded cases |
 | --- | ---: | ---: |
 | [DocumentKnowledgeProtocolTests](Tests/Integration/DocumentKnowledgeProtocolTests.cs) | 2 | 6 |
-| [PostgresAdministrationDocumentReviewTests knowledge cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.Knowledge.cs) and [query cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.KnowledgeQueries.cs) | 10 | 25 |
+| [PostgresAdministrationDocumentReviewTests knowledge cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.Knowledge.cs) and [query cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.KnowledgeQueries.cs) | 12 | 28 |
+
+Generic metadata validation passed **145 offline cases**, **16 UI/protocol cases**, and the native
+knowledge/assessment selection after correcting a fixture-wide count assertion. The final focused
+rerun passed **59 cases** covering immutable definition migration (including old realtime A1 scope
+and deliberate later filter removal), request/definition filter intersection, metadata rendering
+and HTTP policy validation. The full Debug solution builds with zero warnings/errors.
+Historical-assessment backfill and metadata edits preserve manifest/vector fingerprints.
 
 Observed focused Release results: **94 host/fake-provider cases** passed, covering knowledge HTTP
 validation and disabled/no-store responses, endpoint metadata, bearer-policy separation and the
@@ -553,7 +560,7 @@ notes, authenticated attribution, optimistic concurrency/idempotency and unchang
 artifacts. Snapshot deletion cascades to review records; source replacement/deletion revokes access.
 The [assessment cases](Tests/Integration/AdministrationDocumentReviewTests.Approval.cs) add
 version-bound readiness and withheld decisions, re-assessment after selection changes, explicit
-classification/CEFR and provenance/content/safety gates, permanently blocked manual visual gates,
+generic provenance/content/safety gates without mandatory CEFR or a manual-type blacklist,
 required JSON choices, revision bounds, forged-result rejection, field validation and corrupt
 selection rejection before insertion. No readiness assessment enables indexing or changes snapshot
 content, preparation receipts or job state.
@@ -618,18 +625,18 @@ Markdown, heading context, separate/nonempty notes, exact snapshots without stor
 401/403/404/409/501 states, unsupported projections and honest empty-state wording.
 Stored-snapshot rendering additionally checks selection controls, counts, filters, escaped exclusion
 reasons and the explicit indexing block. These static checks do not prove checkbox clicks or dialogs.
-Policy rendering checks all four access/retention combinations and shows confirmed saved settings
+Policy rendering checks all four access/retention combinations, labelled escaped JSON metadata and confirmed saved settings
 without issuing requests. The typed-client/HTTP cases separately exercise the actual save.
 The [selection-draft tests](Tests/Unit/DocumentChunkSelectionDraftTests.cs) add **two methods/cases**
 for default inclusion, edits/restoration, explanations, counts and all-excluded decisions without I/O.
 
 [`DocumentApprovalUiTests`](Tests/Integration/DocumentApprovalUiTests.cs) covers the saved-selection
 prerequisite, approved/blocked/withheld/stale readiness, escaped assessment metadata, the
-non-bypassable manual gate and server field messages. Successful saved-record visibility remains
+generic manual readiness with visual-fidelity caution and server field messages. Successful saved-record visibility remains
 separate from readiness and the fresh-assessment form; recorded attestations/rationale stay visible
 even when new checkboxes/rationale are reset.
 [`DocumentApprovalDraftTests`](Tests/Unit/DocumentApprovalDraftTests.cs) adds **one method/case**
-for fresh attestations/rationale with classification retained and source/selection/revision pinned.
+for fresh attestations/rationale and source/selection/revision pinned.
 
 The focused approval selection passed **185 cases**, zero failed/skipped: 97 SQLite HTTP,
 22 native PostgreSQL HTTP, 41 existing document UI, seven assessment UI, one assessment draft,

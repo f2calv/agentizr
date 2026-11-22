@@ -243,15 +243,15 @@ public sealed record DocumentIndexingCollectionConfig : IValidatableObject
     [Range(1, int.MaxValue)]
     public int Revision { get; init; }
 
-    /// <summary>Gets the one permitted trusted document classification.</summary>
-    [Required, MaxLength(40)]
+    /// <summary>Gets the historical manifest classification; current classification belongs in document metadata.</summary>
+    [MaxLength(40)]
     public string DocumentType { get; init; } = string.Empty;
 
-    /// <summary>Gets the permitted content language.</summary>
-    [Required, RegularExpression("^[a-z]{2}$")]
+    /// <summary>Gets the historical manifest language; current language belongs in document metadata.</summary>
+    [RegularExpression("^[a-z]{2}$")]
     public string Language { get; init; } = string.Empty;
 
-    /// <summary>Gets the highest permitted reviewed content level, required for learning collections.</summary>
+    /// <summary>Gets the historical manifest level ceiling; current retrieval filters belong to the agent definition.</summary>
     [MaxLength(2)]
     public string? MaximumCefrLevel { get; init; }
 
@@ -264,13 +264,9 @@ public sealed record DocumentIndexingCollectionConfig : IValidatableObject
     {
         if (!Enum.IsDefined(Access))
             yield return new("A supported document collection access classification is required.");
-        if (!DocumentApprovalValues.DocumentTypes.Contains(DocumentType, StringComparer.Ordinal))
-            yield return new("A supported trusted document classification is required.");
         if (MaximumCefrLevel is not null
             && !DocumentApprovalValues.CefrLevels.Contains(MaximumCefrLevel, StringComparer.Ordinal))
             yield return new("A supported maximum CEFR level is required.");
-        if (DocumentType is DocumentApprovalValues.Vocabulary or DocumentApprovalValues.ExamPaper && MaximumCefrLevel is null)
-            yield return new("Learning collections require an explicit maximum CEFR level.");
     }
 }
 

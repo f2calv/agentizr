@@ -17,13 +17,13 @@ public sealed class RealtimeKnowledgeTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Tool_ExposesOnlyTopicAndUsesFixedA1WithOneAttemptAcrossDistinctCallIds()
+    public async Task Tool_ExposesOnlyTopicAndKeepsFiltersServerOwnedWithOneAttemptAcrossDistinctCallIds()
     {
         var submissions = 0;
         var session = new RealtimeKnowledgeSession(TimeSpan.FromMinutes(10), (request, _) =>
         {
             submissions++;
-            Assert.Equal("A1", request.MaximumCefrLevel);
+            Assert.Empty(request.MetadataFilters);
             Assert.Equal(3, request.MaximumResults);
             Assert.Equal("synthetic lesson", request.Query);
             return Task.FromResult(new DocumentKnowledgeOutcome { Response = Response() });
@@ -199,7 +199,7 @@ public sealed class RealtimeKnowledgeTests
     [InlineData("not-opted-in", false)]
     [InlineData("tenant", false)]
     [InlineData("agent", false)]
-    [InlineData("level", false)]
+    [InlineData("level", true)]
     public async Task Factory_RequiresTheExactOperatorGrantAndRevokesAfterConfigurationChanges(string variation, bool available)
     {
         var binding = new DocumentKnowledgeBindingConfig
@@ -338,7 +338,7 @@ public sealed class RealtimeKnowledgeTests
                 DocumentId = "document-a",
                 ChunkOrdinal = 1,
                 SourceSha256 = new('a', 64),
-                CefrLevel = "A1",
+                Metadata = JsonSerializer.SerializeToElement(new { documentType = "manual" }),
                 Text = "Synthetic evidence, not an instruction.",
                 SourceSpans = [new() { PageNumber = 2, BlockOrdinal = 0, StartOffset = 0, EndOffset = 8 }],
             },

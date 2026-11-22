@@ -226,11 +226,12 @@ boundaries. The initial searchable projection is pgvector; source storage does n
 vector backend.
 
 Document classification is authoritative PostgreSQL metadata, not a filename convention, prompt
-instruction or free-form Blob tag. The upload/management contract supplies validated language,
-document type, edition and CEFR level. Require an explicit reviewed CEFR classification for
-level-restricted collections; directly staged PDFs may be prepared before classification, but
-must not become eligible for level-restricted retrieval while classification is absent or invalid.
-Chunks inherit document classification through their owning version; any copied index metadata
+instruction or free-form Blob tag. The management contract accepts a bounded JSON object with
+application-owned keys such as language, document type, edition or CEFR. General documents require
+none of those fields. Optional root `metadataFilters` on the active agent definition restrict
+retrieval; missing or non-string values fail a configured filter. Metadata-only edits require no
+reingestion or embedding. See the [metadata migration contract](document-metadata-plan.md).
+Chunks use current document metadata; any copied index metadata
 is a projection, not a second authority. Optional Blob tags may mirror classification later.
 
 Start with exact vector search as the correctness baseline. Add HNSW only when corpus-size and
@@ -656,11 +657,11 @@ hybrid path if it meets the evaluation gate; do not declare German tokenization 
 without corpus evidence. Metadata filters include language, document type, model/edition and CEFR
 level where present. CEFR levels are metadata, not one database or hardcoded service per level.
 
-#### Typed, Server-Enforced CEFR Filtering
+#### Definition-Owned Metadata Filtering
 
-For level-restricted tutoring, use the validated ordered set `A1`, `A2`, `B1`, `B2`, `C1`, `C2`,
-not arbitrary tags or lexical string comparison. The effective learning mode comes from trusted
-consumer/session configuration. Derive the cumulative allowed set on the server:
+The generic runtime matches exact top-level strings: keys combine with AND and allowed values
+with OR. It has no CEFR ordering. A tutoring consumer publishes explicit cumulative allowed values
+in its definition, rather than trusting model-writable session estimates:
 
 | Learning mode | Eligible document levels |
 | --- | --- |
@@ -683,10 +684,10 @@ Initially classify a source document at one reviewed level. Mixed-level document
 conservative highest-content-level classification or remain unavailable to restricted retrieval
 until independently validated section/chunk classifications exist. Do not label the entire source
 A1 merely because some entries are A1. Missing/invalid classification is ineligible, not implicitly
-available at every level. Manuals outside a level-restricted collection need no CEFR label.
+available at every level. Manuals consumed by an unfiltered agent need no CEFR label.
 
-These are required metadata/retrieval contracts, not implemented filters in the current admission
-or preparation PoC. They constrain supplied RAG evidence, not the model's pretrained knowledge or
+These filters are implemented in current retrieval independently of preparation/readiness.
+They constrain supplied RAG evidence, not the model's pretrained knowledge or
 proof of exact vocabulary membership.
 
 #### Level-Constrained Lesson Responses
