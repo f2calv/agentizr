@@ -2,12 +2,15 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Routing;
 using MudBlazor;
+using CasCap.AgentRuntime.Contracts.V1;
+using System.Text.Json;
 
 namespace CasCap.Client.Components;
 
 /// <summary>Edits two document policy choices through the existing administration client, never an ingestion operation.</summary>
 public partial class DocumentPolicyEditor(AdministrationApiClient apiClient, IDialogService dialogService) : CancellableComponentBase
 {
+    private static readonly JsonSerializerOptions MetadataOptions = new() { WriteIndented = true };
     private DocumentCatalogueItemResponse? _loaded;
     private DocumentPolicyResponse _saved = new();
     private EditContext? _context;
@@ -16,6 +19,8 @@ public partial class DocumentPolicyEditor(AdministrationApiClient apiClient, IDi
     private bool _busy;
     private bool _dirty;
     private ApiResult<DocumentPolicyResponse>? _result;
+    private string _metadata = "{}";
+    private string? _metadataError;
 
     /// <summary>Gets the app selected by the authorized catalogue.</summary>
     [Parameter, EditorRequired]
@@ -42,6 +47,8 @@ public partial class DocumentPolicyEditor(AdministrationApiClient apiClient, IDi
         _saved = Document.Policy;
         _publicReference = _saved.PublicReference;
         _retention = _saved.AllowConversationRetention;
+        _metadata = JsonSerializer.Serialize(_saved.Metadata, MetadataOptions);
+        _metadataError = null;
         _context = new(this);
         _dirty = false;
         _result = null;
@@ -61,8 +68,16 @@ public partial class DocumentPolicyEditor(AdministrationApiClient apiClient, IDi
 
     private Task ChangedAsync()
     {
-        _dirty = _publicReference != _saved.PublicReference || _retention != _saved.AllowConversationRetention;
+        _dirty = _publicReference != _saved.PublicReference || _retention != _saved.AllowConversationRetention
+            || _metadata != JsonSerializer.Serialize(_saved.Metadata, MetadataOptions);
         return DirtyChanged.InvokeAsync(_dirty);
+    }
+
+    private Task MetadataChangedAsync(string value)
+    {
+        _metadata = value;
+        _metadataError = null;
+        return ChangedAsync();
     }
 
     private Task SaveAsync() => RunAsync(async token =>
@@ -70,11 +85,31 @@ public partial class DocumentPolicyEditor(AdministrationApiClient apiClient, IDi
         _busy = true;
         try
         {
+            JsonElement metadata;
+            try
+            {
+                metadata = JsonSerializer.Deserialize<JsonElement>(_metadata);
+            }
+            catch (JsonException)
+            {
+                _metadataError = "Enter valid JSON metadata.";
+                return;
+            }
+            _metadataError = KnowledgeMetadata.Validate(metadata);
+            if (_metadataError is not null)
+                return;
             _result = await apiClient.SaveDocumentPolicyAsync(AppId, Document.CollectionId, Document.DocumentId,
-                new() { PublicReference = _publicReference, AllowConversationRetention = _retention, Revision = _saved.Revision }, token);
+                new()
+                {
+                    PublicReference = _publicReference,
+                    AllowConversationRetention = _retention,
+                    Revision = _saved.Revision,
+                    Metadata = metadata,
+                }, token);
             if (_result.IsSuccess)
             {
                 _saved = _result.Value!;
+                _metadata = JsonSerializer.Serialize(_saved.Metadata, MetadataOptions);
                 _dirty = false;
                 await DirtyChanged.InvokeAsync(false);
             }

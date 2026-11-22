@@ -35,7 +35,11 @@ Accept: application/json
 {
   "publicReference": false,
   "allowConversationRetention": false,
-  "revision": 0
+  "revision": 0,
+  "metadata": {
+    "documentType": "manual",
+    "equipmentType": "heat-pump"
+  }
 }
 
 ### Read configured source synchronization progress - expected 200 or 501 when storage is unavailable

@@ -16,7 +16,7 @@ partial class AgentRuntimeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261122035334_DocumentAccessAndRetention";
+    public override string LastMigrationId => "20261122044804_DocumentMetadata";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1186,6 +1186,13 @@ partial class AgentRuntimeDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("LastSeenSyncId")
                     .HasColumnType("uuid")
                     .HasColumnName("last_seen_sync_id");
+
+                b.Property<string>("MetadataJson")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("jsonb")
+                    .HasDefaultValue("{}")
+                    .HasColumnName("metadata_json");
 
                 b.Property<int>("PolicyRevision")
                     .ValueGeneratedOnAdd()

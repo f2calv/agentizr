@@ -2,6 +2,7 @@ using CasCap.AgentRuntime.Contracts.V1;
 using CasCap.Constants;
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
+using System.Text.Json;
 
 namespace CasCap.Tests.Unit;
 
@@ -9,6 +10,16 @@ namespace CasCap.Tests.Unit;
 [Trait("Category", "Indexing")]
 public sealed class DocumentKnowledgeTests
 {
+    [Theory]
+    [InlineData("{}", true)]
+    [InlineData("""{"equipment":{"model":"example"},"values":[1,true,null]}""", true)]
+    [InlineData("[]", false)]
+    [InlineData("null", false)]
+    [InlineData("""{"duplicate":1,"duplicate":2}""", false)]
+    [InlineData("""{"":1}""", false)]
+    public void Metadata_RequiresABoundedObjectWithUniqueKeys(string json, bool valid) =>
+        Assert.Equal(valid, KnowledgeMetadata.Validate(JsonSerializer.Deserialize<JsonElement>(json)) is null);
+
     [Theory]
     [InlineData("A1", "A1", true)]
     [InlineData("A1", "A2", false)]

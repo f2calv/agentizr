@@ -9,12 +9,15 @@
                      Label="Public reference" Disabled="_busy" />
         <MudCheckBox T="bool" Value="_retention" ValueChanged="RetentionChangedAsync"
                      Label="Allow conversation retention" Disabled="_busy" />
+        <MudTextField T="string" Value="_metadata" ValueChanged="MetadataChangedAsync" Label="Document metadata (JSON object)"
+                      Lines="5" MaxLength="16384" Disabled="_busy" Error="@(_metadataError is not null)" ErrorText="_metadataError" />
+        <MudText Typo="Typo.caption">Optional application attributes. Do not enter secrets or instructions.</MudText>
         <MudText Typo="Typo.caption">
             Saved: @(_saved.PublicReference ? "Public reference" : "Private"),
             @(_saved.AllowConversationRetention ? "answer retention allowed" : "answer retention blocked").
         </MudText>
         <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined" Disabled="@(_busy || !_dirty)">
-            Save policy
+            Save metadata and policy
         </MudButton>
         @if (_result is { IsSuccess: false })
         {

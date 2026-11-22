@@ -49,6 +49,9 @@ metadata, returning the saved policy with its current revision; unchanged choice
 Stale edits return 409, omitted choices or invalid revisions return 400. Policy changes neither
 reingest nor reembed documents; earlier retained conversations cannot replay after a participating
 policy revision changes. Refresh the catalogue after an uncertain response instead of retrying.
+Optional `metadata` replaces the saved JSON object; omission preserves it and `{}` clears it.
+Metadata uses the same revision check. Formatting/key-order-only edits do not increment the revision.
+It accepts nested JSON with at most 16 levels and 16384 characters, not credentials or instructions.
 
 The approval PUT requires a saved selection and its exact revision, plus the observed assessment
 revision (zero initially). Classification and provenance/content/safety attestations are explicit;

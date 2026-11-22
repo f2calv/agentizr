@@ -1,6 +1,8 @@
 using CasCap.Client.Models;
+using CasCap.AgentRuntime.Contracts.V1;
 using CasCap.Constants;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 
 namespace CasCap.Services;
 
@@ -43,6 +45,7 @@ public sealed class DocumentCatalogueAdministrationService
                 document.PublicReference,
                 document.AllowConversationRetention,
                 document.PolicyRevision,
+                document.MetadataJson,
                 SourceState = document.Status,
                 JobId = job == null ? null : job.Id,
                 JobState = job == null ? null : job.Status,
@@ -81,6 +84,7 @@ public sealed class DocumentCatalogueAdministrationService
                     PublicReference = row.PublicReference,
                     AllowConversationRetention = row.AllowConversationRetention,
                     Revision = row.PolicyRevision,
+                    Metadata = JsonSerializer.Deserialize<JsonElement>(row.MetadataJson),
                 },
             }).ToArray(),
         };
@@ -102,11 +106,15 @@ public sealed class DocumentCatalogueAdministrationService
             return new();
         if (document.PolicyRevision != request.Revision)
             return new() { IsConflict = true };
+        var metadata = request.Metadata is { } replacement ? KnowledgeMetadata.Canonicalize(replacement)
+            : KnowledgeMetadata.Canonicalize(JsonSerializer.Deserialize<JsonElement>(document.MetadataJson));
         if (document.PublicReference != request.PublicReference
-            || document.AllowConversationRetention != request.AllowConversationRetention)
+            || document.AllowConversationRetention != request.AllowConversationRetention
+            || metadata != KnowledgeMetadata.Canonicalize(JsonSerializer.Deserialize<JsonElement>(document.MetadataJson)))
         {
             document.PublicReference = request.PublicReference;
             document.AllowConversationRetention = request.AllowConversationRetention;
+            document.MetadataJson = metadata;
             document.PolicyRevision++;
             await db.SaveChangesAsync(token);
         }
@@ -118,6 +126,7 @@ public sealed class DocumentCatalogueAdministrationService
                 PublicReference = document.PublicReference,
                 AllowConversationRetention = document.AllowConversationRetention,
                 Revision = document.PolicyRevision,
+                Metadata = JsonSerializer.Deserialize<JsonElement>(document.MetadataJson),
             },
         };
     }

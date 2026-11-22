@@ -172,7 +172,50 @@ public sealed partial class PostgresAdministrationDocumentReviewTests
         var policy = await db.KnowledgeDocuments.AsNoTracking().SingleAsync(Token);
         Assert.False(policy.PublicReference);
         Assert.False(policy.AllowConversationRetention);
-        Assert.Equal(0, policy.PolicyRevision);
+        Assert.Equal(1, policy.PolicyRevision);
+        var metadata = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(policy.MetadataJson);
+        Assert.Equal("A1", metadata.GetProperty("cefrLevel").GetString());
+        Assert.Equal("de", metadata.GetProperty("language").GetString());
+        Assert.Equal("Vocabulary", metadata.GetProperty("documentType").GetString());
+    }
+
+    [Fact]
+    public async Task Knowledge_MetadataEditsPreserveVectorsAndInvalidateRetainedIdentity()
+    {
+        var (store, binding, observed) = await PublishedKnowledgeAsync();
+        await using var db = _database.DbContextFactory.CreateDbContext();
+        var vectors = await VectorFingerprintAsync(db);
+        var manifest = (await db.DocumentIndexingJobs.AsNoTracking().SingleAsync(Token)).ManifestJson;
+        using var http = await ClientAsync(_host);
+        var client = new AdministrationApiClient(http, new());
+        var request = new DocumentPolicyRequest { PublicReference = true, AllowConversationRetention = true, Revision = 0 };
+        var saved = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId, request, Token);
+        Assert.True(saved.IsSuccess);
+        var originalCorpus = await store.RetentionCorpusIdAsync(binding, Token);
+        var edited = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId, request with
+        {
+            Revision = saved.Value!.Revision,
+            Metadata = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
+                """{"equipment":{"kind":"heat-pump"},"model":"example-model"}"""),
+        }, Token);
+        Assert.True(edited.IsSuccess);
+        Assert.Equal(saved.Value.Revision + 1, edited.Value!.Revision);
+        Assert.NotEqual(originalCorpus, await store.RetentionCorpusIdAsync(binding, Token));
+        Assert.Equal("heat-pump", edited.Value.Metadata.GetProperty("equipment").GetProperty("kind").GetString());
+        var unchanged = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId, request with
+        {
+            Revision = edited.Value.Revision,
+            Metadata = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
+                """{ "model": "example-model", "equipment": { "kind": "heat-pump" } }"""),
+        }, Token);
+        Assert.True(unchanged.IsSuccess);
+        Assert.Equal(edited.Value.Revision, unchanged.Value!.Revision);
+        var stale = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId, request, Token);
+        Assert.Equal(ApiStatus.Conflict, stale.Status);
+        Assert.Equal(vectors, await VectorFingerprintAsync(db));
+        Assert.Equal(manifest, (await db.DocumentIndexingJobs.AsNoTracking().SingleAsync(Token)).ManifestJson);
+        Assert.Equal(Assert.Single(observed).JobId, Assert.Single(await store.ReadAsync(binding, Token)).JobId);
+        Assert.Equal(1, _provider.Submissions);
     }
 
     private static Task<string> VectorFingerprintAsync(AgentRuntimeDbContext db) =>

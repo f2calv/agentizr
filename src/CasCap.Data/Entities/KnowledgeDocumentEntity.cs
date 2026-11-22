@@ -38,4 +38,7 @@ public sealed class KnowledgeDocumentEntity
 
     /// <summary>Gets or sets the independently mutable access/retention revision, unrelated to content or embeddings.</summary>
     public int PolicyRevision { get; set; }
+
+    /// <summary>Gets or sets editable application-specific metadata, independent of immutable review and embedding inputs.</summary>
+    public string MetadataJson { get; set; } = "{}";
 }
