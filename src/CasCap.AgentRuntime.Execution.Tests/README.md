@@ -27,7 +27,7 @@ produce the inventory below; counts come from attributes and expanded `[InlineDa
 | `ReasoningMarkupFilterTests` | 3 | 8 | Complete, orphaned-closing and unclosed `<think>` markup, clean text and reasoning-only answers |
 | `AgentExtensionsCreateAgentTests` | 10 | 13 | Provider validation for Ollama / Azure OpenAI / OpenAI endpoints and credentials, caller-supplied transport, unsupported provider types |
 | `ResponsesAgentTests` | 6 | 12 | Offline SDK/framework PDF attachment, strict schema, output ceilings, non-storage, Entra audience, pre-validation response/usage receipts, incomplete/malformed output, cancellation and no automatic paid-POST retries |
-| `ToolSourceValidationTests` | 2 | 2 | Remote MCP logical credential references are valid only with endpoint sources |
+| `ToolSourceValidationTests` | 3 | 4 | Remote MCP logical credentials and opt-in caller identity require authenticated endpoint sources |
 | `ToolFilterTests` | 3 | 4 | Include-list filtering always rejects unresolved tool names, regardless of hosting environment |
 | `ToolFailureTests` | 5 | 8 | Throwing tools and MCP failures, awaited tool activity/results with safe exception metadata, and budget/activity-sink sharing with sub-agents |
 | `AgentResponseUsageTests` | 6 | 6 | Framework usage aggregation across tool-call round-trips, `RunAnalysisAsync` usage/tool-call reporting and leaked reasoning-markup removal |
@@ -36,7 +36,7 @@ produce the inventory below; counts come from attributes and expanded `[InlineDa
 | `AgentTypeRegistryTests` | 11 | 11 | Registry lookup, ambiguous-name rejection, DI and assembly indexing, tool resolution via registry |
 | `LlamaCppIntegrationTests` | 4 | 4 | Opt-in real text, streaming, multimodal, and framework-session inference against local llama.cpp |
 | `SessionLatencyBenchmarkTests` | 2 | 2 | Opt-in time-to-first-token, total latency and input tokens by session size for llama.cpp and Azure OpenAI, uncompacted versus reduced history |
-| **Total** | **80** | **110** | Source-declared cases |
+| **Total** | **81** | **112** | Source-declared cases |
 
 ## Trait Categories
 

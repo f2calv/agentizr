@@ -134,7 +134,8 @@ public sealed class RealtimeCallService
                     return new() { IsConversationUnavailable = true };
                 toolLeases.Add(conversation);
             }
-            var tools = await LoadToolsAsync(definition, realtime, toolLeases, logger, cancellationToken, knowledge);
+            var tools = await LoadToolsAsync(definition, realtime, toolLeases, logger, cancellationToken, knowledge,
+                McpCallerIdentity.Create(tenantContext.TenantId, caller));
             var secret = await azure.CreateClientSecretAsync(
                 realtime.Endpoint,
                 credential,
@@ -247,7 +248,8 @@ public sealed class RealtimeCallService
         List<IAsyncDisposable> toolLeases,
         ILogger logger,
         CancellationToken cancellationToken,
-        RealtimeKnowledgeSession? knowledge = null)
+        RealtimeKnowledgeSession? knowledge = null,
+        string? callerId = null)
     {
         var allowed = realtime.Tools.ToHashSet(StringComparer.Ordinal);
         var tools = new List<AITool>();
@@ -277,7 +279,8 @@ public sealed class RealtimeCallService
                     mcpCredentialStore,
                     toolLeases,
                     logger,
-                    cancellationToken),
+                    cancellationToken,
+                    callerId),
                 "remote MCP tools",
                 logger);
         }

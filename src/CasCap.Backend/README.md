@@ -780,6 +780,18 @@ Every remote MCP tool call carries the calling agent's display name in its `_met
 `McpToolCallMetaKeys.AgentName` (`agentizr/agent-name`), so a server can show a person which agent
 asked, for example in an approval prompt. The value is informational; servers must not authorize on it.
 
+An authenticated remote `ToolSource` can opt into `callerIdentityEnabled: true`. Realtime call setup
+captures an app-scoped opaque caller ID from validated delegated login claims (`scp`, `iss`, and
+`oid` preferred over `sub`) and sends it as `X-AgentRuntime-Caller-Id` on that call's MCP transport.
+The ID is a versioned SHA-256 digest, not a name, email, conversation reference or model argument.
+This works with retention off. Other sources receive no caller header; machine/text/evaluation
+runs without delegated realtime caller context receive failing named tools without connecting to
+the opted-in source. Use a separate source/definition for machine-only administrative tools.
+The receiving server must authenticate the runtime before trusting the assertion, use HTTPS
+outside isolated loopback, and reject missing identity rather than reading shared state.
+These source changes require publishing and activating a new definition; building code does not
+change a deployed definition.
+
 Provider API keys resolve the same way from `AgentRuntimeConfig:Tenants:{tenant}:Providers:{name}:ApiKey`.
 A tenant can instead list a provider name in `AgentRuntimeConfig:Tenants:{tenant}:EntraIdProviders`,
 which authenticates that Azure OpenAI provider with the runtime's own Microsoft Entra identity (the

@@ -23,6 +23,8 @@ Document and logging cases run in both configurations; Release proves the publis
 | `AuthenticatedTenantContextTests` | 4 | 4 |
 | `CachedAgentDefinitionStoreTests` | 3 | 3 |
 | `CommonAgentExecutorTests` | 7 | 7 |
+| `McpCallerIdentityTests` | 3 | 3 |
+| `McpCallerTransportTests` | 1 | 2 |
 | `ConfigurationMcpCredentialStoreTests` | 2 | 2 |
 | `ConfigurationProviderCredentialStoreTests` | 2 | 5 |
 | `DocumentBlobDownloadTests` | 5 | 21 |
@@ -70,7 +72,7 @@ remain in [Server.Tests](../CasCap.App.Server.Tests/README.md).
 
 ## Trait Categories
 
-`Agent Runtime`, `Authorization`, `BlobDownload`, `Document Preparation`, `HybridPreparation`,
+`Agent Runtime`, `Authentication`, `Authorization`, `BlobDownload`, `Document Preparation`, `HybridPreparation`,
 `Indexing`, `Ingestion`, `Integration`, `MarkdownChunking`, `OfflineDocumentReview`,
 `PdfPreparation`, `Realtime`, `Roles` and `Tenant Isolation`.
 
@@ -91,6 +93,7 @@ Tests/
 ├── DocumentPreparationHttpHandler.cs
 ├── Unit/          # Application services and opt-in retained review
 └── Integration/
+    ├── McpCallerTransportTests.cs # Loopback MCP transport; synthetic credentials only
     └── PersistenceModelTests.cs  # Offline EF metadata, no database access
 ```
 

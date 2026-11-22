@@ -26,6 +26,13 @@ public record ToolSource : IValidatableObject
     [MaxLength(200)]
     public string? Credential { get; init; }
 
+    /// <summary>Whether this trusted remote source requires the runtime's authenticated login identity.</summary>
+    /// <remarks>
+    /// Off by default. Requires an endpoint credential; machine callers cannot use this source.
+    /// Identity is sent as transport context, never as a model-controlled tool argument.
+    /// </remarks>
+    public bool CallerIdentityEnabled { get; init; } = false;
+
     /// <summary>
     /// Key of another <see cref="AgentConfig"/> in <see cref="AIConfig.Agents"/> that should be
     /// exposed as a single callable tool on this agent (fan-out / agent delegation pattern).
@@ -74,5 +81,10 @@ public record ToolSource : IValidatableObject
             yield return new ValidationResult(
                 $"{nameof(Credential)} is valid only with {nameof(Endpoint)}.",
                 [nameof(Credential), nameof(Endpoint)]);
+
+        if (CallerIdentityEnabled && (string.IsNullOrWhiteSpace(Endpoint) || string.IsNullOrWhiteSpace(Credential)))
+            yield return new ValidationResult(
+                $"{nameof(CallerIdentityEnabled)} requires {nameof(Endpoint)} and {nameof(Credential)}.",
+                [nameof(CallerIdentityEnabled), nameof(Endpoint), nameof(Credential)]);
     }
 }
