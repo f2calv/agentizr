@@ -23,7 +23,7 @@ internal sealed class PersistenceTestSettings
     private static PersistenceTestSettings Load()
     {
         using var configuration = new ConfigurationManager();
-        configuration.AddStandardConfiguration("Test", typeof(PersistenceTestSettings).Assembly);
+        configuration.AddStandardConfiguration("Tests", typeof(PersistenceTestSettings).Assembly);
         return configuration.GetSection(ConfigurationSectionName).Get<PersistenceTestSettings>() ?? new();
     }
 

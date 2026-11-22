@@ -950,8 +950,8 @@ docker compose stop postgres redis
 Fixtures create/drop only their own random test databases, install pgvector in each application
 test database before applying migrations, and use tenant-qualified Redis keys. This test-only
 bootstrap never changes the production migration's operator-installed-extension requirement.
-Localhost connection settings use the shared `Test`-environment loader with optional
-`appsettings.Test.json`, test-local overrides, user secrets and final environment-variable overrides.
+Localhost connection settings use the shared `Tests`-environment loader with optional
+`appsettings.Tests.json`, test-local overrides, user secrets and final environment-variable overrides.
 Compose credentials are loaded
 from `.env.example` and optional gitignored `.env`, not embedded in test fixtures.
 They never start ad hoc containers, touch the development database or flush Redis. The separately
