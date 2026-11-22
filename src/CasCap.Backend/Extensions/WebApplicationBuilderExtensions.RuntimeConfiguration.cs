@@ -13,7 +13,7 @@ public static partial class WebApplicationBuilderExtensions
     /// <returns>The logging level switch, or null when the reader is disabled.</returns>
     public static LoggingLevelSwitch? AddAgentRuntimeLogging(this WebApplicationBuilder builder)
     {
-        var settings = builder.Configuration.GetSection("CasCap:RuntimeConfigurationConfig")
+        var settings = builder.Configuration.GetSection(RuntimeConfigurationConfig.ConfigurationSectionName)
             .Get<RuntimeConfigurationConfig>() ?? new RuntimeConfigurationConfig();
         if (!settings.Enabled)
             return null;
