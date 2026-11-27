@@ -14,6 +14,22 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
 {
     private const string Offer = "v=0 offer";
 
+    [Fact]
+    public async Task ToolActivity_RejectsMissingLoginAndDoesNotExposeUnknownCalls()
+    {
+        using var httpClient = factory.CreateClient();
+        var before = factory.Handler.RequestCount;
+        using var create = await httpClient.PostAsJsonAsync("/api/v1/agents/tutor/realtime/calls",
+            new CreateRealtimeCallRequest { SdpOffer = Offer, ToolActivityEnabled = true },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, create.StatusCode);
+        Assert.Equal(before, factory.Handler.RequestCount);
+        using var read = await httpClient.GetAsync(
+            "/api/v1/agents/tutor/realtime/calls/unknown/tool-activity", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, read.StatusCode);
+        Assert.True(read.Headers.CacheControl?.NoStore is true);
+    }
+
     [Theory]
     [InlineData("assistant", false, false, false)]
     [InlineData("tutor", true, false, true)]

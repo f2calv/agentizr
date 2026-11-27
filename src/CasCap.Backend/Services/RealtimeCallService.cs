@@ -78,11 +78,17 @@ public sealed class RealtimeCallService
     /// </summary>
     public async ValueTask<RealtimeCallOutcome?> CreateAsync(
         string agentName, string sdpOffer, CancellationToken cancellationToken, ClaimsPrincipal? caller = null,
-        Guid? conversationId = null, bool retainConversation = false)
+        Guid? conversationId = null, bool retainConversation = false, bool toolActivityEnabled = false)
     {
         var definition = await definitionStore.GetAsync(agentName, cancellationToken);
         if (definition?.Realtime is not { } realtime)
             return null;
+        var callerId = McpCallerIdentity.Create(tenantContext.TenantId, caller);
+        if (toolActivityEnabled && callerId is null)
+            return new() { IsToolActivityForbidden = true };
+        var activity = toolActivityEnabled
+            ? new RealtimeToolActivity(callerId!, serviceProvider.GetRequiredService<TimeProvider>())
+            : null;
         var knowledgeToolsEnabled = HasKnowledgeTools(realtime);
         RealtimeKnowledgeSession? knowledge = null;
         if (knowledgeToolsEnabled)
@@ -135,7 +141,7 @@ public sealed class RealtimeCallService
                 toolLeases.Add(conversation);
             }
             var tools = await LoadToolsAsync(definition, realtime, toolLeases, logger, cancellationToken, knowledge,
-                McpCallerIdentity.Create(tenantContext.TenantId, caller));
+                callerId);
             var secret = await azure.CreateClientSecretAsync(
                 realtime.Endpoint,
                 credential,
@@ -159,9 +165,10 @@ public sealed class RealtimeCallService
                     Knowledge = knowledge,
                     Conversation = conversation,
                     Pricing = runtimeConfig.Value.RealtimePricing.GetValueOrDefault(realtime.Deployment),
+                    ToolActivity = activity,
                 },
                 azure,
-                new RealtimeToolDispatcher(tools, ToolTimeout, loggerFactory.CreateLogger<RealtimeToolDispatcher>()),
+                new RealtimeToolDispatcher(tools, ToolTimeout, loggerFactory.CreateLogger<RealtimeToolDispatcher>(), activity),
                 toolLeases,
                 loggerFactory.CreateLogger<RealtimeCallSession>());
             transferred = true;
@@ -199,6 +206,7 @@ public sealed class RealtimeCallService
                     CallId = call.CallId,
                     SdpAnswer = sdpAnswer,
                     ConversationId = conversation?.Id,
+                    ToolActivityEnabled = activity is not null,
                 },
             };
         }
@@ -227,6 +235,13 @@ public sealed class RealtimeCallService
     /// </summary>
     public Task<RealtimeCallSummaryResponse?> EndAsync(string agentName, string callId, CancellationToken cancellationToken) =>
         registry.EndAsync(tenantContext.TenantId, agentName, callId, cancellationToken);
+
+    /// <summary>Gets bounded activity only for this tenant, agent and the login that opted in; otherwise returns no record.</summary>
+    public Task<RealtimeToolActivityResponse?> GetToolActivityAsync(
+        string agentName, string callId, ClaimsPrincipal caller, CancellationToken cancellationToken) =>
+        McpCallerIdentity.Create(tenantContext.TenantId, caller) is { } callerId
+            ? registry.GetToolActivityAsync(tenantContext.TenantId, agentName, callId, callerId, cancellationToken)
+            : Task.FromResult<RealtimeToolActivityResponse?>(null);
 
     // Started by the provider but not controllable here: hang it up rather than leave it uncontrolled.
     private static async Task HangUpUncontrolledAsync(RealtimeCallSession call)

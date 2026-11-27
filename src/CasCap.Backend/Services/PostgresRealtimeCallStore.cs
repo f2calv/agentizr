@@ -29,35 +29,42 @@ internal sealed class PostgresRealtimeCallStore(IDbContextFactory<AgentRuntimeDb
             ProviderCallId = record.ProviderCallId,
             StartedAtUtc = record.StartedAt,
             LeaseExpiresAtUtc = record.LeaseExpiresAt,
+            ToolActivityJson = record.ToolActivity is null ? null : JsonSerializer.Serialize(record.ToolActivity, JsonOptions),
         });
         await context.SaveChangesAsync(cancellationToken);
     }
 
     /// <inheritdoc/>
     public async Task<bool> RenewAsync(
-        string callId, string ownerId, DateTimeOffset leaseExpiresAt, RealtimeCallUsage usage, CancellationToken cancellationToken)
+        string callId, string ownerId, DateTimeOffset leaseExpiresAt, RealtimeCallUsage usage, CancellationToken cancellationToken,
+        RealtimeToolActivitySnapshot? activity = null)
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
         var usageJson = JsonSerializer.Serialize(usage, JsonOptions);
+        var activityJson = activity is null ? null : JsonSerializer.Serialize(activity, JsonOptions);
         return await context.RealtimeCalls
             .Where(call => call.Id == callId && call.OwnerId == ownerId && call.Status == Active)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(call => call.LeaseExpiresAtUtc, leaseExpiresAt)
-                .SetProperty(call => call.UsageJson, usageJson), cancellationToken) == 1;
+                .SetProperty(call => call.UsageJson, usageJson)
+                .SetProperty(call => call.ToolActivityJson, call => activityJson ?? call.ToolActivityJson), cancellationToken) == 1;
     }
 
     /// <inheritdoc/>
     public async Task CompleteAsync(
-        string callId, RealtimeCallSummaryResponse summary, DateTimeOffset endedAt, CancellationToken cancellationToken)
+        string callId, RealtimeCallSummaryResponse summary, DateTimeOffset endedAt, CancellationToken cancellationToken,
+        RealtimeToolActivitySnapshot? activity = null)
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
         var summaryJson = JsonSerializer.Serialize(summary, JsonOptions);
+        var activityJson = activity is null ? null : JsonSerializer.Serialize(activity, JsonOptions);
         await context.RealtimeCalls
             .Where(call => call.Id == callId && call.Status != Ended)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(call => call.Status, Ended)
                 .SetProperty(call => call.EndedAtUtc, endedAt)
-                .SetProperty(call => call.SummaryJson, summaryJson), cancellationToken);
+                .SetProperty(call => call.SummaryJson, summaryJson)
+                .SetProperty(call => call.ToolActivityJson, call => activityJson ?? call.ToolActivityJson), cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -135,5 +142,7 @@ internal sealed class PostgresRealtimeCallStore(IDbContextFactory<AgentRuntimeDb
         LeaseExpiresAt = entity.LeaseExpiresAtUtc,
         Usage = entity.UsageJson is null ? null : JsonSerializer.Deserialize<RealtimeCallUsage>(entity.UsageJson, JsonOptions),
         Summary = entity.SummaryJson is null ? null : JsonSerializer.Deserialize<RealtimeCallSummaryResponse>(entity.SummaryJson, JsonOptions),
+        ToolActivity = entity.ToolActivityJson is null ? null
+            : JsonSerializer.Deserialize<RealtimeToolActivitySnapshot>(entity.ToolActivityJson, JsonOptions),
     };
 }

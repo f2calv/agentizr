@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using CasCap.AgentRuntime.Contracts.V1.Constants;
 
 namespace CasCap.Tests.Integration;
 
@@ -11,6 +12,40 @@ namespace CasCap.Tests.Integration;
 [Trait("Category", "Integration")]
 public sealed class PostgresRealtimeCallStoreTests(PostgreSqlFixture fixture) : IClassFixture<PostgreSqlFixture>
 {
+    [Fact]
+    public async Task ToolActivity_RoundTripsAcrossRegistriesAndFencesLateRenewals()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new PostgresRealtimeCallStore(fixture.DbContextFactory);
+        var activity = new RealtimeToolActivity("caller-a", TimeProvider.System);
+        var record = CreateRecord("owner-a", DateTimeOffset.UtcNow.AddSeconds(20)) with
+        {
+            ToolActivity = activity.Snapshot(completed: false),
+        };
+        await store.AddAsync(record, token);
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        using var registry = CreateRegistry(store, services);
+        activity.Record(1, "record_mistake", RealtimeToolActivityStatus.Started);
+        Assert.True(await store.RenewAsync(record.CallId, "owner-a", DateTimeOffset.UtcNow.AddSeconds(40),
+            new(), token, activity.Snapshot(completed: false)));
+        Assert.Null(await registry.GetToolActivityAsync("tenant-a", "tutor", record.CallId, "caller-b", token));
+        Assert.Single((await registry.GetToolActivityAsync("tenant-a", "tutor", record.CallId, "caller-a", token))!.Entries);
+        activity.Record(1, "record_mistake", RealtimeToolActivityStatus.Succeeded, 84);
+        await store.CompleteAsync(record.CallId, new RealtimeCallSummaryResponse
+        {
+            EndReason = RealtimeCallEndReason.ClientRequested,
+            DurationSeconds = 1,
+            Usage = new(),
+        }, DateTimeOffset.UtcNow, token, activity.Snapshot(completed: true));
+        Assert.False(await store.RenewAsync(record.CallId, "owner-a", DateTimeOffset.UtcNow.AddSeconds(60),
+            new(), token, record.ToolActivity));
+        var result = await registry.GetToolActivityAsync("tenant-a", "tutor", record.CallId, "caller-a", token);
+        Assert.NotNull(result);
+        Assert.True(result.Completed);
+        Assert.False(result.Incomplete);
+        Assert.Equal(2, result.Entries.Count);
+    }
+
     [Fact]
     public async Task RenewAsync_ExtendsTheLeaseAndStoresUsageUntilAnEndIsRequested()
     {

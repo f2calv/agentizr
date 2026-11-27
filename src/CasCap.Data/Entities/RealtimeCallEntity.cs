@@ -41,4 +41,7 @@ public sealed class RealtimeCallEntity
 
     /// <summary>Gets or sets the end reason, duration, usage and estimated cost once ended.</summary>
     public string? SummaryJson { get; set; }
+
+    /// <summary>Gets or sets the opt-in caller-qualified, payload-free tool activity projection.</summary>
+    public string? ToolActivityJson { get; set; }
 }

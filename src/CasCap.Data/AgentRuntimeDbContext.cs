@@ -92,6 +92,7 @@ public sealed partial class AgentRuntimeDbContext(
             entity.Property(item => item.EndedAtUtc).HasColumnName("ended_at_utc");
             entity.Property(item => item.UsageJson).HasColumnName("usage_json").HasColumnType("jsonb");
             entity.Property(item => item.SummaryJson).HasColumnName("summary_json").HasColumnType("jsonb");
+            entity.Property(item => item.ToolActivityJson).HasColumnName("tool_activity_json").HasColumnType("jsonb");
             entity.HasIndex(item => new { item.Status, item.LeaseExpiresAtUtc })
                 .HasDatabaseName("ix_realtime_calls_status_lease_expires_at_utc");
             if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")

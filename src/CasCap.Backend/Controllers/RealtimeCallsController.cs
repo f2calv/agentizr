@@ -35,12 +35,13 @@ public sealed class RealtimeCallsController(RealtimeCallService realtimeCallSvc)
         string agentName, [FromBody] CreateRealtimeCallRequest request, CancellationToken cancellationToken)
     {
         var outcome = await realtimeCallSvc.CreateAsync(
-            agentName, request.SdpOffer, cancellationToken, User, request.ConversationId, request.RetainConversation);
+            agentName, request.SdpOffer, cancellationToken, User, request.ConversationId, request.RetainConversation,
+            request.ToolActivityEnabled);
         if (outcome is null)
             return TypedResults.NotFound();
         if (outcome.IsAtCapacity)
             return TypedResults.StatusCode(StatusCodes.Status429TooManyRequests);
-        if (outcome.IsKnowledgeForbidden)
+        if (outcome.IsKnowledgeForbidden || outcome.IsToolActivityForbidden)
             return TypedResults.StatusCode(StatusCodes.Status403Forbidden);
         if (outcome.IsConversationUnavailable)
             return TypedResults.StatusCode(StatusCodes.Status409Conflict);
@@ -63,5 +64,15 @@ public sealed class RealtimeCallsController(RealtimeCallService realtimeCallSvc)
         string agentName, string callId, CancellationToken cancellationToken) =>
         await realtimeCallSvc.EndAsync(agentName, callId, cancellationToken) is { } summary
             ? TypedResults.Ok(summary)
+            : TypedResults.NotFound();
+
+    /// <inheritdoc cref="RealtimeCallService.GetToolActivityAsync"/>
+    [HttpGet(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeToolActivity, Name = "GetRealtimeToolActivityV1")]
+    [EndpointSummary("Reads opt-in payload-free tool activity owned by the current delegated login")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<Results<Ok<RealtimeToolActivityResponse>, NotFound>> GetToolActivityAsync(
+        string agentName, string callId, CancellationToken cancellationToken) =>
+        await realtimeCallSvc.GetToolActivityAsync(agentName, callId, User, cancellationToken) is { } activity
+            ? TypedResults.Ok(activity)
             : TypedResults.NotFound();
 }

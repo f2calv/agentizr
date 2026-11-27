@@ -85,7 +85,7 @@ public sealed class EndpointSmokeTests(AgentizrWebApplicationFactory factory)
             "GetAgentInstructionsV1", "PublishAgentDefinitionV1", "GetAgentDefinitionHistoryV1",
             "GetActiveAgentDefinitionV1", "GetAgentDefinitionVersionV1", "EvaluateAgentDefinitionV1",
             "ActivateAgentDefinitionV1", "GetAgentDefinitionActivationHistoryV1", "DeactivateAgentDefinitionV1",
-            "CreateRealtimeCallV1", "EndRealtimeCallV1", "GetRealtimeCapabilitiesV1",
+            "CreateRealtimeCallV1", "EndRealtimeCallV1", "GetRealtimeCapabilitiesV1", "GetRealtimeToolActivityV1",
             "SearchAgentKnowledgeV1", "GetAgentKnowledgePassageV1",
         ];
 
@@ -136,6 +136,7 @@ public sealed class EndpointSmokeTests(AgentizrWebApplicationFactory factory)
             ("CreateRealtimeCallV1", 201, typeof(RealtimeCallResponse)),
             ("EndRealtimeCallV1", 200, typeof(RealtimeCallSummaryResponse)),
             ("GetRealtimeCapabilitiesV1", 200, typeof(RealtimeCapabilitiesResponse)),
+            ("GetRealtimeToolActivityV1", 200, typeof(RealtimeToolActivityResponse)),
             ("SearchAgentKnowledgeV1", 200, typeof(SearchKnowledgeResponse)),
             ("GetAgentKnowledgePassageV1", 200, typeof(KnowledgePassageResponse)),
         ];

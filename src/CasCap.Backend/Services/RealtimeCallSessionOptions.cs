@@ -38,6 +38,9 @@ internal sealed record RealtimeCallSessionOptions
     /// <summary>Gets opt-in voice-only history, never shared with text sessions or knowledge-enabled calls.</summary>
     public RealtimeConversationLease? Conversation { get; init; }
 
+    /// <summary>Gets opt-in metadata collection, independent of transcript retention.</summary>
+    public RealtimeToolActivity? ToolActivity { get; init; }
+
     /// <summary>Gets the deployment's configured token prices, or <see langword="null"/> when cost is not estimated.</summary>
     public RealtimeTokenPricing? Pricing { get; init; }
 }

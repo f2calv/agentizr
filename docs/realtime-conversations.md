@@ -35,6 +35,22 @@ The typed client's `CreateRealtimeCallAsync` has optional `conversationId` and
 from the client's media engine; a standalone REST-client example is intentionally deferred rather
 than documenting a synthetic offer as a successful call.
 
+## Optional Tool Activity
+
+Set `toolActivityEnabled` on call creation to request runtime-confirmed tool metadata; it defaults
+to false and requires an authenticated delegated caller identity. The response acknowledges the
+choice. `GET /api/v1/agents/{agentName}/realtime/calls/{callId}/tool-activity` requires the same
+tenant, agent and caller, returns 404 for an unavailable or foreign call, and is not cacheable.
+It contains only sequence, invocation, allowlisted tool name, outcome, call-relative time and duration:
+never arguments, results, transcripts or provider call IDs.
+
+The runtime retains at most 100 events per call. Other replicas see updates on the five-second
+lease renewal; the controlling replica can respond immediately. Ended records are purged after
+approximately ten minutes, subject to maintenance and storage availability. An ended call without
+the owner's final snapshot is explicitly marked incomplete. Activity is independent of conversation
+retention. Apply the additive database migration before deploying a runtime with this feature;
+publish the updated client and contracts before building Release consumers.
+
 ## Storage And Isolation
 
 Voice projections reuse `agent_runtime.agent_states`, its revision mechanism and its exact

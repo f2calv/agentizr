@@ -3,6 +3,9 @@ namespace CasCap.AgentRuntime.Contracts.V1.Constants;
 /// <summary>Version 1 Agent Runtime route templates.</summary>
 public static class AgentRuntimeRoutes
 {
+    /// <summary>Call-owned opt-in tool activity metadata.</summary>
+    public const string RealtimeToolActivity = RealtimeCall + "/tool-activity";
+
     /// <summary>Gets the tenant-scoped agent route group.</summary>
     public const string AgentGroup = "/api/v1/agents/{agentName}";
 

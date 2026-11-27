@@ -16,7 +16,7 @@ partial class AgentRuntimeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261122044804_DocumentMetadata";
+    public override string LastMigrationId => "20261127150623_RealtimeToolActivity";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1301,6 +1301,10 @@ partial class AgentRuntimeDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(200)
                     .HasColumnType("character varying(200)")
                     .HasColumnName("tenant_id");
+
+                b.Property<string>("ToolActivityJson")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("tool_activity_json");
 
                 b.Property<string>("UsageJson")
                     .HasColumnType("jsonb")

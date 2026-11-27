@@ -53,4 +53,7 @@ internal sealed record RealtimeCallRecord
 
     /// <summary>Gets the summary once the call ended.</summary>
     public RealtimeCallSummaryResponse? Summary { get; init; }
+
+    /// <summary>Gets opt-in metadata, removed with the short-lived call record.</summary>
+    public RealtimeToolActivitySnapshot? ToolActivity { get; init; }
 }
