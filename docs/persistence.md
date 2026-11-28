@@ -152,6 +152,11 @@ the anonymous local setup. With PostgreSQL configured, publish/activate definiti
 control-plane API; the configuration-only bootstrap adapter is not the definition authority.
 Redis is optional; omit its connection setting to exercise database-only operation.
 
+The explicit `--migrate` argument selects migration-only roles before role validation, without
+starting workers or mapping endpoints. Migration registration and scoped execution live in
+[`AppHost.Migrate.cs`](../src/CasCap.App.Server/AppHost.Migrate.cs); daemon database registration
+does not register the migrator.
+
 For integration tests, reuse those services:
 
 ```powershell

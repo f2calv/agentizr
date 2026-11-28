@@ -28,11 +28,10 @@ public static partial class AppHost
             var (appConfig, applicationMetadata) = builder.InitializeConfiguration(entryAssembly);
             builder.Configuration.AddCommandLine(configurationArgs);
             builder.Services.AddApplicationHostLifecycle(builder.Configuration);
-            var selected = ApplyMigrationOverride(
+            var features = ApplyMigrationOverride(
                 builder.Configuration.GetSection(FeatureConfig.ConfigurationSectionName)
                     .Get<FeatureConfig>() ?? new FeatureConfig(),
                 migrateArgument);
-            var features = selected.GetEnabledFeatures();
             var migrateOnly = features.Contains(FeatureNames.Migrate);
             var runtimeEnabled = features.Contains(FeatureNames.Agentizr);
 
@@ -50,6 +49,18 @@ public static partial class AppHost
 
             // Observability
             builder.InitializeOpenTelemetry(appConfig, applicationMetadata);
+
+            if (migrateOnly)
+            {
+                AddDatabaseMigration(builder);
+                await using var migrationApp = builder.Build();
+
+                if (logger.IsEnabled(LogLevel.Information))
+                    logger.LogInformation("{ClassName} starting", nameof(AppHost));
+
+                await RunDatabaseMigrationAsync(migrationApp.Services, CancellationToken.None);
+                return 0;
+            }
 
             // Web API registration
             var tenantAuthenticationEnabled = runtimeEnabled && builder.AddAgentRuntimeWebApi();
@@ -75,28 +86,23 @@ public static partial class AppHost
             if (logger.IsEnabled(LogLevel.Information))
                 logger.LogInformation("{ClassName} starting", nameof(AppHost));
 
-            if (migrateOnly)
-                await RunDatabaseMigrationAsync(app.Services, CancellationToken.None);
+            // Endpoint mapping
+            if (runtimeEnabled)
+            {
+                app.MapAgentRuntimeEndpoints(tenantAuthenticationEnabled, administrationEnabled);
+                app.MapAgentRuntimeMcp(mcpEnabled);
+                MapFrontend(app, administrationEnabled);
+            }
             else
             {
-                // Endpoint mapping
-                if (runtimeEnabled)
-                {
-                    app.MapAgentRuntimeEndpoints(tenantAuthenticationEnabled, administrationEnabled);
-                    app.MapAgentRuntimeMcp(mcpEnabled);
-                    MapFrontend(app, administrationEnabled);
-                }
-                else
-                {
-                    app.UseCasCapRequestLogging();
-                    app.MapGet("/status", () => Results.Ok(new { Service = "agentizr", Role = FeatureNames.Ingestion }));
-                    app.MapHealthChecks("/healthz");
-                }
-
-                // Run
-                await app.RunAsync();
-                return exitState.ExitCode;
+                app.UseCasCapRequestLogging();
+                app.MapGet("/status", () => Results.Ok(new { Service = "agentizr", Role = FeatureNames.Ingestion }));
+                app.MapHealthChecks("/healthz");
             }
+
+            // Run
+            await app.RunAsync();
+            return exitState.ExitCode;
         }
         catch (Exception exception) when (exception is not OperationCanceledException and not TaskCanceledException and not HostAbortedException)
         {
@@ -108,7 +114,5 @@ public static partial class AppHost
             Log.Information("Stopped {AppName}", AppDomain.CurrentDomain.FriendlyName);
             await Log.CloseAndFlushAsync();
         }
-
-        return 0;
     }
 }

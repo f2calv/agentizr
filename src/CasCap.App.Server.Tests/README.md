@@ -48,6 +48,7 @@ limits.
 
 | Class | Method count | Test-case count | Description |
 | --- | ---: | ---: | --- |
+| [`AppHostMigrationTests`](Tests/Unit/AppHostMigrationTests.cs) | 1 | 4 | Explicit migration overrides invalid daemon roles; normal selection rejects them and configured roles remain unchanged |
 | `EndpointSmokeTests` | 7 | 11 | Verifies lifecycle timeout binding, status/health endpoints, the frontend shell without capturing API routes, disabled MCP, named runtime controller actions and inferred API response metadata |
 | `AdministrationApiTests` | 7 | 8 | Verifies open-Development app, agent and provider discovery including the built-in Azure OpenAI preparation definition, guarded activation conflicts, enum names, editor drafts that keep unedited fields, required antiforgery tokens and redirect-free rejection of unknown apps |
 | `AdministrationDefinitionUiTests` | 5 | 9 | Static component rendering against synthetic HTTP responses verifies template discovery without mutations, selected-version actions, active pointers outside history, suggested versions and opt-in activation; typed-client checks cover hidden version collisions and lookup errors |
@@ -908,6 +909,7 @@ acceptance and deployed assigned-administrator browser checks remain separate ga
 
 | Category | Test-case count | Purpose |
 | --- | ---: | --- |
+| `Roles` | 4 | Migration-mode precedence and unchanged configured role selections |
 | `Integration` | 126 | ASP.NET Core host protocols, synthetic definition-page rendering, startup security, PostgreSQL persistence and Redis payload caching |
 | `Generation` | 13 | Credential-free definition-version suggestions with a fixed clock and definition-draft preservation/validation |
 | `Agent Runtime` | 54 | Runtime orchestration, tools, metrics, evaluation, persistence, caching, locking and compaction |
@@ -992,7 +994,7 @@ only when testing a local runtime with authentication disabled.
 Tests/
 ├── Integration/     # Real host, frontend, PostgreSQL/Redis and provider coverage
 │   └── LiveRuntime/ # Explicitly enabled deployed-runtime smoke tests
-└── Unit/          # Browser drafts: version suggestion, approval and chunk selection
+└── Unit/          # Migration roles and browser drafts: version suggestion, approval and chunk selection
 ```
 
 Application unit tests live in [Backend.Tests](../CasCap.Backend.Tests/README.md).

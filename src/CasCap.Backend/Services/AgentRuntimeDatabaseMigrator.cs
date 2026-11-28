@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace CasCap.Services;
 
 /// <summary>Applies pending Agent Runtime migrations for an external deployment job.</summary>
-internal sealed class AgentRuntimeDatabaseMigrator(
+public sealed class AgentRuntimeDatabaseMigrator(
     ILogger<AgentRuntimeDatabaseMigrator> logger,
     IOptions<DocumentKnowledgeConfig> config,
     TimeProvider timeProvider,
