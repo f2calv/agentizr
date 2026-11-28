@@ -73,6 +73,49 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public async Task PublishDefinition_PreservesLearnerVoicePolicy(bool? enabled)
+    {
+        using var httpClient = factory.CreateClient();
+        var client = new AgentDefinitionAdminClient(httpClient);
+        var request = AgentDefinitionTestData.CreatePublishRequest($"voice-{enabled?.ToString() ?? "legacy"}") with
+        {
+            Definition = JsonSerializer.SerializeToElement(new
+            {
+                agent = AgentDefinitionTestData.CreateAgent(),
+                provider = AgentDefinitionTestData.CreateProvider(),
+                realtime = new
+                {
+                    provider = "test",
+                    endpoint = "https://realtime.example.com/",
+                    deployment = "example-deployment",
+                    learnerVoiceEnabled = enabled,
+                },
+            }, JsonSerializerOptions.Web),
+        };
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var published = await client.PublishAsync("voice-policy-assistant", request, cancellationToken);
+        var stored = await client.GetVersionAsync("voice-policy-assistant", request.DefinitionVersion, cancellationToken);
+        Assert.True(await client.ActivateAsync("voice-policy-assistant", request.DefinitionVersion,
+            new ActivateAgentDefinitionRequest { ChangeReason = "activate voice policy" }, cancellationToken));
+        var active = await client.GetActiveAsync("voice-policy-assistant", cancellationToken);
+
+        Assert.NotNull(stored);
+        Assert.NotNull(active);
+        Assert.True(JsonElement.DeepEquals(published.Definition.GetProperty("realtime").GetProperty("learnerVoiceEnabled"),
+            stored.Definition.GetProperty("realtime").GetProperty("learnerVoiceEnabled")));
+        Assert.True(JsonElement.DeepEquals(stored.Definition.GetProperty("realtime").GetProperty("learnerVoiceEnabled"),
+            active.Definition.GetProperty("realtime").GetProperty("learnerVoiceEnabled")));
+        var property = stored.Definition.GetProperty("realtime").GetProperty("learnerVoiceEnabled");
+        if (enabled is null)
+            Assert.Equal(JsonValueKind.Null, property.ValueKind);
+        else
+            Assert.Equal(enabled, property.GetBoolean());
+    }
+
     [Fact]
     public async Task DefinitionLifecycle_PreservesMetadataFiltersAndAllowsExplicitRemoval()
     {

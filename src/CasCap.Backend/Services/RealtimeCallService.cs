@@ -53,8 +53,8 @@ public sealed class RealtimeCallService
         if (definition is null)
             return null;
 
-        var voiceEnabled = definition.Realtime is not null;
-        var knowledgeToolsEnabled = definition.Realtime is { } realtime && HasKnowledgeTools(realtime);
+        var voiceEnabled = definition.Realtime is { LearnerVoiceEnabled: not false };
+        var knowledgeToolsEnabled = voiceEnabled && definition.Realtime is { } realtime && HasKnowledgeTools(realtime);
         var knowledge = knowledgeToolsEnabled ? CreateKnowledgeSession(definition, caller) : null;
         return new()
         {
@@ -81,7 +81,7 @@ public sealed class RealtimeCallService
         Guid? conversationId = null, bool retainConversation = false, bool toolActivityEnabled = false)
     {
         var definition = await definitionStore.GetAsync(agentName, cancellationToken);
-        if (definition?.Realtime is not { } realtime)
+        if (definition?.Realtime is not { LearnerVoiceEnabled: not false } realtime)
             return null;
         var callerId = McpCallerIdentity.Create(tenantContext.TenantId, caller);
         if (toolActivityEnabled && callerId is null)

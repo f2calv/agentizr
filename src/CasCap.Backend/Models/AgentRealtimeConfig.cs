@@ -42,6 +42,9 @@ public sealed record AgentRealtimeConfig : IValidatableObject
     [Range(1, 120)]
     public int MaximumDurationMinutes { get; init; } = 30;
 
+    /// <summary>Gets learner voice access: enabled, disabled, or legacy name-only access when unspecified.</summary>
+    public bool? LearnerVoiceEnabled { get; init; }
+
     /// <summary>Gets the explicitly allowlisted MCP or runtime built-in tool names; knowledge also requires its operator grant.</summary>
     public string[] Tools { get; init; } = [];
 

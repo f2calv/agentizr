@@ -14,6 +14,7 @@ public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApp
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["CasCap:AgentDefinitionPolicyConfig:AllowedMcpAuthorities:0"] = "https://mcp.example.com",
+                ["CasCap:AgentDefinitionPolicyConfig:AllowedProviderAuthorities:1"] = "https://realtime.example.com",
             }));
         builder.ConfigureTestServices(services =>
         {

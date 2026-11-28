@@ -40,6 +40,37 @@ public sealed class DefinitionDraftRealtimeTests
     }
 
     [Theory]
+    [InlineData("enabled", true)]
+    [InlineData("disabled", false)]
+    [InlineData("legacy", null)]
+    public void LearnerVoiceAccess_RoundTrips(string access, bool? expected)
+    {
+        var draft = DefinitionDraft.FromDefinition(JsonDocument.Parse(Definition).RootElement);
+        var form = draft.ToForm("tutor");
+        Assert.Equal("legacy", form.LearnerVoiceAccess);
+        form.LearnerVoiceAccess = access;
+
+        Assert.True(draft.TryCreatePayload(form, out var payload, out var error), error);
+        var realtime = payload.GetProperty("realtime");
+        if (expected is null)
+            Assert.False(realtime.TryGetProperty("learnerVoiceEnabled", out _));
+        else
+            Assert.Equal(expected, realtime.GetProperty("learnerVoiceEnabled").GetBoolean());
+        Assert.Equal(access, DefinitionDraft.FromDefinition(payload).ToForm("tutor").LearnerVoiceAccess);
+    }
+
+    [Fact]
+    public void NewDraft_DefaultsToDisabledLearnerVoice()
+    {
+        var draft = DefinitionDraft.Empty();
+        var form = draft.ToForm("tutor");
+        form.RealtimeJson = """{ "provider": "example" }""";
+
+        Assert.True(draft.TryCreatePayload(form, out var payload, out var error), error);
+        Assert.False(payload.GetProperty("realtime").GetProperty("learnerVoiceEnabled").GetBoolean());
+    }
+
+    [Theory]
     [InlineData("[]", "Realtime must be a JSON object.")]
     [InlineData("{", "Realtime must be a JSON object:")]
     public void InvalidRealtimeSection_IsRejected(string realtimeJson, string expectedError)

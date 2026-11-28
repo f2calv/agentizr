@@ -15,6 +15,11 @@ not start a call or invoke any provider or tool. For knowledge calls, the retent
 current published documents and their saved retention settings within the caller's knowledge
 access. It does not verify provider readiness or a specific conversation's eligibility.
 
+The optional `realtime.learnerVoiceEnabled` setting controls new learner voice calls: `false` disables
+them, while `true` enables them. An omitted or null value preserves legacy name-only voice access.
+This setting does not affect text execution or existing calls. Realtime authentication and any
+additional knowledge permission still apply.
+
 `POST /api/v1/agents/{agentName}/realtime/calls` accepts the existing `sdpOffer`, an opt-in
 `retainConversation` boolean (default false) and an optional `conversationId` GUID from an earlier
 response. A retained new call returns a new conversation reference; Resume submits that reference

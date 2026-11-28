@@ -69,6 +69,10 @@ public sealed class DefinitionForm
     [Display(Name = "Realtime")]
     public string RealtimeJson { get; set; } = string.Empty;
 
+    /// <summary>Gets or sets the learner voice access policy for the realtime section.</summary>
+    [Display(Name = "Learner voice access")]
+    public string LearnerVoiceAccess { get; set; } = "disabled";
+
     /// <summary>Gets or sets the optional publication reason recorded with the version.</summary>
     [StringLength(2_000)]
     [Display(Name = "Publication reason")]

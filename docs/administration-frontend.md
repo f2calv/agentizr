@@ -106,6 +106,12 @@ window described in [high availability](high-availability.md).
 Publish-and-activate uses the active version observed when the editor loaded; it does not silently
 replace a newer administrator decision.
 
+The definition editor's **Learner voice access** controls the versioned realtime setting. **Enabled**
+permits authenticated learner calls; **Disabled** blocks new voice calls; **Legacy** preserves
+name-only access for definitions without the setting. Learner discovery is not yet implemented.
+The selection applies only when a realtime section exists and does not change text execution or
+ongoing calls.
+
 ## Built-In Document Preparation Template
 
 On **New agent**, select **Use document-preparation (PdfReconciliationV2)** to start from the

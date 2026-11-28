@@ -77,6 +77,12 @@ public sealed class DefinitionDraft
         UseResponsesApi = _provider["useResponsesApi"]?.GetValue<bool>() ?? false,
         ToolsJson = _agent["tools"]?.ToJsonString(IndentedOptions) ?? "[]",
         RealtimeJson = _realtime?.ToJsonString(IndentedOptions) ?? string.Empty,
+        LearnerVoiceAccess = _realtime is null ? "disabled" : _realtime["learnerVoiceEnabled"]?.GetValue<bool>() switch
+        {
+            true => "enabled",
+            false => "disabled",
+            null => "legacy",
+        },
     };
 
     /// <summary>Parses the optional realtime section; blank text means the version offers no realtime calls.</summary>
@@ -147,7 +153,24 @@ public sealed class DefinitionDraft
 
         var root = new JsonObject { ["agent"] = agent, ["provider"] = provider };
         if (realtime is not null)
+        {
+            switch (form.LearnerVoiceAccess)
+            {
+                case "enabled":
+                    realtime["learnerVoiceEnabled"] = true;
+                    break;
+                case "disabled":
+                    realtime["learnerVoiceEnabled"] = false;
+                    break;
+                case "legacy":
+                    realtime.Remove("learnerVoiceEnabled");
+                    break;
+                default:
+                    error = "Choose a valid learner voice access policy.";
+                    return false;
+            }
             root["realtime"] = realtime;
+        }
         if (_metadataFilters is not null)
             root["metadataFilters"] = _metadataFilters.DeepClone();
         payload = JsonSerializer.SerializeToElement(root);
