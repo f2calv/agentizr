@@ -48,7 +48,7 @@ limits.
 
 | Class | Method count | Test-case count | Description |
 | --- | ---: | ---: | --- |
-| [`AppHostMigrationTests`](Tests/Unit/AppHostMigrationTests.cs) | 1 | 4 | Explicit migration overrides invalid daemon roles; normal selection rejects them and configured roles remain unchanged |
+| [`AppHostMigrationTests`](Tests/Unit/AppHostMigrationTests.cs) | 1 | 12 | Explicit migration overrides null, empty and invalid daemon roles; normal selection rejects them and configured roles remain unchanged |
 | `EndpointSmokeTests` | 7 | 11 | Verifies lifecycle timeout binding, status/health endpoints, the frontend shell without capturing API routes, disabled MCP, named runtime controller actions and inferred API response metadata |
 | `AdministrationApiTests` | 7 | 8 | Verifies open-Development app, agent and provider discovery including the built-in Azure OpenAI preparation definition, guarded activation conflicts, enum names, editor drafts that keep unedited fields, required antiforgery tokens and redirect-free rejection of unknown apps |
 | `AdministrationDefinitionUiTests` | 5 | 9 | Static component rendering against synthetic HTTP responses verifies template discovery without mutations, selected-version actions, active pointers outside history, suggested versions and opt-in activation; typed-client checks cover hidden version collisions and lookup errors |

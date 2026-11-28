@@ -20,6 +20,7 @@ public sealed class FeatureConfigTests
         Assert.Equal(expectedCount, new FeatureConfig { EnabledFeatures = selection }.GetEnabledFeatures().Count);
 
     [Theory]
+    [InlineData(null)]
     [InlineData("")]
     [InlineData(" , ")]
     [InlineData("unknown")]
@@ -27,6 +28,6 @@ public sealed class FeatureConfigTests
     [InlineData("agentizr,DbMigrator")]
     [InlineData("DbMigrator,ingestion")]
     [InlineData("migrate")]
-    public void InvalidSelection(string selection) =>
-        Assert.Throws<InvalidOperationException>(() => new FeatureConfig { EnabledFeatures = selection }.GetEnabledFeatures());
+    public void InvalidSelection(string? selection) =>
+        Assert.Throws<InvalidOperationException>(() => new FeatureConfig { EnabledFeatures = selection! }.GetEnabledFeatures());
 }

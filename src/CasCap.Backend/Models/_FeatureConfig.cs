@@ -15,6 +15,9 @@ public sealed record FeatureConfig : IAppConfig
     /// <summary>Validates role names and rejects combining the finite migrator with daemons.</summary>
     public HashSet<string> GetEnabledFeatures()
     {
+        if (string.IsNullOrWhiteSpace(EnabledFeatures))
+            throw new InvalidOperationException("Select agentizr, ingestion, agentizr,ingestion or DbMigrator.");
+
         var names = EnabledFeatures.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var allowed = new HashSet<string>([FeatureNames.Agentizr, FeatureNames.DbMigrator, FeatureNames.Ingestion],

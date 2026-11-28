@@ -49,7 +49,7 @@ Document and logging cases run in both configurations; Release proves the publis
 | `DocumentPreparationModelVerifierTests` | 3 | 12 |
 | `DocumentPreparationOfflineReviewTests` | 8 | 14 |
 | `DocumentPreparationPlanTests` | 1 | 17 |
-| `FeatureConfigTests` | 3 | 13 |
+| `FeatureConfigTests` | 3 | 14 |
 | `PdfDocumentPreparationTests` | 15 | 21 |
 | `PostgresAgentDefinitionStoreTests` | 8 | 8 |
 | `RuntimeLoggingAuthorizationTests` | 3 | 9 |
