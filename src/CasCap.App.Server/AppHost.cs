@@ -64,20 +64,24 @@ public static partial class AppHost
 
             // Web API registration
             var tenantAuthenticationEnabled = runtimeEnabled && builder.AddAgentRuntimeWebApi();
-            if (runtimeEnabled)
-                builder.AddAgentRuntimeFeatures(tenantAuthenticationEnabled);
-            else
-                builder.AddAgentRuntimeDatabase(required: true);
+
+            // Feature registration
+            AddFeatures(builder, features, tenantAuthenticationEnabled);
+
+            // Administration registration
             var administrationEnabled = runtimeEnabled && builder.AddAgentRuntimeAdministration();
             if (runtimeEnabled)
                 builder.AddAgentRuntimeLoggingManagement();
+
+            // Frontend registration
             if (runtimeEnabled)
                 AddFrontend(builder);
+
+            // MCP registration
             var mcpEnabled = runtimeEnabled && builder.AddAgentRuntimeMcp(migrateOnly);
-            if (features.Contains(FeatureNames.Ingestion))
-                builder.AddAgentRuntimeIngestion(runtimeEnabled);
-            if (builder.Services.Any(descriptor => descriptor.ServiceType == typeof(IBgFeature)))
-                builder.Services.AddFeatureFlagService(features);
+
+            // Background feature registration
+            AddBackgroundFeatures(builder, features);
 
             // Build
             await using var app = builder.Build();

@@ -23,6 +23,11 @@ This project owns the executable identity `agentizr`, the
 [browser shell](Components/App.razor). Backend registration methods preserve application service
 ownership and expose only the wiring needed by the host.
 
+The [feature partial](AppHost.Features.cs) owns role-gated runtime/persistence and ingestion
+composition, reusing backend registration methods. Runtime prerequisites follow tenant authentication
+selection; ingestion and conditional background supervision follow administration, frontend and MCP
+registration. The finite migration branch bypasses both feature stages.
+
 ## Persistence
 
 The context, design-time factory and migrations live in
