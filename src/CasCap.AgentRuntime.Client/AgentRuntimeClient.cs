@@ -14,7 +14,7 @@ public sealed class AgentRuntimeClient(HttpClient httpClient) : IAgentRuntimeCli
     public async Task<AgentDiscoveryPageResponse> GetAgentsAsync(int offset, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(offset);
-        var path = $"{AgentRuntimeRoutes.Agents}?offset={offset.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        var path = $"{AgentRuntimeRoutes.Agents.TrimStart('/')}?offset={offset.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
         return await httpClient.GetFromJsonAsync<AgentDiscoveryPageResponse>(path, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidDataException("Agent Runtime returned an empty success response.");
     }
