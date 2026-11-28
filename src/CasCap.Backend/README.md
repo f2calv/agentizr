@@ -559,6 +559,7 @@ searchable-generation lifecycle remain prerequisites for broader use.
 | `/healthz` | ASP.NET Core health status |
 | `/`, `/apps/...` | [Administration frontend](../../docs/administration-frontend.md) shell and WebAssembly assets, served when `AdministrationConfig` is enabled or in open Development; otherwise a setup page listing the missing settings |
 | `/mcp` | Opt-in Streamable HTTP MCP endpoint (`CasCap:McpConfig:Enabled`, default off) serving the read-only `get_agentizr_status` tool: service name, version, commit and UTC time only. Requests carrying an `Origin` header are rejected with 403; when disabled the route does not exist |
+| `GET /api/v1/agents` | Pages discoverable active agents and caller-specific text and voice capabilities; requires `agent.execute` or `agent.realtime` |
 | `POST /api/v1/agents/{agentName}/runs` | Executes one tenant-scoped agent turn |
 | `POST /api/v1/agents/{agentName}/runs/stream` | Streams live execution events followed by the final response |
 | `POST /api/v1/agents/{agentName}/knowledge/search` | Explicit bounded Azure-query search of the agent's configured current document corpus; separate `agent.knowledge.search` permission |

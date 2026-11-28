@@ -51,12 +51,12 @@ Document and logging cases run in both configurations; Release proves the publis
 | `DocumentPreparationPlanTests` | 1 | 17 |
 | `FeatureConfigTests` | 3 | 11 |
 | `PdfDocumentPreparationTests` | 15 | 21 |
-| `PostgresAgentDefinitionStoreTests` | 5 | 5 |
+| `PostgresAgentDefinitionStoreTests` | 8 | 8 |
 | `RuntimeLoggingAuthorizationTests` | 3 | 9 |
 | `SessionCompactionConfigTests` | 3 | 6 |
 | `TenantStateIsolationTests` | 2 | 2 |
 | `PersistenceModelTests` | 1 | 1 |
-| `RealtimeKnowledgeTests` | 11 | 26 |
+| `RealtimeKnowledgeTests` | 12 | 29 |
 | `RealtimeConversationTests` | 7 | 8 |
 
 Observed focused Release verification passed 76 offline cases across realtime knowledge,

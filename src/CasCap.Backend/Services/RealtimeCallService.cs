@@ -72,6 +72,23 @@ public sealed class RealtimeCallService
         serviceProvider.GetRequiredService<RealtimeKnowledgeSessionFactory>().Create(
             tenantContext.TenantId, definition, caller is not null && AgentRuntimeAuthorization.HasPermission(caller, AgentRuntimePermissions.KnowledgeSearch));
 
+    private static async ValueTask<bool> CanUseKnowledgeAsync(
+        ClaimsPrincipal? caller, RealtimeKnowledgeSession? knowledge, CancellationToken cancellationToken) =>
+        caller?.Identity?.IsAuthenticated is true
+        && (AgentRuntimeAuthorization.HasPermission(caller, AgentRuntimePermissions.KnowledgeSearch)
+            || knowledge?.HasPublicReferenceAsync is { } hasPublic && await hasPublic(cancellationToken));
+
+    internal async ValueTask<bool> CanUseVoiceAsync(
+        AgentDefinition definition, ClaimsPrincipal caller, CancellationToken cancellationToken)
+    {
+        if (definition.Realtime is not { LearnerVoiceEnabled: not false } realtime)
+            return false;
+        if (!HasKnowledgeTools(realtime))
+            return true;
+        var knowledge = CreateKnowledgeSession(definition, caller);
+        return knowledge is not null && await CanUseKnowledgeAsync(caller, knowledge, cancellationToken);
+    }
+
     /// <summary>
     /// Starts a call from a client SDP offer, or returns <see langword="null"/> when the agent is unavailable or
     /// offers no realtime calls.
@@ -96,8 +113,7 @@ public sealed class RealtimeCallService
             if (caller?.Identity?.IsAuthenticated is not true)
                 return new() { IsKnowledgeForbidden = true };
             knowledge = CreateKnowledgeSession(definition, caller);
-            if (!AgentRuntimeAuthorization.HasPermission(caller, AgentRuntimePermissions.KnowledgeSearch)
-                && (knowledge?.HasPublicReferenceAsync is not { } hasPublic || !await hasPublic(cancellationToken)))
+            if (!await CanUseKnowledgeAsync(caller, knowledge, cancellationToken))
                 return new() { IsKnowledgeForbidden = true };
             if (knowledge is null)
                 return new() { IsProviderUnavailable = true };

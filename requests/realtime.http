@@ -4,6 +4,13 @@
 @token = {{$dotenv AGENTIZR_REALTIME_TOKEN}}
 @agentName = {{$dotenv AGENTIZR_AGENT_NAME}}
 
+### List one page of discoverable agents and their capabilities - expected 200 JSON or 401/403
+# Follow nextOffset until null, even when items is empty.
+# @name getAgents
+GET {{baseUrl}}/api/v1/agents?offset=0 HTTP/1.1
+Authorization: Bearer {{token}}
+Accept: application/json
+
 ### Inspect active definition policy - expected 200 JSON, 401/403 or 404
 # @name getRealtimeCapabilities
 GET {{baseUrl}}/api/v1/agents/{{agentName}}/realtime/capabilities HTTP/1.1

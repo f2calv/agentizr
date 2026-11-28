@@ -54,6 +54,15 @@ public static partial class ServiceCollectionExtensions
             AddMachinePolicy(AgentRuntimePolicies.DefinitionActivate, AgentRuntimePermissions.DefinitionActivate, requireActor: true);
             AddMachinePolicy(AgentRuntimePolicies.Realtime, AgentRuntimePermissions.Realtime);
             AddMachinePolicy(AgentRuntimePolicies.KnowledgeSearch, AgentRuntimePermissions.KnowledgeSearch);
+            options.AddPolicy(AgentRuntimePolicies.Discovery, policy =>
+            {
+                if (tenantAuthenticationConfig.Value.Enabled)
+                    policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme);
+                policy.RequireAuthenticatedUser();
+                policy.RequireAssertion(context =>
+                    AgentRuntimeAuthorization.HasPermission(context.User, AgentRuntimePermissions.Execute)
+                    || AgentRuntimeAuthorization.HasPermission(context.User, AgentRuntimePermissions.Realtime));
+            });
         });
         services.AddOptions<AuthorizationOptions>().Configure<IOptions<AdministrationConfig>>((options, administrationConfig) =>
         {

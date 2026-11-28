@@ -47,6 +47,7 @@ public sealed class AdministrationDefinitionUiTests
         Assert.Contains("Use document-preparation (PdfReconciliationV2)", html, StringComparison.Ordinal);
         Assert.Contains("Use Responses API", html, StringComparison.Ordinal);
         Assert.Contains("Learner voice access", html, StringComparison.Ordinal);
+        Assert.Contains("Discoverable", html, StringComparison.Ordinal);
         Assert.Contains("Templates do not install themselves", html, StringComparison.Ordinal);
         Assert.Contains("Publish inactive version", html, StringComparison.Ordinal);
         Assert.All(handler.Requests, request => Assert.StartsWith("GET ", request, StringComparison.Ordinal));

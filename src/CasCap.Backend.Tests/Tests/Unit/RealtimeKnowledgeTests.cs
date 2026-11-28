@@ -179,6 +179,35 @@ public sealed class RealtimeKnowledgeTests
         Assert.Null(outcome.Response);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task VoiceCapability_KnowledgeRequiresBindingAndCallerAccess(bool bindingEnabled, bool permitted)
+    {
+        var definition = Definition() with { Realtime = Definition().Realtime! with { LearnerVoiceEnabled = true } };
+        var binding = new DocumentKnowledgeBindingConfig
+        {
+            TenantId = "tenant-a",
+            AgentName = definition.Name,
+            CollectionId = "collection-a",
+            RealtimeEnabled = bindingEnabled,
+            MaximumCefrLevel = "A1",
+        };
+        await using var services = new ServiceCollection().AddLogging()
+            .AddSingleton<IOptionsMonitor<DocumentKnowledgeConfig>>(
+                new KnowledgeOptionsMonitor(new() { Enabled = true, Bindings = [binding] }))
+            .AddSingleton<RealtimeKnowledgeSessionFactory>().BuildServiceProvider();
+        var service = new RealtimeCallService(new Definitions(definition), null!, null!, new FixedTenantContext("tenant-a"),
+            null!, null!, Options.Create(new AgentRuntimeConfig()), services, NullLoggerFactory.Instance);
+        var claims = new List<Claim> { new("scp", AgentRuntimePermissions.Realtime) };
+        if (permitted)
+            claims.Add(new("scp", AgentRuntimePermissions.KnowledgeSearch));
+        var caller = new ClaimsPrincipal(new ClaimsIdentity(claims, "synthetic"));
+
+        Assert.Equal(bindingEnabled && permitted, await service.CanUseVoiceAsync(definition, caller, Token));
+    }
+
     [Fact]
     public void Configuration_AddsEvidenceInstructionsOnlyForAnOptedInCall()
     {

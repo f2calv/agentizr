@@ -140,6 +140,9 @@ public sealed record TenantAgentConfig
     /// <summary>Gets agents keyed by stable agent name.</summary>
     public Dictionary<string, AgentConfig> Agents { get; init; } = [];
 
+    /// <summary>Gets agent names offered in tenant-scoped discovery; omitted agents remain accessible by name.</summary>
+    public HashSet<string> DiscoverableAgents { get; init; } = [with(comparer: StringComparer.Ordinal)];
+
     /// <summary>Gets realtime voice call settings keyed by agent name, for agents that offer calls.</summary>
     public Dictionary<string, AgentRealtimeConfig> Realtime { get; init; } = [];
 

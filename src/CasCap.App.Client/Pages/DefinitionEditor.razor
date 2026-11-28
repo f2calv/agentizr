@@ -114,6 +114,13 @@ else
                 </MudSelect>
             </MudItem>
             <MudItem xs="12">
+                <MudCheckBox T="bool" @bind-Value="_form.IsDiscoverable" Label="Discoverable" />
+                <MudText Typo="Typo.body2">
+                    Lists the active version for tenant callers with execution or realtime permission.
+                    Discovery does not grant permission to execute or start voice calls.
+                </MudText>
+            </MudItem>
+            <MudItem xs="12">
                 <MudSelect T="string" @bind-Value="_form.LearnerVoiceAccess" For="() => _form.LearnerVoiceAccess"
                            Label="Learner voice access">
                     <MudSelectItem T="string" Value="@("disabled")">Disabled</MudSelectItem>

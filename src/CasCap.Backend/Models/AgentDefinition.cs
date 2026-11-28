@@ -19,6 +19,9 @@ public sealed record AgentDefinition : IValidatableObject
     /// <summary>Gets the provider configuration without credentials.</summary>
     public required ProviderConfig Provider { get; init; }
 
+    /// <summary>Gets whether this active definition is offered in tenant-scoped agent discovery.</summary>
+    public bool IsDiscoverable { get; init; }
+
     /// <summary>Gets the realtime voice call settings, or <see langword="null"/> when calls are not offered.</summary>
     public AgentRealtimeConfig? Realtime { get; init; }
 

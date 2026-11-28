@@ -16,6 +16,21 @@ public sealed class DefinitionDraftRealtimeTests
         }
         """;
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Discovery_RoundTrips(bool enabled)
+    {
+        var draft = DefinitionDraft.FromDefinition(JsonDocument.Parse(Definition).RootElement);
+        var form = draft.ToForm("tutor");
+        Assert.False(form.IsDiscoverable);
+        form.IsDiscoverable = enabled;
+
+        Assert.True(draft.TryCreatePayload(form, out var payload, out var error), error);
+        Assert.Equal(enabled, payload.GetProperty("isDiscoverable").GetBoolean());
+        Assert.Equal(enabled, DefinitionDraft.FromDefinition(payload).ToForm("tutor").IsDiscoverable);
+    }
+
     [Fact]
     public void UneditedRealtimeSection_IsPreserved()
     {

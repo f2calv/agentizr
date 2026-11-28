@@ -20,6 +20,18 @@ them, while `true` enables them. An omitted or null value preserves legacy name-
 This setting does not affect text execution or existing calls. Realtime authentication and any
 additional knowledge permission still apply.
 
+`GET /api/v1/agents` lists active definitions in the caller's tenant whose version has
+`isDiscoverable: true`. It requires either `agent.execute` or `agent.realtime`; discovery does not
+grant either permission. Entries contain the agent name, display name, description and caller-specific
+`textEnabled` and `voiceEnabled` capabilities. Voice also requires an enabled realtime configuration
+and, for knowledge-enabled agents, a configured realtime binding and knowledge permission or an
+available public reference. These flags do not guarantee provider readiness or capacity. Definitions
+without the discovery flag remain accessible by name under their existing permissions. For
+configuration-backed definitions, list the agent keys under `DiscoverableAgents`.
+Responses are not cacheable. Each page scans at most 100 definitions, so `items` can be empty even
+when `nextOffset` is present. Request subsequent pages using that offset until it is null; concurrent
+definition changes can affect offset-based listings.
+
 `POST /api/v1/agents/{agentName}/realtime/calls` accepts the existing `sdpOffer`, an opt-in
 `retainConversation` boolean (default false) and an optional `conversationId` GUID from an earlier
 response. A retained new call returns a new conversation reference; Resume submits that reference

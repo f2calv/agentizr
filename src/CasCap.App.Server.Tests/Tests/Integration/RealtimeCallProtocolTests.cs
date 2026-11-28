@@ -15,6 +15,62 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
     private const string Offer = "v=0 offer";
 
     [Fact]
+    public async Task GetAgents_ListsDiscoverableAgentsAndTheirCapabilities()
+    {
+        using var httpClient = factory.CreateClient();
+        var before = factory.Handler.RequestCount;
+        using var response = await httpClient.GetAsync(
+            "/api/v1/agents", TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        Assert.True(response.Headers.CacheControl?.NoStore is true);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var root = document.RootElement;
+        var agents = root.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(["assistant", "enabled-tutor", "knowledge-tutor"],
+            agents.Select(agent => agent.GetProperty("agentName").GetString()));
+        var agent = agents[1];
+        Assert.Equal("enabled-tutor", agent.GetProperty("agentName").GetString());
+        Assert.Equal("Enabled tutor", agent.GetProperty("displayName").GetString());
+        Assert.Equal("Synthetic tutor", agent.GetProperty("description").GetString());
+        Assert.True(agent.GetProperty("textEnabled").GetBoolean());
+        Assert.True(agent.GetProperty("voiceEnabled").GetBoolean());
+        Assert.False(agents[0].GetProperty("voiceEnabled").GetBoolean());
+        Assert.False(agents[2].GetProperty("voiceEnabled").GetBoolean());
+        Assert.All(agents, item => Assert.Equal(5, item.EnumerateObject().Count()));
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("nextOffset").ValueKind);
+        Assert.Equal(before, factory.Handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task GetAgents_EmptyFilteredPagesCanHaveAContinuation()
+    {
+        using var configured = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, configuration) =>
+        {
+            var agents = new Dictionary<string, string?>();
+            for (var index = 0; index < 101; index++)
+            {
+                var name = $"aaa-{index:D3}";
+                var prefix = $"CasCap:AgentRuntimeConfig:Tenants:default:Agents:{name}";
+                agents[$"{prefix}:Provider"] = "test";
+                agents[$"{prefix}:Name"] = name;
+                agents[$"{prefix}:Description"] = "Synthetic tutor";
+                agents[$"{prefix}:Prompt"] = "Test prompt";
+                agents[$"{prefix}:Instructions"] = "Test instructions";
+            }
+            configuration.AddInMemoryCollection(agents);
+        }));
+        using var httpClient = configured.CreateClient();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var client = new AgentRuntimeClient(httpClient);
+        var first = await client.GetAgentsAsync(0, cancellationToken);
+        Assert.Empty(first.Items);
+        Assert.Equal(100, first.NextOffset);
+        var second = await client.GetAgentsAsync(Assert.IsType<int>(first.NextOffset), cancellationToken);
+        Assert.Equal(["assistant", "enabled-tutor", "knowledge-tutor"], second.Items.Select(item => item.AgentName));
+        Assert.Null(second.NextOffset);
+    }
+
+    [Fact]
     public async Task ToolActivity_RejectsMissingLoginAndDoesNotExposeUnknownCalls()
     {
         using var httpClient = factory.CreateClient();
@@ -242,6 +298,9 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Providers:realtime:ModelName"] = "gpt-realtime",
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Providers:realtime:Endpoint"] = endpoint,
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Providers:realtime:ApiKey"] = FakeRealtimeHandler.ApiKey,
+                    ["CasCap:AgentRuntimeConfig:Tenants:default:DiscoverableAgents:0"] = "assistant",
+                    ["CasCap:AgentRuntimeConfig:Tenants:default:DiscoverableAgents:1"] = "enabled-tutor",
+                    ["CasCap:AgentRuntimeConfig:Tenants:default:DiscoverableAgents:2"] = "knowledge-tutor",
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Agents:tutor:Provider"] = "test",
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Agents:tutor:Name"] = "tutor",
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Agents:tutor:Description"] = "Test tutor",
@@ -250,6 +309,15 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Realtime:tutor:Provider"] = "realtime",
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Realtime:tutor:Endpoint"] = endpoint,
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Realtime:tutor:Deployment"] = "gpt-realtime",
+                    ["CasCap:AgentRuntimeConfig:Tenants:default:Agents:enabled-tutor:Provider"] = "test",
+                    ["CasCap:AgentRuntimeConfig:Tenants:default:Agents:enabled-tutor:Name"] = "Enabled tutor",
+                    ["CasCap:AgentRuntimeConfig:Tenants:default:Agents:enabled-tutor:Description"] = "Synthetic tutor",
+                    ["CasCap:AgentRuntimeConfig:Tenants:default:Agents:enabled-tutor:Prompt"] = "Test prompt",
+                    ["CasCap:AgentRuntimeConfig:Tenants:default:Agents:enabled-tutor:Instructions"] = "Test instructions",
+                    ["CasCap:AgentRuntimeConfig:Tenants:default:Realtime:enabled-tutor:Provider"] = "realtime",
+                    ["CasCap:AgentRuntimeConfig:Tenants:default:Realtime:enabled-tutor:Endpoint"] = endpoint,
+                    ["CasCap:AgentRuntimeConfig:Tenants:default:Realtime:enabled-tutor:Deployment"] = "gpt-realtime",
+                    ["CasCap:AgentRuntimeConfig:Tenants:default:Realtime:enabled-tutor:LearnerVoiceEnabled"] = "true",
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Agents:disabled-tutor:Provider"] = "test",
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Agents:disabled-tutor:Name"] = "Disabled tutor",
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Agents:disabled-tutor:Description"] = "Synthetic tutor",
@@ -267,6 +335,7 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Realtime:knowledge-tutor:Provider"] = "realtime",
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Realtime:knowledge-tutor:Endpoint"] = endpoint,
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Realtime:knowledge-tutor:Deployment"] = "gpt-realtime",
+                    ["CasCap:AgentRuntimeConfig:Tenants:default:Realtime:knowledge-tutor:LearnerVoiceEnabled"] = "true",
                     ["CasCap:AgentRuntimeConfig:Tenants:default:Realtime:knowledge-tutor:Tools:0"] = "search_document_knowledge",
                 }));
             builder.ConfigureTestServices(services =>

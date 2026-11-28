@@ -163,6 +163,7 @@ public sealed class EndpointSmokeTests(AgentizrWebApplicationFactory factory)
                         Assert.Single(responses, response => response.StatusCode == 400).Type);
                 continue;
             }
+
             var isRuntime = action.ControllerName == "AgentRuntime";
             if (!isRuntime || runtimeValidated.Contains(name))
                 Assert.Equal(typeof(ValidationProblemDetails),
@@ -180,5 +181,16 @@ public sealed class EndpointSmokeTests(AgentizrWebApplicationFactory factory)
                 Assert.DoesNotContain(responses, response => response.StatusCode == 409);
         }
         Assert.Contains(descriptions["PublishAgentDefinitionV1"].SupportedResponseTypes, response => response.StatusCode == 409);
+    }
+
+    [Fact]
+    public void AgentDiscovery_ExposesTypedResponseMetadata()
+    {
+        var descriptions = factory.Services.GetRequiredService<IApiDescriptionGroupCollectionProvider>()
+            .ApiDescriptionGroups.Items.SelectMany(group => group.Items);
+        var discovery = Assert.Single(descriptions, item => item.ActionDescriptor.AttributeRouteInfo?.Name == "GetAgentsV1");
+        Assert.Equal("api/v1/agents", discovery.RelativePath);
+        Assert.Equal(typeof(AgentDiscoveryPageResponse),
+            Assert.Single(discovery.SupportedResponseTypes, response => response.StatusCode == 200).Type);
     }
 }

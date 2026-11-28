@@ -69,7 +69,7 @@ flowchart TD
 ```
 
 Permissions are read from application `roles` and from delegated `scope` or `scp` claims, so the
-same policy accepts either form. Each endpoint group requires one permission:
+same policy accepts either form. Most endpoint groups require one permission:
 
 | Permission | Policy | Grants |
 | --- | --- | --- |
@@ -79,6 +79,9 @@ same policy accepts either form. Each endpoint group requires one permission:
 | `agent.definition.activate` | `DefinitionActivate` | Activating, rolling back or deactivating a version |
 | `agent.realtime` | `Realtime` | Starting and ending brokered realtime voice calls |
 | `agent.knowledge.search` | `KnowledgeSearch` | Explicit bounded document searches and current source previews for the agent's configured collection |
+
+Agent discovery accepts either `agent.execute` or `agent.realtime` and returns only active definitions
+explicitly marked discoverable. Discovery does not grant execution, voice or knowledge permission.
 
 The runtime API registration exposes `agent.realtime` as a delegated scope only, with no matching
 application role, so a realtime call always acts for a signed-in user. Publisher and activation

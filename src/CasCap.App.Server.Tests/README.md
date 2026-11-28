@@ -48,20 +48,20 @@ limits.
 
 | Class | Method count | Test-case count | Description |
 | --- | ---: | ---: | --- |
-| `EndpointSmokeTests` | 6 | 10 | Verifies lifecycle timeout binding, status/health endpoints, the frontend shell without capturing API routes, disabled MCP, all 23 named runtime controller actions and inferred API response metadata |
+| `EndpointSmokeTests` | 7 | 11 | Verifies lifecycle timeout binding, status/health endpoints, the frontend shell without capturing API routes, disabled MCP, named runtime controller actions and inferred API response metadata |
 | `AdministrationApiTests` | 7 | 8 | Verifies open-Development app, agent and provider discovery including the built-in Azure OpenAI preparation definition, guarded activation conflicts, enum names, editor drafts that keep unedited fields, required antiforgery tokens and redirect-free rejection of unknown apps |
 | `AdministrationDefinitionUiTests` | 5 | 9 | Static component rendering against synthetic HTTP responses verifies template discovery without mutations, selected-version actions, active pointers outside history, suggested versions and opt-in activation; typed-client checks cover hidden version collisions and lookup errors |
 | `DefinitionVersionSuggestionTests` | 2 | 7 | Verifies unused UTC date-and-revision suggestions, occupied revisions, gaps, custom identifiers and culture independence |
-| `DefinitionDraftRealtimeTests` | 6 | 10 | Verifies editor drafts preserve realtime settings and metadata filters, round-trip learner voice access, remove a blanked realtime section and reject non-object JSON |
+| `DefinitionDraftRealtimeTests` | 7 | 12 | Verifies editor drafts preserve realtime settings and metadata filters, round-trip discovery and learner voice access, remove a blanked realtime section and reject non-object JSON |
 | `AdministrationSignInTests` | 6 | 13 | With sign-in enabled, verifies 401/403 per-app assignment, assigned-app listing, session description, administrator audit identity, logout antiforgery, local-only return URLs and the setup page for ignored forwarded HTTPS |
 | `AdministrationReplicaTests` | 1 | 1 | Against real PostgreSQL: an antiforgery token issued by one host replica is accepted by another through the shared Data Protection key ring |
 | `AgentizrMcpEndpointTests` | 3 | 3 | Verifies MCP discovery of only the read-only status tool, its structured result, and `Origin` rejection |
 | `AgentRuntimeProtocolTests` | 9 | 12 | Verifies typed-client execution, streaming, DTO/JSON validation problems, session controls and instruction disclosure |
-| `RealtimeCallProtocolTests` | 11 | 15 | Against a fake Azure realtime endpoint: setup/hang-up, capability policy, disabled voice access, unknown calls, knowledge permission and unavailable retention |
+| `RealtimeCallProtocolTests` | 13 | 17 | Against a fake Azure realtime endpoint: discovery and pagination, setup/hang-up, capability policy, disabled voice access, unknown calls, knowledge permission and unavailable retention |
 | `RealtimeConversationStoreTests` | 4 | 5 | Isolated PostgreSQL verifies durable voice-only replay across scopes, tenant/agent/caller isolation, concurrent-call exclusion, definition changes, exact 24-hour expiry, bounded deletion and provider replay acknowledgements/refusal |
 | `PostgresRealtimeCallStoreTests` | 4 | 4 | Against real PostgreSQL: lease renewal with usage, tenant-scoped end requests, one claimant among concurrent sweepers, an end through a non-owning registry, and a sweep that hangs up and is deleted after retention |
 | `AgentDefinitionAdministrationProtocolTests` | 16 | 30 | Verifies publication Location, learner voice policy and metadata filter round trips, evaluation/activation, rollback, deactivation, audit attribution, policy/credential rejection, conflicts and bounded query binding |
-| `TenantSecurityStartupTests` | 9 | 18 | Verifies anonymous rejection, policy separation on all runtime and administration controller actions, bearer-only machine policies including knowledge search, the setup page shown instead of an unusable frontend, required JWT/PostgreSQL and optional Redis in Production |
+| `TenantSecurityStartupTests` | 11 | 24 | Verifies anonymous rejection, policy separation on all runtime and administration controller actions, bearer-only machine policies including knowledge search, the setup page shown instead of an unusable frontend, required JWT/PostgreSQL and optional Redis in Production |
 | `AgentSessionConflictTests` | 1 | 8 | Verifies all session mutation routes return HTTP 409 on overlap, including streaming before headers |
 | `PostgresAgentStateTests` | 8 | 8 | Durable state/cache recovery, isolation, revisions, connection-loss fencing, two-host contention and real-operation HA metric privacy/balance |
 | `AgentRunHistoryTests` | 4 | 7 | Durable messages/tools, redaction/binary exclusion, success/failure/cancellation, interruption recovery, opt-in and archive preservation after reset |

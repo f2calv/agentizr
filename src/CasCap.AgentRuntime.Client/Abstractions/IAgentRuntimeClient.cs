@@ -3,6 +3,9 @@ namespace CasCap.AgentRuntime.Client.Abstractions;
 /// <summary>Runs versioned agent turns through the remote Agent Runtime.</summary>
 public interface IAgentRuntimeClient
 {
+    /// <summary>Gets one page of discoverable agents with caller-specific interaction capabilities.</summary>
+    public Task<AgentDiscoveryPageResponse> GetAgentsAsync(int offset, CancellationToken cancellationToken);
+
     /// <summary>Searches the agent's authorized document collection, or returns null when no binding is available.</summary>
     public Task<SearchKnowledgeResponse?> SearchKnowledgeAsync(
         string agentName, SearchKnowledgeRequest request, CancellationToken cancellationToken);

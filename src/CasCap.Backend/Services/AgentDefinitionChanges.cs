@@ -9,7 +9,7 @@ internal static class AgentDefinitionChanges
     /// <summary>The label for a version with no earlier version to compare with.</summary>
     public const string InitialVersion = "initial version";
 
-    private static readonly string[] Sections = ["agent", "provider", "realtime", "metadataFilters"];
+    private static readonly string[] Sections = ["agent", "provider", "isDiscoverable", "realtime", "metadataFilters"];
 
     private static readonly Dictionary<string, string> Labels = new(StringComparer.Ordinal)
     {

@@ -11,6 +11,15 @@ namespace CasCap.AgentRuntime.Client;
 public sealed class AgentRuntimeClient(HttpClient httpClient) : IAgentRuntimeClient
 {
     /// <inheritdoc/>
+    public async Task<AgentDiscoveryPageResponse> GetAgentsAsync(int offset, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        var path = $"{AgentRuntimeRoutes.Agents}?offset={offset.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        return await httpClient.GetFromJsonAsync<AgentDiscoveryPageResponse>(path, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidDataException("Agent Runtime returned an empty success response.");
+    }
+
+    /// <inheritdoc/>
     public Task<SearchKnowledgeResponse?> SearchKnowledgeAsync(
         string agentName, SearchKnowledgeRequest request, CancellationToken cancellationToken) =>
         SendJsonAsync<SearchKnowledgeRequest, SearchKnowledgeResponse>(

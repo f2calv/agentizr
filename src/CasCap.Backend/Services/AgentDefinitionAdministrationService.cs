@@ -127,6 +127,7 @@ internal sealed class AgentDefinitionAdministrationService(
             Version = request.DefinitionVersion,
             Agent = validatedPayload.Agent,
             Provider = validatedPayload.Provider with { ApiKey = null },
+            IsDiscoverable = validatedPayload.IsDiscoverable,
             Realtime = validatedPayload.Realtime,
             MetadataFilters = validatedPayload.MetadataFilters,
         };

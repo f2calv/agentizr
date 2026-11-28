@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Hosting;
+using System.Security.Claims;
 
 namespace CasCap.IntegrationTests;
 
@@ -45,6 +46,16 @@ public sealed class TenantSecurityStartupTests
         using var response = await client.GetAsync(
             "/api/v1/agents/assistant/definitions",
             TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task DevelopmentWithTenantAuthentication_AnonymousAgentDiscoveryIsRejected()
+    {
+        using var factory = CreateAuthenticatedFactory("Development");
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/api/v1/agents", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -105,12 +116,14 @@ public sealed class TenantSecurityStartupTests
             ["CreateRealtimeCallV1"] = AgentRuntimePolicies.Realtime,
             ["EndRealtimeCallV1"] = AgentRuntimePolicies.Realtime,
             ["GetRealtimeCapabilitiesV1"] = AgentRuntimePolicies.Realtime,
+            ["GetAgentsV1"] = AgentRuntimePolicies.Discovery,
+            ["GetRealtimeToolActivityV1"] = AgentRuntimePolicies.Realtime,
             ["SearchAgentKnowledgeV1"] = AgentRuntimePolicies.KnowledgeSearch,
             ["GetAgentKnowledgePassageV1"] = AgentRuntimePolicies.KnowledgeSearch,
         };
 
-        Assert.Equal(24, protectedEndpoints.Count(endpoint => !AdministrationAccessService.IsAdministrationEndpoint(endpoint.Metadata)));
-        Assert.Equal(25, protectedEndpoints.Count(endpoint => AdministrationAccessService.IsAdministrationEndpoint(endpoint.Metadata)));
+        Assert.Equal(26, protectedEndpoints.Count(endpoint => !AdministrationAccessService.IsAdministrationEndpoint(endpoint.Metadata)));
+        Assert.Equal(26, protectedEndpoints.Count(endpoint => AdministrationAccessService.IsAdministrationEndpoint(endpoint.Metadata)));
         // Session description, sign-in and sign-out must be reachable before an administrator signs in.
         Assert.Equal(3, sessionEndpoints.Length);
         Assert.All(sessionEndpoints, endpoint => Assert.Empty(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()));
@@ -138,6 +151,7 @@ public sealed class TenantSecurityStartupTests
     [InlineData(AgentRuntimePolicies.DefinitionPublish)]
     [InlineData(AgentRuntimePolicies.DefinitionActivate)]
     [InlineData(AgentRuntimePolicies.Realtime)]
+    [InlineData(AgentRuntimePolicies.Discovery)]
     [InlineData(AgentRuntimePolicies.KnowledgeSearch)]
     public async Task DevelopmentWithTenantAuthentication_MachinePoliciesAuthenticateBearerTokensOnly(string policyName)
     {
@@ -147,6 +161,22 @@ public sealed class TenantSecurityStartupTests
 
         Assert.NotNull(policy);
         Assert.Equal([JwtBearerDefaults.AuthenticationScheme], policy.AuthenticationSchemes);
+    }
+
+    [Theory]
+    [InlineData(AgentRuntimePermissions.Execute, true)]
+    [InlineData(AgentRuntimePermissions.Realtime, true)]
+    [InlineData(AgentRuntimePermissions.KnowledgeSearch, false)]
+    [InlineData("", false)]
+    public async Task DiscoveryPolicy_RequiresExecuteOrRealtimePermission(string scope, bool allowed)
+    {
+        using var factory = CreateAuthenticatedFactory("Development");
+        var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim("scp", scope)], "synthetic"));
+        var authorization = factory.Services.GetRequiredService<IAuthorizationService>();
+
+        var result = await authorization.AuthorizeAsync(caller, null, AgentRuntimePolicies.Discovery);
+
+        Assert.Equal(allowed, result.Succeeded);
     }
 
     [Fact]

@@ -87,6 +87,7 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
             {
                 agent = AgentDefinitionTestData.CreateAgent(),
                 provider = AgentDefinitionTestData.CreateProvider(),
+                isDiscoverable = true,
                 realtime = new
                 {
                     provider = "test",
@@ -105,6 +106,7 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
 
         Assert.NotNull(stored);
         Assert.NotNull(active);
+        Assert.True(active.Definition.GetProperty("isDiscoverable").GetBoolean());
         Assert.True(JsonElement.DeepEquals(published.Definition.GetProperty("realtime").GetProperty("learnerVoiceEnabled"),
             stored.Definition.GetProperty("realtime").GetProperty("learnerVoiceEnabled")));
         Assert.True(JsonElement.DeepEquals(stored.Definition.GetProperty("realtime").GetProperty("learnerVoiceEnabled"),

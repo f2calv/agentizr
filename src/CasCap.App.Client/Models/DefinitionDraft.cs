@@ -16,17 +16,20 @@ public sealed class DefinitionDraft
     private readonly JsonObject _provider;
     private readonly JsonObject? _realtime;
     private readonly JsonObject? _metadataFilters;
+    private readonly bool _isDiscoverable;
 
     private DefinitionDraft(
         JsonObject agent,
         JsonObject provider,
         JsonObject? realtime = null,
-        JsonObject? metadataFilters = null)
+        JsonObject? metadataFilters = null,
+        bool isDiscoverable = false)
     {
         _agent = agent;
         _provider = provider;
         _realtime = realtime;
         _metadataFilters = metadataFilters;
+        _isDiscoverable = isDiscoverable;
     }
 
     /// <summary>Starts a draft from a published snapshot definition.</summary>
@@ -44,7 +47,8 @@ public sealed class DefinitionDraft
             (JsonObject)agent.DeepClone(),
             (JsonObject)provider.DeepClone(),
             root["realtime"] is JsonObject realtime ? (JsonObject)realtime.DeepClone() : null,
-            root["metadataFilters"] is JsonObject filters ? (JsonObject)filters.DeepClone() : null);
+            root["metadataFilters"] is JsonObject filters ? (JsonObject)filters.DeepClone() : null,
+            root["isDiscoverable"]?.GetValue<bool>() ?? false);
     }
 
     /// <summary>Starts an empty draft for a new agent.</summary>
@@ -77,6 +81,7 @@ public sealed class DefinitionDraft
         UseResponsesApi = _provider["useResponsesApi"]?.GetValue<bool>() ?? false,
         ToolsJson = _agent["tools"]?.ToJsonString(IndentedOptions) ?? "[]",
         RealtimeJson = _realtime?.ToJsonString(IndentedOptions) ?? string.Empty,
+        IsDiscoverable = _isDiscoverable,
         LearnerVoiceAccess = _realtime is null ? "disabled" : _realtime["learnerVoiceEnabled"]?.GetValue<bool>() switch
         {
             true => "enabled",
@@ -151,7 +156,7 @@ public sealed class DefinitionDraft
         provider["reasoningEffort"] = string.IsNullOrWhiteSpace(form.ReasoningEffort) ? null : form.ReasoningEffort;
         provider["useResponsesApi"] = form.UseResponsesApi;
 
-        var root = new JsonObject { ["agent"] = agent, ["provider"] = provider };
+        var root = new JsonObject { ["agent"] = agent, ["provider"] = provider, ["isDiscoverable"] = form.IsDiscoverable };
         if (realtime is not null)
         {
             switch (form.LearnerVoiceAccess)

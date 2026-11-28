@@ -135,6 +135,10 @@ is refused while another active agent delegates to the target.
 
 ## Realtime Voice Calls
 
+`GetAgentsAsync` pages active tenant agents explicitly marked discoverable. It reports text and voice
+capabilities for the caller; follow `NextOffset` until it is null, including after an empty page.
+Discovery requires `agent.execute` or `agent.realtime` and does not grant either permission.
+
 `CreateRealtimeCallAsync` sends a WebRTC SDP offer and returns the SDP answer and a runtime call id;
 `EndRealtimeCallAsync` ends the call and returns its `RealtimeCallSummaryResponse` (end reason, duration, token
 usage and optional estimated cost), including for a call the runtime already ended. Audio flows directly between

@@ -9,6 +9,10 @@ public sealed record AgentDefinitionPayload
     /// <summary>Gets secret-free provider infrastructure.</summary>
     public required ProviderConfig Provider { get; init; }
 
+    /// <summary>Gets whether this version is offered in tenant-scoped agent discovery.</summary>
+    /// <example>false</example>
+    public bool IsDiscoverable { get; init; }
+
     /// <summary>Gets the optional realtime voice call settings.</summary>
     public AgentRealtimeConfig? Realtime { get; init; }
 

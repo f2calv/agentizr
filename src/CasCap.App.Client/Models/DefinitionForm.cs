@@ -60,6 +60,9 @@ public sealed class DefinitionForm
     /// <summary>Gets or sets whether to use the Responses API rather than Chat Completions.</summary>
     public bool UseResponsesApi { get; set; }
 
+    /// <summary>Gets or sets whether this definition is offered in agent discovery.</summary>
+    public bool IsDiscoverable { get; set; }
+
     /// <summary>Gets or sets the tool sources as a JSON array.</summary>
     [Required]
     [Display(Name = "Tools")]

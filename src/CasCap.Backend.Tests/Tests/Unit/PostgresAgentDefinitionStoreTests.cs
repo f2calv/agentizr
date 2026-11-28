@@ -1,5 +1,8 @@
+using CasCap.Constants;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using System.Security.Claims;
 
 namespace CasCap.Tests.Unit;
 
@@ -146,6 +149,53 @@ public sealed class PostgresAgentDefinitionStoreTests : IAsyncLifetime
         Assert.Null(retired.ActiveDefinition);
         Assert.Equal("drafted", Assert.Single(filtered.Items).AgentName);
         Assert.Equal(new Dictionary<string, int> { ["tenant-a"] = 3, ["tenant-b"] = 1 }, counts);
+    }
+
+    [Fact]
+    public async Task RealtimeDiscovery_UsesActiveVersionsAndTenantIsolation()
+    {
+        var tenantA = new StaticTenantContext("tenant-a");
+        var tenantB = new StaticTenantContext("tenant-b");
+        var storeA = new PostgresAgentDefinitionStore(_dbContextFactory, tenantA, _timeProvider);
+        var storeB = new PostgresAgentDefinitionStore(_dbContextFactory, tenantB, _timeProvider);
+        var token = TestContext.Current.CancellationToken;
+        var realtime = new AgentRealtimeConfig
+        {
+            Provider = "realtime",
+            Endpoint = new Uri("https://example.com/"),
+            Deployment = "example-deployment",
+            LearnerVoiceEnabled = true,
+        };
+        var enabled = CreateDefinition("v1", "model", "enabled") with { Realtime = realtime, IsDiscoverable = true };
+        var draft = CreateDefinition("v1", "model", "draft") with { Realtime = realtime, IsDiscoverable = true };
+        var other = CreateDefinition("v1", "model", "other") with { Realtime = realtime, IsDiscoverable = true };
+        await storeA.PublishAsync(enabled, 1, null, null, token);
+        await storeA.ActivateAsync("enabled", "v1", null, null, token);
+        await storeA.PublishAsync(enabled with { Version = "v2", Realtime = realtime with { LearnerVoiceEnabled = false } },
+            1, null, null, token);
+        await storeA.PublishAsync(draft, 1, null, null, token);
+        await storeB.PublishAsync(other, 1, null, null, token);
+        await storeB.ActivateAsync("other", "v1", null, null, token);
+        var calls = new RealtimeCallService(storeA, null!, null!, tenantA, null!, null!, null!, null!, NullLoggerFactory.Instance);
+        var discovery = new AgentDiscoveryService(Options.Create(new TenantAuthenticationConfig()), storeA, calls);
+        var caller = new ClaimsPrincipal(new ClaimsIdentity([], "synthetic"));
+
+        var first = await discovery.GetAgentsAsync(0, caller, token);
+        var firstAgent = Assert.Single(first.Items);
+        Assert.Equal("enabled", firstAgent.AgentName);
+        Assert.True(firstAgent.VoiceEnabled);
+        var secured = new AgentDiscoveryService(Options.Create(new TenantAuthenticationConfig { Enabled = true }), storeA, calls);
+        var textCaller = new ClaimsPrincipal(new ClaimsIdentity([new Claim("scp", AgentRuntimePermissions.Execute)], "synthetic"));
+        var voiceCaller = new ClaimsPrincipal(new ClaimsIdentity([new Claim("scp", AgentRuntimePermissions.Realtime)], "synthetic"));
+        var textAgent = Assert.Single((await secured.GetAgentsAsync(0, textCaller, token)).Items);
+        var voiceAgent = Assert.Single((await secured.GetAgentsAsync(0, voiceCaller, token)).Items);
+        Assert.True(textAgent.TextEnabled);
+        Assert.False(textAgent.VoiceEnabled);
+        Assert.False(voiceAgent.TextEnabled);
+        Assert.True(voiceAgent.VoiceEnabled);
+        await storeA.ActivateAsync("enabled", "v2", null, null, token);
+        var nextAgent = Assert.Single((await discovery.GetAgentsAsync(0, caller, token)).Items);
+        Assert.False(nextAgent.VoiceEnabled);
     }
 
     [Fact]
