@@ -68,7 +68,7 @@ public sealed class RuntimeLoggingTests(RuntimeLoggingPostgreSqlFixture postgres
         var sentinel = Guid.NewGuid();
         cache.Set("sentinel", sentinel);
         app.MapGet("/sentinel", () => cache.Get<Guid>("sentinel"));
-        CasCap.Extensions.WebApplicationExtensions.MapStatusEndpoint(app);
+        AppHost.MapStatusEndpoint(app);
         await app.StartAsync(TestContext.Current.CancellationToken);
         using var client = app.GetTestClient();
         var probe = app.Services.GetRequiredService<RuntimeLoggingProbe>();

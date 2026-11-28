@@ -1,5 +1,6 @@
 namespace CasCap.Extensions;
 
+/// <summary>Provides application frontend service registration.</summary>
 public static partial class ServiceCollectionExtensions
 {
     /// <summary>Registers setup-page projection without registering the browser shell.</summary>

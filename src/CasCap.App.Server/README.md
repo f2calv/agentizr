@@ -28,6 +28,13 @@ composition, reusing backend registration methods. Runtime prerequisites follow 
 selection; ingestion and conditional background supervision follow administration, frontend and MCP
 registration. The finite migration branch bypasses both feature stages.
 
+The [Web API partial](AppHost.WebApi.cs) gates runtime HTTP registration and returns the tenant
+authentication state needed by feature composition. The [endpoint partial](AppHost.Endpoints.cs)
+selects runtime middleware, controllers, MCP and frontend mapping, or the ingestion-only status
+and health surface. These partials directly own controller discovery, API policies, authentication
+registration and middleware ordering; backend services retain their implementation and DI lifetimes.
+Request summaries remain first in either pipeline. Finite migration maps no endpoints.
+
 ## Persistence
 
 The context, design-time factory and migrations live in

@@ -2,16 +2,58 @@ using CasCap.Constants;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 
-namespace CasCap.Extensions;
+namespace CasCap;
 
-/// <summary>Registers the controller API baseline, tenant permission policies and app administration.</summary>
-public static partial class ServiceCollectionExtensions
+public static partial class AppHost
 {
-    /// <summary>
-    /// Adds controller validation, session-conflict handling, separate runtime/control-plane policies and the
-    /// app-administrator policy.
-    /// </summary>
-    public static IServiceCollection AddAgentRuntimeApi(this IServiceCollection services)
+    private static bool AddWebApi(
+        WebApplicationBuilder builder,
+        HashSet<string> enabledFeatures
+    )
+    {
+        if (!enabledFeatures.Contains(FeatureNames.Agentizr))
+            return false;
+
+        AddApiServices(builder.Services);
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddOptionsWithValidateOnStart<AdministrationConfig>()
+            .BindConfiguration(AdministrationConfig.ConfigurationSectionName)
+            .ValidateDataAnnotations();
+
+        var authenticationConfig = builder.Configuration
+            .GetSection(TenantAuthenticationConfig.ConfigurationSectionName)
+            .Get<TenantAuthenticationConfig>() ?? new TenantAuthenticationConfig();
+        builder.Services.AddOptionsWithValidateOnStart<TenantAuthenticationConfig>()
+            .BindConfiguration(TenantAuthenticationConfig.ConfigurationSectionName)
+            .ValidateDataAnnotations()
+            .Validate(
+                config => !config.Enabled
+                    || AgentRuntimeAuthorization.HasValidTenantCallers(config.TenantCallers),
+                "Tenant caller mappings must contain unique, non-empty caller identifiers for non-empty tenants.");
+
+        if (!authenticationConfig.Enabled)
+        {
+            if (!builder.Environment.IsDevelopment())
+                throw new InvalidOperationException("JWT tenant authentication is required outside Development.");
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(authenticationConfig.Authority)
+            || string.IsNullOrWhiteSpace(authenticationConfig.Audience))
+            throw new InvalidOperationException("JWT tenant authentication requires Authority and Audience.");
+
+        builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+            .AddJwtBearer(options =>
+            {
+                options.Authority = authenticationConfig.Authority;
+                options.Audience = authenticationConfig.Audience;
+                options.RequireHttpsMetadata = authenticationConfig.HttpsMetadataRequired;
+                options.MapInboundClaims = false;
+            });
+        return true;
+    }
+
+    private static void AddApiServices(IServiceCollection services)
     {
         services.AddProblemDetails();
         services.AddExceptionHandler<AgentSessionConflictHandler>();
@@ -81,6 +123,5 @@ public static partial class ServiceCollectionExtensions
                 policy.RequireAssertion(_ => administrationConfig.Value.Enabled);
             });
         });
-        return services;
     }
 }

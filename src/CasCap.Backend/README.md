@@ -34,11 +34,13 @@ graph TD
 ## Application Integration
 
 The host calls focused
-[builder registration methods](Extensions/WebApplicationBuilderExtensions.Features.cs) and
-[endpoint mapping methods](Extensions/WebApplicationExtensions.Endpoints.cs), preserving runtime,
-ingestion and finite-migration role selection. Controllers are registered from this assembly
-[explicitly](Extensions/ServiceCollectionExtensions.cs). Backend services remain internal except
-for existing application contracts; friend access is limited to backend and server test assemblies.
+[builder registration methods](Extensions/WebApplicationBuilderExtensions.Features.cs), preserving
+runtime, ingestion and finite-migration role selection. The server's
+[Web API composition](../CasCap.App.Server/AppHost.WebApi.cs) explicitly discovers controllers from
+this assembly and registers API services and authorization policies; its
+[endpoint composition](../CasCap.App.Server/AppHost.Endpoints.cs) owns middleware and mapping.
+Backend services remain internal except for existing application contracts; friend access supports
+server composition and the backend and server test assemblies.
 
 The [context](../CasCap.Data/AgentRuntimeDbContext.cs), migrations, snapshot and design-time factory
 share the Data assembly, so default EF migration discovery follows that context. Database
@@ -595,7 +597,7 @@ success/error attributes. Explicit metadata covers controller validation, sessio
 and dynamic status codes.
 
 Every request emits one summary event from `UseCasCapRequestLogging`, registered first in
-[`MapAgentRuntimeEndpoints`](Extensions/WebApplicationExtensions.Endpoints.cs): method, route
+[endpoint composition](../CasCap.App.Server/AppHost.Endpoints.cs): method, route
 template, status code and elapsed time, never the raw path or query string. Controllers do not log
 requests themselves; successful `/healthz` probes log at Verbose.
 
@@ -614,7 +616,7 @@ checks request DTOs before execution. The streaming action returns the existing 
 without buffering it into a collection. The host retains its small status, health and MCP mappings.
 
 API services and authorization policies are registered by
-[`AddAgentRuntimeApi`](Extensions/ServiceCollectionExtensions.cs). Execution, definition reads,
+[Web API composition](../CasCap.App.Server/AppHost.WebApi.cs). Execution, definition reads,
 publication and activation retain separate permissions. Only Development with authentication
 explicitly disabled permits anonymous controller access; non-Development startup still fails closed.
 Administration endpoints are excluded from that anonymous convention and are open only when

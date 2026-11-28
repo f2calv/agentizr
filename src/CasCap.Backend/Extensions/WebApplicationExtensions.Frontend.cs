@@ -1,5 +1,6 @@
 namespace CasCap.Extensions;
 
+/// <summary>Provides application frontend access checks.</summary>
 public static partial class WebApplicationExtensions
 {
     /// <summary>Checks whether browser administration can be served for this startup composition.</summary>

@@ -63,7 +63,7 @@ public static partial class AppHost
             }
 
             // Web API registration
-            var tenantAuthenticationEnabled = runtimeEnabled && builder.AddAgentRuntimeWebApi();
+            var tenantAuthenticationEnabled = AddWebApi(builder, features);
 
             // Feature registration
             AddFeatures(builder, features, tenantAuthenticationEnabled);
@@ -91,18 +91,7 @@ public static partial class AppHost
                 logger.LogInformation("{ClassName} starting", nameof(AppHost));
 
             // Endpoint mapping
-            if (runtimeEnabled)
-            {
-                app.MapAgentRuntimeEndpoints(tenantAuthenticationEnabled, administrationEnabled);
-                app.MapAgentRuntimeMcp(mcpEnabled);
-                MapFrontend(app, administrationEnabled);
-            }
-            else
-            {
-                app.UseCasCapRequestLogging();
-                app.MapGet("/status", () => Results.Ok(new { Service = "agentizr", Role = FeatureNames.Ingestion }));
-                app.MapHealthChecks("/healthz");
-            }
+            MapEndpoints(app, features, tenantAuthenticationEnabled, administrationEnabled, mcpEnabled);
 
             // Run
             await app.RunAsync();
