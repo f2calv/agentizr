@@ -43,7 +43,7 @@ public static partial class AppHost
             });
         }
         app.MapHealthChecks("/healthz");
-        app.MapAgentRuntimeMcp(mcpEnabled);
+        MapMcp(app, mcpEnabled);
         MapFrontend(app, administrationEnabled);
     }
 

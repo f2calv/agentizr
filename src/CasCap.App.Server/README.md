@@ -35,6 +35,10 @@ and health surface. These partials directly own controller discovery, API polici
 registration and middleware ordering; backend services retain their implementation and DI lifetimes.
 Request summaries remain first in either pipeline. Finite migration maps no endpoints.
 
+[MCP composition](AppHost.Mcp.cs) directly owns the optional runtime status tool, stateless transport
+and Origin-guarded route. Registration follows frontend setup; endpoint composition maps MCP before
+the frontend. Ingestion-only and finite migration roles expose no MCP endpoint.
+
 ## Persistence
 
 The context, design-time factory and migrations live in

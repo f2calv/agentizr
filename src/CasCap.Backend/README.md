@@ -39,6 +39,8 @@ runtime, ingestion and finite-migration role selection. The server's
 [Web API composition](../CasCap.App.Server/AppHost.WebApi.cs) explicitly discovers controllers from
 this assembly and registers API services and authorization policies; its
 [endpoint composition](../CasCap.App.Server/AppHost.Endpoints.cs) owns middleware and mapping.
+[MCP composition](../CasCap.App.Server/AppHost.Mcp.cs) registers the opt-in status facade from this
+assembly and maps its runtime-only route directly.
 Backend services remain internal except for existing application contracts; friend access supports
 server composition and the backend and server test assemblies.
 

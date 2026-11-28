@@ -78,7 +78,7 @@ public static partial class AppHost
                 AddFrontend(builder);
 
             // MCP registration
-            var mcpEnabled = runtimeEnabled && builder.AddAgentRuntimeMcp(migrateOnly);
+            var mcpEnabled = AddMcp(builder, features);
 
             // Background feature registration
             AddBackgroundFeatures(builder, features);
