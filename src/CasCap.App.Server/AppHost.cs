@@ -32,7 +32,7 @@ public static partial class AppHost
                 builder.Configuration.GetSection(FeatureConfig.ConfigurationSectionName)
                     .Get<FeatureConfig>() ?? new FeatureConfig(),
                 migrateArgument);
-            var migrateOnly = features.Contains(FeatureNames.Migrate);
+            var migrateOnly = features.Contains(FeatureNames.DbMigrator);
             var runtimeEnabled = features.Contains(FeatureNames.Agentizr);
 
             // Logging

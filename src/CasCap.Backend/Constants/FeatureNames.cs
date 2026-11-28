@@ -7,7 +7,7 @@ public static class FeatureNames
     public const string Agentizr = "agentizr";
 
     /// <summary>Applies migrations and exits without starting a listener or worker.</summary>
-    public const string Migrate = "migrate";
+    public const string DbMigrator = nameof(DbMigrator);
 
     /// <summary>Admits document events under distributed leadership.</summary>
     public const string Ingestion = "ingestion";

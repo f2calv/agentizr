@@ -200,7 +200,7 @@ the receipt/job before queue acknowledgement. These are metadata and processing 
 Apply the additive `DocumentIngestionAdmission` migration externally before enabling the worker.
 No migration is run by API or ingestion pods.
 
-Select `CasCap:FeatureConfig:EnabledFeatures=migrate` (or the existing `--migrate`) for the finite
+Select `CasCap:FeatureConfig:EnabledFeatures=DbMigrator` (or the existing `--migrate`) for the finite
 schema job; it cannot combine with `agentizr` or `ingestion`. API-only remains the default and keeps
 Redis optional. Ingestion requires PostgreSQL plus shared Redis leadership; losing Redis pauses
 ownership rather than changing durable authority. See the ADR's

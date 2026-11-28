@@ -64,7 +64,7 @@ cache for API-only operation.
 [`FeatureConfig`](Models/_FeatureConfig.cs) selects startup responsibilities through
 `CasCap:FeatureConfig:EnabledFeatures` (environment variable
 `CasCap__FeatureConfig__EnabledFeatures`). The default is `agentizr`; supported selections are
-`agentizr`, `ingestion`, `agentizr,ingestion` and `migrate`. Names are case-insensitive and duplicates
+`agentizr`, `ingestion`, `agentizr,ingestion` and `DbMigrator`. Names are case-insensitive and duplicates
 collapse; empty/unknown selections and a migration combined with a daemon fail.
 
 The API/frontend/MCP surfaces below belong only to `agentizr`. `ingestion` exposes status/health
@@ -128,7 +128,7 @@ Event admission verifies current storage under the existing global transaction l
 calls therefore serialize admissions. Queue redelivery remains safe through durable receipt checks.
 
 Release uses the verified Azure 2.0.0 parser/storage APIs and Common 5.1.0 leadership/scheduling APIs.
-`migrate` is a finite external schema job with no HTTP listener or background ingestion; the existing
+`DbMigrator` is a finite external schema job with no HTTP listener or background ingestion; the existing
 `--migrate` argument also selects it.
 
 All roles use the same host/artifact. See

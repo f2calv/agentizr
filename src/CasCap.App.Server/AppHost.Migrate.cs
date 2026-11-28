@@ -23,7 +23,7 @@ public static partial class AppHost
         bool migrateArgument)
     {
         var selected = migrateArgument
-            ? configuredFeatures with { EnabledFeatures = FeatureNames.Migrate }
+            ? configuredFeatures with { EnabledFeatures = FeatureNames.DbMigrator }
             : configuredFeatures;
         return selected.GetEnabledFeatures();
     }

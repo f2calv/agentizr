@@ -37,7 +37,7 @@ the host. It reads `CasCap__DatabaseConfig__ConnectionString` when supplied; oth
 design-time target. Unlike runtime registration, it does not apply `DatabaseName` separately.
 Any approved database-changing command must therefore supply the intended database explicitly.
 
-Apply migrations externally through the application's finite `migrate` role before rollout.
+Apply migrations externally through the application's finite `DbMigrator` role before rollout.
 See [persistence](../../docs/persistence.md) and the
 [backend metadata regression](../CasCap.Backend.Tests/Tests/Integration/PersistenceModelTests.cs).
 Offline metadata and SQLite fixtures are not substitutes for isolated PostgreSQL validation.

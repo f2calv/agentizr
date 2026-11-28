@@ -14,7 +14,7 @@ reachable model provider and an installed agent definition.
 ## Runtime Roles
 
 The [AppHost](AppHost.cs) selects `agentizr`, `ingestion`, `agentizr,ingestion` or the finite
-`migrate` role. The existing `--migrate` argument selects migration-only execution without
+`DbMigrator` role. The existing `--migrate` argument selects migration-only execution without
 starting a listener or worker. Both build configurations support these roles; their prerequisites are documented
 in the [backend role reference](../CasCap.Backend/README.md#runtime-roles).
 

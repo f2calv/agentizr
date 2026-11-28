@@ -13,7 +13,8 @@ public sealed class FeatureConfigTests
     [Theory]
     [InlineData("agentizr", 1)]
     [InlineData("ingestion", 1)]
-    [InlineData("migrate", 1)]
+    [InlineData("DbMigrator", 1)]
+    [InlineData("dbmigrator", 1)]
     [InlineData(" AGENTIZR, ingestion,INGESTION ", 2)]
     public void ValidSelection(string selection, int expectedCount) =>
         Assert.Equal(expectedCount, new FeatureConfig { EnabledFeatures = selection }.GetEnabledFeatures().Count);
@@ -23,8 +24,9 @@ public sealed class FeatureConfigTests
     [InlineData(" , ")]
     [InlineData("unknown")]
     [InlineData("agentizr,unknown")]
-    [InlineData("agentizr,migrate")]
-    [InlineData("migrate,ingestion")]
+    [InlineData("agentizr,DbMigrator")]
+    [InlineData("DbMigrator,ingestion")]
+    [InlineData("migrate")]
     public void InvalidSelection(string selection) =>
         Assert.Throws<InvalidOperationException>(() => new FeatureConfig { EnabledFeatures = selection }.GetEnabledFeatures());
 }

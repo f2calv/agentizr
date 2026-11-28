@@ -885,7 +885,7 @@ incompatible selections fail explicitly.
 | `agentizr` (default) | Existing runtime/admin/frontend/MCP gates; PostgreSQL required outside Development, Redis optional | API daemon; does not consume document notifications |
 | `ingestion` | PostgreSQL, shared Redis election and Azure queues; only `/status` and `/healthz`, no business API/frontend/MCP registration | Elected serial admission and gated processing daemon; standby keeps serving probes |
 | `agentizr,ingestion` | Union of both roles, with shared persistence/caching registration | API and elected ingestion together |
-| `migrate` | PostgreSQL and migrator only; no API/ingestion registration or HTTP listener | Finite external schema job; cannot combine with daemon roles |
+| `DbMigrator` | PostgreSQL and migrator only; no API/ingestion registration or HTTP listener | Finite external schema job; cannot combine with daemon roles |
 
 The existing `--migrate` invocation selects migration-only behavior. The same application artifact
 serves every role; no separate entrypoint, Dockerfile or worker image is introduced.
