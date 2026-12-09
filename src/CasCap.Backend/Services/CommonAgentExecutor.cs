@@ -128,7 +128,7 @@ internal sealed class CommonAgentExecutor(
             using var sessionDocument = JsonDocument.Parse(sessionStateJson);
             session = await agent.DeserializeSessionAsync(
                 sessionDocument.RootElement.Clone(),
-                JsonSerializerOptions.Web).AsTask();
+                JsonSerializerOptions.Web, cancellationToken).AsTask();
         }
 
         try
@@ -159,7 +159,7 @@ internal sealed class CommonAgentExecutor(
             string? updatedSessionStateJson = null;
             if (!definition.Agent.Stateless && result.Session is not null)
             {
-                var serialized = await agent.SerializeSessionAsync(result.Session, JsonSerializerOptions.Web).AsTask();
+                var serialized = await agent.SerializeSessionAsync(result.Session, JsonSerializerOptions.Web, cancellationToken).AsTask();
                 updatedSessionStateJson = serialized.GetRawText();
             }
 
