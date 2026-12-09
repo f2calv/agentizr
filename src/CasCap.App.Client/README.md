@@ -115,6 +115,9 @@ blocks competing edits, not navigation after an explicit discard confirmation. S
 selection revisions fence the decision. Unresolved readiness gates and empty selections remain blocked.
 Classification is independent JSON metadata on the Documents page; visual fidelity still requires review
 against the original source.
+The metadata editor validates the 16,384 UTF-16 code-unit canonical JSON quota on save, not the
+longer escaped/indented display. Its helper text explains that distinction without a misleading
+formatted-character counter; valid boundary metadata remains editable after saving and reopening.
 Server field validation is shown in the form without losing edits. No readiness decision enables
 indexing or invokes a provider. Retrieval uses definition-owned exact metadata filters.
 The saved summary shows the revision/time, recorded attestations and rationale, readiness/blockers

@@ -1,14 +1,20 @@
+using CasCap.AgentRuntime.Contracts.V1;
+using CasCap.Client.Components;
+using CasCap.Client.Constants;
 using CasCap.Client.Models;
 using CasCap.Client.Pages;
-using CasCap.Client.Constants;
 using CasCap.Client.Services;
-using CasCap.Client.Components;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Forms;
+using MudBlazor;
+using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using static CasCap.Tests.Integration.AdministrationComponentTestRenderer;
 
 namespace CasCap.Tests.Integration;
 
-/// <summary>Checks catalogue and review states, escaped document content and read-only rendering over synthetic HTTP.</summary>
+/// <summary>Checks catalogue/review rendering and metadata editing over synthetic HTTP without JavaScript or providers.</summary>
 [Trait("Category", "Integration")]
 [Trait("Category", "DocumentReviewManagement")]
 public sealed class AdministrationDocumentUiTests
@@ -53,6 +59,61 @@ public sealed class AdministrationDocumentUiTests
         Assert.Contains("heat pump", html, StringComparison.Ordinal);
         Assert.DoesNotContain("<script>", html, StringComparison.Ordinal);
         Assert.Empty(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("ChineseSample")]
+    [InlineData("ChineseBoundary")]
+    [InlineData("AsciiBoundary")]
+    [InlineData("HtmlBoundary")]
+    [InlineData("DeepArrayBoundary")]
+    public async Task DocumentPolicy_FormattedMetadata_EditSaveReload(string shape)
+    {
+        var metadata = PolicyMetadata(shape);
+        var original = KnowledgeMetadata.Canonicalize(metadata);
+        if (shape != "ChineseSample")
+            Assert.Equal(16_384, original.Length);
+        using var handler = new PolicyHandler(metadata);
+        await RenderAsync<DocumentPolicyEditor>(handler, PolicyParameters(handler.Saved), string.Empty, async (root, components) =>
+        {
+            var form = Assert.Single(components.OfType<EditForm>());
+            var editor = Assert.Single(components.OfType<DocumentPolicyEditor>());
+            for (var save = 0; save < 2; save++)
+            {
+                var textarea = Regex.Match(root.ToHtmlString(), "<textarea\\b(?<attributes>[^>]*)>(?<text>[\\s\\S]*?)</textarea>",
+                    RegexOptions.None, TimeSpan.FromSeconds(1));
+                Assert.True(textarea.Success);
+                var displayed = WebUtility.HtmlDecode(textarea.Groups["text"].Value).Trim();
+                Assert.True(displayed.Length > 16_384);
+                var maximum = Regex.Match(textarea.Groups["attributes"].Value, "maxlength=\"(?<maximum>[0-9]+)\"",
+                    RegexOptions.None, TimeSpan.FromSeconds(1));
+                // Inspect the native attribute, not just a callback that can bypass browser maxlength.
+                Assert.Equal(int.MaxValue.ToString(CultureInfo.InvariantCulture), maximum.Groups["maximum"].Value);
+                var (before, after) = shape switch
+                {
+                    "ChineseSample" or "ChineseBoundary" => ("\\u4E2D", "\\u6587"),
+                    "AsciiBoundary" => ("a", "b"),
+                    "HtmlBoundary" => ("\\u003C", "\\u003E"),
+                    _ => ("10", "11"),
+                };
+                var edited = displayed.Replace(save == 0 ? before : after, save == 0 ? after : before,
+                    StringComparison.Ordinal) + " ";
+                Assert.True(edited.Length < int.Parse(maximum.Groups["maximum"].Value, CultureInfo.InvariantCulture));
+                var expected = KnowledgeMetadata.Canonicalize(JsonSerializer.Deserialize<JsonElement>(edited));
+                Assert.Equal(save == 1, expected == original);
+                await components.OfType<MudTextField<string>>().Last().ValueChanged.InvokeAsync(edited);
+                await form.OnValidSubmit.InvokeAsync(form.EditContext!);
+                Assert.Equal(save + 1, handler.Saves);
+                Assert.Equal(expected, KnowledgeMetadata.Canonicalize(handler.Saved.Metadata));
+                Assert.Contains($"Saved policy revision {save + 2}", root.ToHtmlString(), StringComparison.Ordinal);
+                await editor.SetParametersAsync(ParameterView.FromDictionary(PolicyParameters(handler.Saved)));
+            }
+            await components.OfType<MudTextField<string>>().Last().ValueChanged.InvokeAsync(
+                JsonSerializer.Serialize(new { x = new string('a', 16_384) }));
+            await form.OnValidSubmit.InvokeAsync(form.EditContext!);
+            Assert.Equal(2, handler.Saves);
+            Assert.Contains("must not exceed 16384 UTF-16 code units in canonical JSON", root.ToHtmlString(), StringComparison.Ordinal);
+        });
     }
 
     [Fact]
@@ -287,6 +348,33 @@ public sealed class AdministrationDocumentUiTests
         Assert.Contains(expected, html, StringComparison.Ordinal);
     }
 
+    private static JsonElement PolicyMetadata(string shape) => shape == "DeepArrayBoundary"
+        ? JsonSerializer.Deserialize<JsonElement>("{\"x\":" + new string('[', 15) + "10"
+            + string.Concat(Enumerable.Repeat(",0", 8_173)) + new string(']', 15) + "}")
+        : JsonSerializer.SerializeToElement(new
+        {
+            x = shape switch
+            {
+                "ChineseSample" => new string('中', 3_000),
+                "ChineseBoundary" => new string('中', 16_376),
+                "AsciiBoundary" => new string('a', 16_376),
+                _ => new string('<', 2_729) + "xx",
+            },
+        });
+
+    private static Dictionary<string, object?> PolicyParameters(DocumentPolicyResponse policy) => new()
+    {
+        [nameof(DocumentPolicyEditor.AppId)] = App,
+        [nameof(DocumentPolicyEditor.Document)] = new DocumentCatalogueItemResponse
+        {
+            DocumentId = Document,
+            CollectionId = Collection,
+            FileName = "example.pdf",
+            SourceState = "Completed",
+            Policy = policy,
+        },
+    };
+
     private static Dictionary<string, object?> Parameters() => new()
     {
         [nameof(DocumentReview.AppId)] = App,
@@ -294,6 +382,40 @@ public sealed class AdministrationDocumentUiTests
         [nameof(DocumentReview.DocumentId)] = Document,
         [nameof(DocumentReview.JobId)] = Job,
     };
+
+    private sealed class PolicyHandler(JsonElement metadata) : HttpMessageHandler
+    {
+        /// <summary>Gets the canonical policy returned by the synthetic administration API.</summary>
+        public DocumentPolicyResponse Saved { get; private set; } = new() { Metadata = metadata, Revision = 1 };
+
+        /// <summary>Gets the number of successfully persisted policy replacements.</summary>
+        public int Saves { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/" + AdministrationRoutes.Session.TrimStart('/'))
+                return new(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new AdministrationSessionResponse { AntiforgeryToken = "example-antiforgery" }),
+                };
+            Assert.Equal(HttpMethod.Put, request.Method);
+            Assert.Equal("/" + DocumentCatalogueRoutes.PolicyPath(App, Collection, Document).TrimStart('/'), request.RequestUri!.AbsolutePath);
+            Assert.Equal("example-antiforgery", Assert.Single(request.Headers.GetValues(AdministrationRoutes.AntiforgeryHeaderName)));
+            var body = await request.Content!.ReadFromJsonAsync<DocumentPolicyRequest>(JsonSerializerOptions.Web, cancellationToken);
+            Assert.NotNull(body);
+            Assert.Equal(Saved.Revision, body.Revision);
+            Assert.NotNull(body.Metadata);
+            Saved = new()
+            {
+                PublicReference = body.PublicReference,
+                AllowConversationRetention = body.AllowConversationRetention,
+                Revision = Saved.Revision + 1,
+                Metadata = JsonSerializer.Deserialize<JsonElement>(KnowledgeMetadata.Canonicalize(body.Metadata.Value)),
+            };
+            Saves++;
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(Saved) };
+        }
+    }
 
     private sealed class Handler : HttpMessageHandler
     {

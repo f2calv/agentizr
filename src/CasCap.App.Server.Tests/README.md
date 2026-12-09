@@ -29,11 +29,14 @@ parsing; it does not disable the runtime's evaluation or activation checks.
 
 ## Release Validation
 
-The complete non-Live suite passed **1,605 tests in each of Debug and Release**, with zero failures
+Before the five editor regressions below, the complete non-Live suite passed
+**1,605 tests in each of Debug and Release**, with zero failures
 or skips, using isolated PostgreSQL/Redis and synthetic SQLite fixtures. Both graphs built with zero
 warnings or errors. `Category=Live` was excluded and provider/runtime/retained-document/benchmark
 opt-ins were disabled. Those separate acceptance gates remain unverified; this run does not
 establish live GPU embedding or end-to-end answering.
+The affected offline UI selection, including the five editor regressions and every shared-renderer
+consumer, passes **75 cases in each configuration**, zero failed/skipped.
 
 On Linux, suites creating many application hosts can exhaust the per-user inotify instance limit.
 CI passes `--environment DOTNET_USE_POLLING_FILE_WATCHER=1` to the native test runner; use the same
@@ -621,7 +624,7 @@ zero failed/skipped. Fixture database counts return to baseline and task-started
 #### Catalogue And Review Browser Coverage
 
 [`AdministrationDocumentUiTests`](Tests/Integration/AdministrationDocumentUiTests.cs) adds
-**15 methods / 45 cases**, tagged `Integration` and `DocumentReviewManagement`.
+**16 methods / 50 cases**, tagged `Integration` and `DocumentReviewManagement`.
 The shared [static renderer](Tests/Integration/AdministrationComponentTestRenderer.cs) also serves
 the existing definition UI tests. Synthetic HTTP verifies catalogue reads, escaped source names/
 Markdown, heading context, separate/nonempty notes, exact snapshots without storage controls,
@@ -629,7 +632,20 @@ Markdown, heading context, separate/nonempty notes, exact snapshots without stor
 Stored-snapshot rendering additionally checks selection controls, counts, filters, escaped exclusion
 reasons and the explicit indexing block. These static checks do not prove checkbox clicks or dialogs.
 Policy rendering checks all four access/retention combinations, labelled escaped JSON metadata and confirmed saved settings
-without issuing requests. The typed-client/HTTP cases separately exercise the actual save.
+without issuing requests. Five metadata editing cases additionally inspect the actual rendered
+textarea and invoke its bound change/form-submit callbacks through the dispatcher, exercising the
+real typed client against synthetic HTTP. They cover 3,000 Chinese characters and exact canonical
+boundaries for Chinese, ASCII, HTML-safe escapes and depth-16 arrays. Each case edits/replaces,
+saves, reloads and saves again; oversized canonical metadata still displays its validation error
+without another write.
+
+The textarea explicitly uses the framework's full `int.MaxValue` range rather than the canonical
+quota or an implicit framework default. For every valid canonical object, presentation is bounded:
+each canonical unit expands to at most six escaped characters, plus at most 34 indentation spaces
+(conservatively allowing 17 levels), two newline characters and one colon space. Thus even the
+conservative bound of `43 × 16,384 = 704,512` presentation units is far below the rendered cap.
+The tests inspect that native attribute and decoded displayed value before both edits, not just
+callbacks that bypass browser `maxlength`. They do not execute native keystrokes or JavaScript.
 The [selection-draft tests](Tests/Unit/DocumentChunkSelectionDraftTests.cs) add **two methods/cases**
 for default inclusion, edits/restoration, explanations, counts and all-excluded decisions without I/O.
 
@@ -921,7 +937,7 @@ acceptance and deployed assigned-administrator browser checks remain separate ga
 | `OfflineDocumentReview` | 14 | Thirteen synthetic export/coverage checks and one separately approved retained-artifact projection without providers or databases |
 | `LiveDocumentPreparation` | 1 | Separately approved real-source/provider acceptance with a retained local ledger; disabled by default |
 | `RetainedDocumentReview` | 1 | Separately approved migration and protected HTTP storage of reviewed real-document projections in the retained local ledger; disabled by default |
-| `DocumentReviewManagement` | 178 | 103 SQLite-backed HTTP (including six real Kestrel cases), 24 native PostgreSQL HTTP, 48 synthetic UI and three pure draft cases; all but the draft cases also `Integration` |
+| `DocumentReviewManagement` | 183 | 103 SQLite-backed HTTP (including six real Kestrel cases), 24 native PostgreSQL HTTP, 53 synthetic UI and three pure draft cases; all but the draft cases also `Integration` |
 | `DocumentSynchronizationManagement` | 13 | API-only administrator authorization, safe status and coalesced requests; also `Integration` |
 | `DocumentSynchronization` | 23 | SQLite/native PostgreSQL inventory, repair, deletion, migration and takeover contracts |
 | `PreparationProviders` | 22 | Real isolated PostgreSQL ledger/recovery and two-host Redis startup/handover; all also `Integration` and `PostgreSQL`, one also `Redis` |
