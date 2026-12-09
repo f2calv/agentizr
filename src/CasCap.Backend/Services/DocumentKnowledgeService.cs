@@ -55,11 +55,8 @@ public sealed class DocumentKnowledgeService
             var generations = await _store!.ReadAsync(binding, deadline.Token, publicOnly);
             if (generations.Count == 0)
                 return new() { Response = new() { Matches = [], EmbeddingInputTokens = 0 } };
-            var profile = generations[0].Manifest.Profile;
-            if (!HasCompatibleAzureProfile(generations))
-                throw new InvalidDataException("Query retrieval requires one compatible Azure embedding profile.");
-            var queryTokens = _chunking.CountQueryTokens(request.Query, profile);
-            if (queryTokens < 1 || queryTokens > Math.Min(binding.MaximumQueryTokens, profile.MaximumTokensPerInput))
+            var profile = QueryProfileWithinBudget(request.Query, generations, binding);
+            if (profile is null)
                 return new() { ValidationError = "The search query exceeds the configured embedding-token ceiling." };
             await _provider.VerifyAzureAsync(binding.TenantId, profile, deadline.Token);
             // TODO: Add a durable per-binding query allowance before enabling unattended or broadly shared retrieval.
@@ -130,6 +127,20 @@ public sealed class DocumentKnowledgeService
         return profile.Azure is not null && profile.HasExecutionBinding
             && !generations.Any(item => JsonSerializer.Serialize(item.Manifest.Profile, JsonSerializerOptions.Web)
                 != JsonSerializer.Serialize(profile, JsonSerializerOptions.Web));
+    }
+
+    private DocumentEmbeddingProfileConfig? QueryProfileWithinBudget(
+        string query,
+        IReadOnlyList<DocumentKnowledgeGeneration> generations,
+        DocumentKnowledgeBindingConfig binding
+    )
+    {
+        var profile = generations[0].Manifest.Profile;
+        if (!HasCompatibleAzureProfile(generations))
+            throw new InvalidDataException("Query retrieval requires one compatible Azure embedding profile.");
+        var queryTokens = _chunking.CountQueryTokens(query, profile);
+        return queryTokens < 1 || queryTokens > Math.Min(binding.MaximumQueryTokens, profile.MaximumTokensPerInput)
+            ? null : profile;
     }
 
     private async Task<DocumentKnowledgeBindingConfig?> BindingAsync(string agentName, CancellationToken token)
