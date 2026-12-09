@@ -112,6 +112,7 @@ public static partial class WebApplicationBuilderExtensions
         builder.Services.AddScoped<IEvaluationAgentFactory, EvaluationAgentFactory>();
         builder.Services.AddScoped<AgentDefinitionEvaluator>();
         builder.Services.AddScoped<AgentDefinitionAdministrationService>();
+        builder.Services.AddScoped<AgentDiscoveryService>();
         builder.Services.AddHttpClient<AzureRealtimeClient>();
         if (postgresEnabled)
             builder.Services.AddSingleton<IRealtimeCallStore, PostgresRealtimeCallStore>();

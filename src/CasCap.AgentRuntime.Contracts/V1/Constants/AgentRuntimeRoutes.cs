@@ -3,6 +3,12 @@ namespace CasCap.AgentRuntime.Contracts.V1.Constants;
 /// <summary>Version 1 Agent Runtime route templates.</summary>
 public static class AgentRuntimeRoutes
 {
+    /// <summary>Gets one page of discoverable tenant-scoped agents.</summary>
+    public const string Agents = "/api/v1/agents";
+
+    /// <summary>Call-owned opt-in tool activity metadata.</summary>
+    public const string RealtimeToolActivity = RealtimeCall + "/tool-activity";
+
     /// <summary>Gets the tenant-scoped agent route group.</summary>
     public const string AgentGroup = "/api/v1/agents/{agentName}";
 
@@ -32,6 +38,9 @@ public static class AgentRuntimeRoutes
 
     /// <summary>Gets the route for starting a brokered realtime voice call with an SDP offer.</summary>
     public const string RealtimeCalls = "/realtime/calls";
+
+    /// <summary>Gets the route for inspecting the active agent's realtime capabilities.</summary>
+    public const string RealtimeCapabilities = "/realtime/capabilities";
 
     /// <summary>Gets the route for ending one realtime voice call.</summary>
     public const string RealtimeCall = "/realtime/calls/{callId}";

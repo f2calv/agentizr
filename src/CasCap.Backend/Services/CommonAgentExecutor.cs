@@ -254,8 +254,16 @@ internal sealed class CommonAgentExecutor(
         IMcpCredentialStore mcpCredentialStore,
         List<IAsyncDisposable> toolLeases,
         ILogger logger,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? callerId = null)
     {
+        if (source.CallerIdentityEnabled && callerId is null)
+        {
+            if (logger.IsEnabled(LogLevel.Warning))
+                logger.LogWarning("{ClassName} withheld caller-qualified MCP tools because a delegated login is required",
+                    nameof(CommonAgentExecutor));
+            return CreateUnavailableTools(source, composedTools);
+        }
         IReadOnlyDictionary<string, string>? headers = null;
         if (source.Credential is { Length: > 0 } credentialName)
         {
@@ -268,6 +276,11 @@ internal sealed class CommonAgentExecutor(
             {
                 [HeaderNames.Authorization] = authorization,
             };
+            if (source.CallerIdentityEnabled && callerId is { } identity)
+                headers = new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase)
+                {
+                    [McpCallerHeaders.CallerId] = identity,
+                };
         }
         McpClient client;
         List<McpClientTool> remoteTools;

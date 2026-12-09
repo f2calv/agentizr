@@ -17,6 +17,9 @@ public sealed record RealtimeCallOutcome
     /// <summary>Gets whether an opted-in knowledge call lacks the additional bearer search grant.</summary>
     public bool IsKnowledgeForbidden { get; init; }
 
+    /// <summary>Gets whether tool activity was requested without a complete delegated login identity.</summary>
+    public bool IsToolActivityForbidden { get; init; }
+
     /// <summary>Gets whether the requested retention or resume cannot be safely fulfilled.</summary>
     public bool IsConversationUnavailable { get; init; }
 }

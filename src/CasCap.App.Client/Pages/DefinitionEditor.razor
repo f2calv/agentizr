@@ -114,6 +114,25 @@ else
                 </MudSelect>
             </MudItem>
             <MudItem xs="12">
+                <MudCheckBox T="bool" @bind-Value="_form.IsDiscoverable" Label="Discoverable" />
+                <MudText Typo="Typo.body2">
+                    Lists the active version for tenant callers with execution or realtime permission.
+                    Discovery does not grant permission to execute or start voice calls.
+                </MudText>
+            </MudItem>
+            <MudItem xs="12">
+                <MudSelect T="string" @bind-Value="_form.LearnerVoiceAccess" For="() => _form.LearnerVoiceAccess"
+                           Label="Learner voice access">
+                    <MudSelectItem T="string" Value="@("disabled")">Disabled</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("enabled")">Enabled</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("legacy")">Legacy: callable by name only</MudSelectItem>
+                </MudSelect>
+                <MudText Typo="Typo.body2">
+                    Applies only when the realtime section is configured. Calls still require authentication and
+                    realtime permission. Disabled blocks new voice calls; legacy preserves name-only access.
+                </MudText>
+            </MudItem>
+            <MudItem xs="12">
                 <MudExpansionPanels>
                     <MudExpansionPanel Text="Advanced: tools and delegation (JSON)">
                         <MudText Typo="Typo.body2" Class="mb-2">
@@ -127,6 +146,7 @@ else
                         <MudText Typo="Typo.body2" Class="mb-2">
                             Copied from the base version; leave blank to offer no realtime calls. The provider must be a
                             tenant provider name, and realtime tools must be a subset of the remote MCP tools above.
+                            The learner voice access selector controls the corresponding field in this section.
                         </MudText>
                         <MudTextField @bind-Value="_form.RealtimeJson" For="() => _form.RealtimeJson" Label="Realtime" Lines="10"
                                       Variant="Variant.Outlined" />

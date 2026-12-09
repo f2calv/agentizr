@@ -18,18 +18,26 @@ internal sealed class InMemoryRealtimeCallStore : IRealtimeCallStore
 
     /// <inheritdoc/>
     public Task<bool> RenewAsync(
-        string callId, string ownerId, DateTimeOffset leaseExpiresAt, RealtimeCallUsage usage, CancellationToken cancellationToken) =>
+        string callId, string ownerId, DateTimeOffset leaseExpiresAt, RealtimeCallUsage usage, CancellationToken cancellationToken,
+        RealtimeToolActivitySnapshot? activity = null) =>
         Task.FromResult(Update(callId,
             call => call.OwnerId == ownerId && call.Status == RealtimeCallStatus.Active,
-            call => call with { LeaseExpiresAt = leaseExpiresAt, Usage = usage }));
+            call => call with { LeaseExpiresAt = leaseExpiresAt, Usage = usage, ToolActivity = activity ?? call.ToolActivity }));
 
     /// <inheritdoc/>
     public Task CompleteAsync(
-        string callId, RealtimeCallSummaryResponse summary, DateTimeOffset endedAt, CancellationToken cancellationToken)
+        string callId, RealtimeCallSummaryResponse summary, DateTimeOffset endedAt, CancellationToken cancellationToken,
+        RealtimeToolActivitySnapshot? activity = null)
     {
         Update(callId,
             call => call.Status != RealtimeCallStatus.Ended,
-            call => call with { Status = RealtimeCallStatus.Ended, Summary = summary, LeaseExpiresAt = endedAt });
+            call => call with
+            {
+                Status = RealtimeCallStatus.Ended,
+                Summary = summary,
+                LeaseExpiresAt = endedAt,
+                ToolActivity = activity ?? call.ToolActivity,
+            });
         return Task.CompletedTask;
     }
 

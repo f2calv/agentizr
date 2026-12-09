@@ -11,6 +11,15 @@ namespace CasCap.AgentRuntime.Client;
 public sealed class AgentRuntimeClient(HttpClient httpClient) : IAgentRuntimeClient
 {
     /// <inheritdoc/>
+    public async Task<AgentDiscoveryPageResponse> GetAgentsAsync(int offset, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        var path = $"{AgentRuntimeRoutes.Agents.TrimStart('/')}?offset={offset.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        return await httpClient.GetFromJsonAsync<AgentDiscoveryPageResponse>(path, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidDataException("Agent Runtime returned an empty success response.");
+    }
+
+    /// <inheritdoc/>
     public Task<SearchKnowledgeResponse?> SearchKnowledgeAsync(
         string agentName, SearchKnowledgeRequest request, CancellationToken cancellationToken) =>
         SendJsonAsync<SearchKnowledgeRequest, SearchKnowledgeResponse>(
@@ -175,7 +184,8 @@ public sealed class AgentRuntimeClient(HttpClient httpClient) : IAgentRuntimeCli
         string sdpOffer,
         CancellationToken cancellationToken,
         Guid? conversationId = null,
-        bool retainConversation = false)
+        bool retainConversation = false,
+        bool toolActivityEnabled = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sdpOffer);
         return SendJsonAsync<CreateRealtimeCallRequest, RealtimeCallResponse>(
@@ -186,8 +196,19 @@ public sealed class AgentRuntimeClient(HttpClient httpClient) : IAgentRuntimeCli
                 SdpOffer = sdpOffer,
                 ConversationId = conversationId,
                 RetainConversation = retainConversation,
+                ToolActivityEnabled = toolActivityEnabled,
             },
             cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public Task<RealtimeToolActivityResponse?> GetRealtimeToolActivityAsync(
+        string agentName, string callId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(callId);
+        return GetAsync<RealtimeToolActivityResponse>(
+            BuildPath(agentName, AgentRuntimeRoutes.RealtimeToolActivity)
+                .Replace("{callId}", Uri.EscapeDataString(callId), StringComparison.Ordinal), cancellationToken);
     }
 
     /// <inheritdoc/>

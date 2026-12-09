@@ -34,13 +34,10 @@ public sealed class DocumentIndexingPlanTests
     [InlineData("disabled")]
     [InlineData("tenant")]
     [InlineData("collection")]
-    [InlineData("manual-policy")]
-    [InlineData("language")]
     [InlineData("no-selection")]
     [InlineData("no-approval")]
     [InlineData("stale")]
     [InlineData("withheld")]
-    [InlineData("cefr")]
     [InlineData("tokenizer")]
     [InlineData("per-input")]
     [InlineData("total")]
@@ -54,8 +51,6 @@ public sealed class DocumentIndexingPlanTests
             "disabled" => config with { Enabled = false },
             "tenant" => config with { Collections = [config.Collections[0] with { TenantId = "tenant-b" }] },
             "collection" => config with { Collections = [config.Collections[0] with { CollectionId = "other" }] },
-            "manual-policy" => config with { Collections = [config.Collections[0] with { DocumentType = DocumentApprovalValues.DeviceManual }] },
-            "language" => config with { Collections = [config.Collections[0] with { Language = "en" }] },
             "tokenizer" => config with { Profiles = [config.Profiles[0] with { TokenizerVersion = "other" }] },
             "per-input" => config with { Profiles = [config.Profiles[0] with { MaximumTokensPerInput = 1 }] },
             "total" => config with { Profiles = [config.Profiles[0] with { MaximumTotalTokens = 1 }] },
@@ -68,7 +63,6 @@ public sealed class DocumentIndexingPlanTests
             "no-approval" => review with { Approval = null },
             "stale" => review with { Selection = review.Selection! with { Revision = 2 } },
             "withheld" => review with { Approval = review.Approval! with { Assessment = review.Approval.Assessment with { ApprovalRequested = false } } },
-            "cefr" => review with { Approval = review.Approval! with { Assessment = review.Approval.Assessment with { CefrLevel = "B1" } } },
             _ => review,
         };
         var result = DocumentIndexingPlanBuilder.Build(config, review);
@@ -79,14 +73,30 @@ public sealed class DocumentIndexingPlanTests
         Assert.Null(result.Manifest);
     }
 
+    [Fact]
+    public void Indexing_GenericDocumentsDoNotRequireLearningClassification()
+    {
+        var config = DocumentIndexingTestData.Config();
+        config = config with { Collections = [config.Collections[0] with { DocumentType = "", Language = "", MaximumCefrLevel = null }] };
+        var review = DocumentIndexingTestData.Review();
+        review = review with
+        {
+            Approval = review.Approval! with
+            {
+                Assessment = review.Approval.Assessment with { DocumentType = null, Language = null, CefrLevel = null },
+            },
+        };
+        Assert.True(DocumentIndexingPlanBuilder.Build(config, review).Response.Eligible);
+    }
+
     [Theory]
     [InlineData("A1", true)]
     [InlineData("A2", true)]
-    [InlineData("B1", false)]
-    [InlineData("B2", false)]
-    [InlineData("C1", false)]
-    [InlineData("C2", false)]
-    public void Indexing_UsesCumulativeCefrOrder(string level, bool eligible)
+    [InlineData("B1", true)]
+    [InlineData("B2", true)]
+    [InlineData("C1", true)]
+    [InlineData("C2", true)]
+    public void Indexing_DoesNotEnforceApplicationMetadataFilters(string level, bool eligible)
     {
         var review = DocumentIndexingTestData.Review();
         review = review with { Approval = review.Approval! with { Assessment = review.Approval.Assessment with { CefrLevel = level } } };
@@ -111,7 +121,7 @@ public sealed class DocumentIndexingPlanTests
         if (change == "dimensions")
             config = config with { Profiles = [config.Profiles[0] with { Dimensions = 16 }] };
         if (change == "policy")
-            config = config with { Collections = [config.Collections[0] with { MaximumCefrLevel = "B1" }] };
+            config = config with { Collections = [config.Collections[0] with { Revision = 2 }] };
         if (change == "assessment")
             review = review with { Approval = review.Approval! with { Revision = 2 } };
         if (change == "selection")

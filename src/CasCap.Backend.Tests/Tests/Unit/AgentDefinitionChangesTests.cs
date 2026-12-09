@@ -37,4 +37,15 @@ public sealed class AgentDefinitionChangesTests
 
         Assert.Equal(["max output tokens"], AgentDefinitionChanges.Describe(Base, current));
     }
+
+    [Theory]
+    [InlineData("{}", """{"topic":["language"]}""")]
+    [InlineData("""{"topic":["language"]}""", "{}")]
+    [InlineData("""{"topic":["language"]}""", """{"topic":["science"]}""")]
+    public void Describe_ReportsMetadataFilterChanges(string previousFilters, string currentFilters) =>
+        Assert.Equal(
+            ["metadata filters"],
+            AgentDefinitionChanges.Describe(
+                $$"""{"metadataFilters":{{previousFilters}}}""",
+                $$"""{"metadataFilters":{{currentFilters}}}"""));
 }

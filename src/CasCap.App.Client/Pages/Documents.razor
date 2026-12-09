@@ -9,7 +9,10 @@
     PDFs are discovered in Blob Storage first, then prepared separately for review.
     This Debug catalogue lists registered documents, not everything in Blob Storage.
     Neither a completed storage scan nor a prepared preview means a document is searchable.
-    Upload, replacement, deletion and approval are not available in this slice.
+    Upload, replacement and deletion are managed in Blob Storage.
+    Public reference permits authenticated agent use without private-search permission; it does not publish the original file.
+    Answer retention is a separate choice. Resume requires it on every searchable document available to the call.
+    Policy edits take effect immediately without preparation, reindexing, embedding calls or a restart.
 </MudAlert>
 <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="my-4">
     <MudTextField T="string" Value="_collectionInput" ValueChanged="CollectionChanged" Label="Exact collection ID"
@@ -42,6 +45,7 @@ else
                 <th>Collection</th>
                 <th>Preparation</th>
                 <th>Preview</th>
+                <th>Metadata, access and Resume</th>
                 <th>Details</th>
             </tr>
         </thead>
@@ -65,6 +69,10 @@ else
                         {
                             <span>@PreviewLabel(document)</span>
                         }
+                    </td>
+                    <td>
+                        <DocumentPolicyEditor AppId="@AppId" Document="@document"
+                                              DirtyChanged="dirty => PolicyDirtyChanged(document.DocumentId, dirty)" Reload="ReloadAsync" />
                     </td>
                     <td>
                         <details>

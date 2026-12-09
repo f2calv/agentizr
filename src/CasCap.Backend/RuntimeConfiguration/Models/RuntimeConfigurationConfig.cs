@@ -1,8 +1,11 @@
 namespace CasCap.RuntimeConfiguration.Models;
 
 /// <summary>Immutable, opt-in bootstrap settings for the Debug runtime-logging soak.</summary>
-public sealed class RuntimeConfigurationConfig : IValidatableObject
+public sealed class RuntimeConfigurationConfig : IAppConfig, IValidatableObject
 {
+    /// <inheritdoc/>
+    public static string ConfigurationSectionName => $"{nameof(CasCap)}:{nameof(RuntimeConfigurationConfig)}";
+
     /// <summary>Gets whether this host participates in the runtime-configuration soak.</summary>
     public bool Enabled { get; init; }
 

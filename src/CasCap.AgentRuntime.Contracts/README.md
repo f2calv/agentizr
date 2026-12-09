@@ -75,14 +75,34 @@ required/forbidden tool names and optional fixture responses. Activation can car
 [`ActivateAgentDefinitionRequest.Evaluation`](https://github.com/f2calv/agentizr/blob/13aa4a19180b9dbd0f14fa08fbf95f67039b69f0/src/CasCap.AgentRuntime.Contracts/V1/ActivateAgentDefinitionRequest.cs);
 deactivation is a separate reason-bearing request.
 
-## Documentation
+## Knowledge and Discovery
 
-The current source also defines `SearchKnowledgeRequest`, `SearchKnowledgeResponse` and bounded
+The contracts also define `SearchKnowledgeRequest`, `SearchKnowledgeResponse` and bounded
 passage/source-span DTOs for the separate `agent.knowledge.search` surface. Search requests cannot
 choose a tenant, collection or embedding profile. Matches contain reviewed text, document/generation/
 chunk identities, a source hash and physical-page/Markdown-block spans, not Blob URLs.
-These unpublished additions support explicit retrieval; they do not automatically ground agent
+These contracts support explicit retrieval; they do not automatically ground agent
 runs or realtime calls.
+Document metadata is bounded to 16,384 UTF-16 code units of compact, key-sorted,
+Unicode-preserving canonical JSON, including required JSON/HTML-safe escapes. Equivalent wire
+escaping and insignificant whitespace do not consume additional metadata allowance.
+
+Discovery DTOs report active, explicitly discoverable agents and caller-specific text/voice
+capabilities. Realtime capabilities report voice, knowledge tools and retention availability.
+Opt-in realtime tool-activity DTOs contain bounded names, status and timing, never arguments or results.
+
+## Migrating from 1.7
+
+Version **1.8.0** uses minor numbering by an explicit, release-specific decision despite these
+breaking DTO and HTTP JSON/filtering changes. It is not a drop-in compatible update.
+
+`SearchKnowledgeRequest.MaximumCefrLevel` is replaced by `MetadataFilters`, an exact string-value
+filter map intersected with definition-owned restrictions. `KnowledgePassageResponse.CefrLevel`
+is replaced by the application-owned JSON `Metadata` object. Update serialized request/response
+handling as well as compiled consumers; unchanged `/api/v1` routes do not preserve those old members.
+Classification and level vocabulary belong to the consuming application, not the runtime.
+
+## Documentation
 
 - [Endpoint and permission reference](https://github.com/f2calv/agentizr/blob/main/src/CasCap.App.Server/README.md#public-surface)
 - [Runtime source and project catalogue](https://github.com/f2calv/agentizr)

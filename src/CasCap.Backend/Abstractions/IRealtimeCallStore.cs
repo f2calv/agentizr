@@ -16,11 +16,13 @@ internal interface IRealtimeCallStore
     /// requested elsewhere or the owner no longer holds the call.
     /// </summary>
     public Task<bool> RenewAsync(
-        string callId, string ownerId, DateTimeOffset leaseExpiresAt, RealtimeCallUsage usage, CancellationToken cancellationToken);
+        string callId, string ownerId, DateTimeOffset leaseExpiresAt, RealtimeCallUsage usage, CancellationToken cancellationToken,
+        RealtimeToolActivitySnapshot? activity = null);
 
     /// <summary>Marks a call ended with its summary.</summary>
     public Task CompleteAsync(
-        string callId, RealtimeCallSummaryResponse summary, DateTimeOffset endedAt, CancellationToken cancellationToken);
+        string callId, RealtimeCallSummaryResponse summary, DateTimeOffset endedAt, CancellationToken cancellationToken,
+        RealtimeToolActivitySnapshot? activity = null);
 
     /// <summary>
     /// Marks an active call owned by the tenant and agent as ending and returns its record, or <see langword="null"/>

@@ -13,7 +13,7 @@ Browser administration adapters use the existing frontend DTOs from
 
 ## Dependency Graph
 
-Debug substitutes sibling projects for the same Common 5.1.0 and Azure 2.0.0 packages used in
+Debug substitutes sibling projects for the same Common 5.3.0 and Azure 2.1.1 packages used in
 Release; neither build configuration excludes ingestion or runtime configuration.
 
 ```mermaid
@@ -25,8 +25,8 @@ graph TD
     Backend --> Contracts[CasCap.AgentRuntime.Contracts]:::application
     Backend --> Execution[CasCap.AgentRuntime.Execution]:::application
     Backend --> Evaluation[CasCap.AgentRuntime.Evaluation]:::application
-    Backend --> Common[Common 5.1.0 - configuration, caching, hosting, services]:::dependency
-    Backend --> Azure[Azure 2.0.0 - auth, cognitive services, Event Grid, storage]:::dependency
+    Backend --> Common[Common 5.3.0 - configuration, caching, hosting, services]:::dependency
+    Backend --> Azure[Azure 2.1.1 - auth, cognitive services, Event Grid, storage]:::dependency
     Backend --> Parsing[Cronos, Markdig, PdfPig, tokenizers]:::dependency
     Backend --> Host[ASP.NET Core, EF Core, Npgsql, MCP]:::dependency
 ```
@@ -34,11 +34,15 @@ graph TD
 ## Application Integration
 
 The host calls focused
-[builder registration methods](Extensions/WebApplicationBuilderExtensions.Features.cs) and
-[endpoint mapping methods](Extensions/WebApplicationExtensions.Endpoints.cs), preserving runtime,
-ingestion and finite-migration role selection. Controllers are registered from this assembly
-[explicitly](Extensions/ServiceCollectionExtensions.cs). Backend services remain internal except
-for existing application contracts; friend access is limited to backend and server test assemblies.
+[builder registration methods](Extensions/WebApplicationBuilderExtensions.Features.cs), preserving
+runtime, ingestion and finite-migration role selection. The server's
+[Web API composition](../CasCap.App.Server/AppHost.WebApi.cs) explicitly discovers controllers from
+this assembly and registers API services and authorization policies; its
+[endpoint composition](../CasCap.App.Server/AppHost.Endpoints.cs) owns middleware and mapping.
+[MCP composition](../CasCap.App.Server/AppHost.Mcp.cs) registers the opt-in status facade from this
+assembly and maps its runtime-only route directly.
+Backend services remain internal except for existing application contracts; friend access supports
+server composition and the backend and server test assemblies.
 
 The [context](../CasCap.Data/AgentRuntimeDbContext.cs), migrations, snapshot and design-time factory
 share the Data assembly, so default EF migration discovery follows that context. Database
@@ -64,7 +68,7 @@ cache for API-only operation.
 [`FeatureConfig`](Models/_FeatureConfig.cs) selects startup responsibilities through
 `CasCap:FeatureConfig:EnabledFeatures` (environment variable
 `CasCap__FeatureConfig__EnabledFeatures`). The default is `agentizr`; supported selections are
-`agentizr`, `ingestion`, `agentizr,ingestion` and `migrate`. Names are case-insensitive and duplicates
+`agentizr`, `ingestion`, `agentizr,ingestion` and `DbMigrator`. Names are case-insensitive and duplicates
 collapse; empty/unknown selections and a migration combined with a daemon fail.
 
 The API/frontend/MCP surfaces below belong only to `agentizr`. `ingestion` exposes status/health
@@ -91,8 +95,8 @@ still records admission, not a derived indexing state. `ClaimLost` records no ou
 recovery/supersession to the existing lifecycle.
 Apply the processing and `20261026041415_DocumentPreparedGenerations` migrations externally before
 rolling out this code; do not enable processing during a mixed-version ingestion rollout.
-Embedding has a separate authorization/worker path described below; searchable model access remains
-future work.
+Embedding has a separate authorization/worker path described below; protected search and opt-in
+realtime retrieval have their own permissions and definition bindings.
 
 ### Document Source Synchronization
 
@@ -106,7 +110,7 @@ calls a preparation or embedding provider, and enabling it does not make PDFs re
 An ingestion owner requests synchronization after every ownership acquisition and at minute zero
 each UTC hour. `SynchronizationCron` accepts recurring five-field Cronos expressions and defaults to
 `0 * * * *`; `SynchronizationTimeoutSeconds` defaults to `600` (range 30-3600). The shared timing
-runner resolves through Common 5.1.0 in Release and the sibling checkout in Debug.
+runner resolves through Common 5.3.0 in Release and the sibling checkout in Debug.
 Requests coalesce durably per configured source; the existing elected loop claims one source at a
 time. Database run identity/deadline checks reject expired owners independently of Redis ownership.
 
@@ -122,13 +126,13 @@ Partial listings, missing containers, permissions and transport failures leave u
 intact and record a safe failure code. Confirmed deletions and revision replacement remove currently
 implemented text/Markdown projections, clear receipt content and revoke pending/active work while
 retaining tombstones and usage audit. Existing source/claim fences block stale output publication.
-Existing vector generations are retired with source changes; future search must additionally
-enforce current eligibility at query time.
+Existing vector generations are retired with source changes; protected search additionally
+enforces current eligibility at query time.
 Event admission verifies current storage under the existing global transaction lock; slow metadata
 calls therefore serialize admissions. Queue redelivery remains safe through durable receipt checks.
 
-Release uses the verified Azure 2.0.0 parser/storage APIs and Common 5.1.0 leadership/scheduling APIs.
-`migrate` is a finite external schema job with no HTTP listener or background ingestion; the existing
+Release uses the Azure 2.1.1 parser/storage APIs and Common 5.3.0 leadership/scheduling APIs.
+`DbMigrator` is a finite external schema job with no HTTP listener or background ingestion; the existing
 `--migrate` argument also selects it.
 
 All roles use the same host/artifact. See
@@ -148,7 +152,7 @@ agent's reachable active delegation graph; delegated agents do not receive anoth
 
 The [document-preparation template](Constants/DocumentPreparationAgentTemplate.cs) is available
 through administration without automatic installation or activation. Its opt-in Responses profile
-is bounded, tool-free and stateless. The Debug hybrid worker invokes an explicitly approved
+is bounded, tool-free and stateless. The hybrid worker invokes an explicitly approved
 tenant-local version; the local PDF processor remains unchanged. Provider-backed checks, quality
 acceptance and authorized rollout remain prerequisites in
 [ADR 0001](../../docs/adr-0001-centralized-document-rag.md#built-in-document-preparation-agent).
@@ -371,16 +375,22 @@ review-required with indexing denied until separate classification, safety and p
 
 The additive `DocumentApprovals` migration adds `agent_runtime.document_approvals` without rewriting
 existing content. The [assessment store](Services/DocumentPreparationMarkdownStore.Approval.cs)
-uses the same source/admission lock and derives readiness server-side from explicit classification,
-provenance/content/safety attestations and the included selection. Missing CEFR for vocabulary/exam
-material, unchecked gates, withheld approval and all-excluded selections remain blockers.
-Device manuals always remain blocked pending verified visual associations. A changed chunk-review
+uses the same source/admission lock and derives readiness server-side from
+provenance/content/safety attestations and the included selection. Unchecked gates, withheld approval
+and all-excluded selections remain blockers. Essential visual associations require review against
+the original source; document type alone does not impose a blacklist. A changed chunk-review
 revision invalidates the assessment; another snapshot inherits nothing. Identical current retries
 by the same actor reuse the receipt; competing or stale writes return 409. Assessment history
 cascades with snapshot deletion. Apply this migration externally before rollout.
 Readiness never changes the job's `ReviewRequired` state, invokes providers or authorizes indexing.
-Trusted collection classification is checked separately by indexing preflight; retrieval-level
-document-level CEFR enforcement is available through the separately enabled protected search.
+Application-owned classification is editable document metadata, independent of readiness.
+Definition-owned exact metadata filters constrain the separately enabled protected search.
+Document-policy metadata allows at most 16,384 UTF-16 code units of canonical JSON: compact,
+key-sorted and Unicode-preserving, with required JSON/HTML-safe escapes included in that count.
+Equivalent wire escaping and insignificant whitespace do not change the metadata allowance.
+This encoding is local to metadata normalization; HTTP serializers retain their standard escaping.
+The policy endpoint allows a bounded 128 KiB body for escaped maximum-length metadata plus policy
+fields. Oversized canonical metadata returns 400; a body exceeding the transport limit returns 413.
 
 The local [indexing service](Services/DocumentIndexingAdministrationService.cs) owns the
 separate indexing authorization, never an assessment save. `DocumentIndexingConfig.Enabled`
@@ -418,7 +428,7 @@ files and launch settings remain prerequisites, not claims inferred from an alia
 transport for an explicit short-query search, not every agent prompt. It requires the separate
 `agent.knowledge.search` permission. Default-disabled
 [`DocumentKnowledgeConfig`](Models/_DocumentKnowledgeConfig.cs) grants one server-owned collection
-and reviewed-document CEFR ceiling per tenant/agent. Enabling requires PostgreSQL, bearer tenant
+per tenant/agent; the active definition supplies exact metadata filters. Enabling requires PostgreSQL, bearer tenant
 authentication even in Development, and a compatible configured Azure indexing profile.
 The runtime-only role registers the shared transport without starting ingestion workers.
 
@@ -529,7 +539,7 @@ discard partial data. The caller owns the stream and supplies read cancellation 
 limits. The PDF processor consumes this stream before persisting complete preparation output.
 The adapter itself does not mark jobs complete or activate generations.
 No Azure access was performed for its offline tests.
-Its shared conditional-read APIs are published in Azure 2.0.0 and validated through Release packages.
+Its shared conditional-read APIs are consumed through the Azure 2.1.1 Release package.
 
 ### Durable Prepared Output
 
@@ -559,6 +569,7 @@ searchable-generation lifecycle remain prerequisites for broader use.
 | `/healthz` | ASP.NET Core health status |
 | `/`, `/apps/...` | [Administration frontend](../../docs/administration-frontend.md) shell and WebAssembly assets, served when `AdministrationConfig` is enabled or in open Development; otherwise a setup page listing the missing settings |
 | `/mcp` | Opt-in Streamable HTTP MCP endpoint (`CasCap:McpConfig:Enabled`, default off) serving the read-only `get_agentizr_status` tool: service name, version, commit and UTC time only. Requests carrying an `Origin` header are rejected with 403; when disabled the route does not exist |
+| `GET /api/v1/agents` | Pages discoverable active agents and caller-specific text and voice capabilities; requires `agent.execute` or `agent.realtime` |
 | `POST /api/v1/agents/{agentName}/runs` | Executes one tenant-scoped agent turn |
 | `POST /api/v1/agents/{agentName}/runs/stream` | Streams live execution events followed by the final response |
 | `POST /api/v1/agents/{agentName}/knowledge/search` | Explicit bounded Azure-query search of the agent's configured current document corpus; separate `agent.knowledge.search` permission |
@@ -594,7 +605,7 @@ success/error attributes. Explicit metadata covers controller validation, sessio
 and dynamic status codes.
 
 Every request emits one summary event from `UseCasCapRequestLogging`, registered first in
-[`MapAgentRuntimeEndpoints`](Extensions/WebApplicationExtensions.Endpoints.cs): method, route
+[endpoint composition](../CasCap.App.Server/AppHost.Endpoints.cs): method, route
 template, status code and elapsed time, never the raw path or query string. Controllers do not log
 requests themselves; successful `/healthz` probes log at Verbose.
 
@@ -613,7 +624,7 @@ checks request DTOs before execution. The streaming action returns the existing 
 without buffering it into a collection. The host retains its small status, health and MCP mappings.
 
 API services and authorization policies are registered by
-[`AddAgentRuntimeApi`](Extensions/ServiceCollectionExtensions.cs). Execution, definition reads,
+[Web API composition](../CasCap.App.Server/AppHost.WebApi.cs). Execution, definition reads,
 publication and activation retain separate permissions. Only Development with authentication
 explicitly disabled permits anonymous controller access; non-Development startup still fails closed.
 Administration endpoints are excluded from that anonymous convention and are open only when
@@ -628,7 +639,7 @@ PostgreSQL or Redis.
 
 The opt-in [runtime logging soak](../../docs/runtime-configuration-soak.md) uses typed PostgreSQL
 configuration and the standard options monitor without restarting the host. Both configurations
-support it: Debug uses sibling projects, while Release uses the published Common 5.1.0 packages.
+support it: Debug uses sibling projects, while Release uses the published Common 5.3.0 packages.
 The root development deployment script still selects Debug. No configuration store is contacted
 unless the reader is explicitly enabled.
 
@@ -680,6 +691,9 @@ activation actor identifiers come from validated principal claims, never request
 and definition publication rejects embedded API keys.
 
 ### Realtime Voice Calls
+
+Use the [read-only capability endpoint](../../docs/realtime-conversations.md#contract) to check
+the active definition's voice, document knowledge and retention policy before starting a call.
 
 An agent definition's optional `realtime` section, or `AgentRuntimeConfig.Tenants:<tenant>:Realtime:<agent>`
 for configuration-backed tenants, offers brokered WebRTC calls, as proposed in
@@ -758,6 +772,13 @@ delegations, across a run and all of its sub-agents; further calls return an err
 model answers with what it has. Tracked defaults permit only local Ollama and no MCP/service
 tools.
 
+Definition publication accepts `agent`, `provider`, optional `realtime`, and optional
+`metadataFilters`. Filters use at most 32 named keys, each with 1–32 nonempty exact string values.
+They are validated and retained in the immutable snapshot and active definition; an empty object
+explicitly removes them. When updating a snapshot, preserve its existing filters and other settings
+in the publication payload. Snapshot `name` and `version` come from the request envelope, not the
+payload.
+
 `AgentRuntimeConfig.SessionCompaction` sets the session compaction policy per provider name for
 every tenant, and `TenantAgentConfig.SessionCompaction` replaces an entry for one tenant. Each
 `SessionCompactionConfig` strips tool calls and results on every run, trims the history to
@@ -776,6 +797,18 @@ password.
 Every remote MCP tool call carries the calling agent's display name in its `_meta` under
 `McpToolCallMetaKeys.AgentName` (`agentizr/agent-name`), so a server can show a person which agent
 asked, for example in an approval prompt. The value is informational; servers must not authorize on it.
+
+An authenticated remote `ToolSource` can opt into `callerIdentityEnabled: true`. Realtime call setup
+captures an app-scoped opaque caller ID from validated delegated login claims (`scp`, `iss`, and
+`oid` preferred over `sub`) and sends it as `X-AgentRuntime-Caller-Id` on that call's MCP transport.
+The ID is a versioned SHA-256 digest, not a name, email, conversation reference or model argument.
+This works with retention off. Other sources receive no caller header; machine/text/evaluation
+runs without delegated realtime caller context receive failing named tools without connecting to
+the opted-in source. Use a separate source/definition for machine-only administrative tools.
+The receiving server must authenticate the runtime before trusting the assertion, use HTTPS
+outside isolated loopback, and reject missing identity rather than reading shared state.
+These source changes require publishing and activating a new definition; building code does not
+change a deployed definition.
 
 Provider API keys resolve the same way from `AgentRuntimeConfig:Tenants:{tenant}:Providers:{name}:ApiKey`.
 A tenant can instead list a provider name in `AgentRuntimeConfig:Tenants:{tenant}:EntraIdProviders`,

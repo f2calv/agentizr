@@ -4,6 +4,10 @@ namespace CasCap.AgentRuntime.Contracts.V1;
 /// <remarks>The provider's own call identifier and ephemeral credentials never leave the runtime.</remarks>
 public sealed record RealtimeCallResponse
 {
+    /// <summary>Gets whether the runtime accepted opt-in tool activity collection for this call.</summary>
+    /// <example>false</example>
+    public bool ToolActivityEnabled { get; init; }
+
     /// <summary>Gets the opaque runtime call identifier used to end the call.</summary>
     public required string CallId { get; init; }
 

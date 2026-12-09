@@ -2,6 +2,7 @@ using CasCap.AgentRuntime.Contracts.V1;
 using CasCap.Constants;
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
+using System.Text.Json;
 
 namespace CasCap.Tests.Unit;
 
@@ -10,15 +11,44 @@ namespace CasCap.Tests.Unit;
 public sealed class DocumentKnowledgeTests
 {
     [Theory]
-    [InlineData("A1", "A1", true)]
-    [InlineData("A1", "A2", false)]
-    [InlineData("B1", "A2", true)]
-    [InlineData("B2", "C1", false)]
-    [InlineData("C2", "C2", true)]
-    [InlineData("unknown", "A1", false)]
-    [InlineData("C2", "unknown", false)]
-    public void Levels_AreOrderedAndFailClosed(string maximum, string level, bool allowed) =>
-        Assert.Equal(allowed, DocumentKnowledgeStore.AllowsLevel(maximum, level));
+    [InlineData("{}", true)]
+    [InlineData("""{"equipment":{"model":"example"},"values":[1,true,null]}""", true)]
+    [InlineData("[]", false)]
+    [InlineData("null", false)]
+    [InlineData("""{"duplicate":1,"duplicate":2}""", false)]
+    [InlineData("""{"":1}""", false)]
+    public void Metadata_RequiresABoundedObjectWithUniqueKeys(string json, bool valid) =>
+        Assert.Equal(valid, KnowledgeMetadata.Validate(JsonSerializer.Deserialize<JsonElement>(json)) is null);
+
+    [Theory]
+    [InlineData(2_000, '<', true)]
+    [InlineData(3_000, '<', false)]
+    [InlineData(3_000, '\u4e2d', true)]
+    public void Metadata_CanonicalLimitIsIndependentOfWireEscaping(int length, char character, bool valid)
+    {
+        var literal = JsonSerializer.Deserialize<JsonElement>($$"""{"note":"{{new string(character, length)}}"}""");
+        var escaped = JsonSerializer.SerializeToElement(literal, JsonSerializerOptions.Web);
+
+        Assert.Equal(valid, KnowledgeMetadata.Validate(literal) is null);
+        Assert.Equal(valid, KnowledgeMetadata.Validate(escaped) is null);
+        if (valid)
+        {
+            var canonical = KnowledgeMetadata.Canonicalize(literal);
+            Assert.Equal(canonical, KnowledgeMetadata.Canonicalize(escaped));
+            Assert.Equal(canonical, KnowledgeMetadata.Canonicalize(JsonSerializer.Deserialize<JsonElement>(canonical)));
+        }
+        else
+            Assert.Throws<ValidationException>(() => KnowledgeMetadata.Canonicalize(literal));
+    }
+
+    [Theory]
+    [InlineData("A1", true)]
+    [InlineData("A2", true)]
+    [InlineData("B1", false)]
+    [InlineData("unknown", false)]
+    public void MetadataFilters_UseOnlyConsumerSuppliedValues(string level, bool allowed) =>
+        Assert.Equal(allowed, KnowledgeMetadata.Matches(JsonSerializer.SerializeToElement(new { cefrLevel = level }),
+            new Dictionary<string, string[]> { ["cefrLevel"] = ["A1", "A2"] }));
 
     [Theory]
     [InlineData("valid", true)]
@@ -29,7 +59,7 @@ public sealed class DocumentKnowledgeTests
     [InlineData("tokens", false)]
     [InlineData("null", false)]
     [InlineData("realtime", true)]
-    [InlineData("realtime-level", false)]
+    [InlineData("realtime-level", true)]
     [InlineData("realtime-duration", false)]
     public void Configuration_RequiresExplicitUniqueBoundedGrants(string variation, bool valid)
     {
@@ -62,12 +92,33 @@ public sealed class DocumentKnowledgeTests
     [InlineData("   ", 3, null, false)]
     [InlineData("example query", 0, null, false)]
     [InlineData("example query", 9, null, false)]
-    [InlineData("example query", 3, "A3", false)]
+    [InlineData("example query", 3, "", false)]
     [InlineData("example query", 8, "B1", true)]
-    public void Requests_BoundTextCountAndOptionalLevel(string query, int results, string? level, bool valid)
+    public void Requests_BoundTextCountAndOptionalMetadataFilters(string query, int results, string? level, bool valid)
     {
-        var request = new SearchKnowledgeRequest { Query = query, MaximumResults = results, MaximumCefrLevel = level };
+        var request = new SearchKnowledgeRequest
+        {
+            Query = query,
+            MaximumResults = results,
+            MetadataFilters = level is null ? [] : new() { ["example-level"] = [level] },
+        };
         Assert.Equal(valid, Validator.TryValidateObject(request, new ValidationContext(request), [], true));
+    }
+
+    [Theory]
+    [InlineData("""{}""", false)]
+    [InlineData("""{"cefrLevel":"A1","language":"de"}""", true)]
+    [InlineData("""{"cefrLevel":"A1","language":"en"}""", false)]
+    [InlineData("""{"cefrLevel":1,"language":"de"}""", false)]
+    public void MetadataFilters_RequireAllKeysAndExactStringValues(string json, bool permitted)
+    {
+        var metadata = JsonSerializer.Deserialize<JsonElement>(json);
+        Assert.True(KnowledgeMetadata.Matches(metadata, new Dictionary<string, string[]>()));
+        Assert.Equal(permitted, KnowledgeMetadata.Matches(metadata, new Dictionary<string, string[]>
+        {
+            ["cefrLevel"] = ["A1", "A2"],
+            ["language"] = ["de"],
+        }));
     }
 
     [Fact]

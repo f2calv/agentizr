@@ -23,6 +23,9 @@ Everything below is specific to this repository.
   select the active version through a separate tenant-and-agent-qualified pointer.
 - Keep publication and activation separate: publication appends an inactive immutable snapshot;
   activation alone advances the pointer and appends actor/reason audit history.
+- Treat `metadataFilters` as part of the immutable definition in publication, editor drafts and
+  change summaries. Preserve unedited filters and validate explicit replacements; an empty object
+  clears them.
 - Protect definition reads, publication and activation with separate scopes. Derive tenant,
   publisher and activation actor identity from validated claims, never request DTOs.
 - Use Redis only for definition caching and revision-qualified durable-state payload caching. Provider
@@ -42,12 +45,9 @@ Everything below is specific to this repository.
 
 ## Provider Compatibility
 
-- Keep `Microsoft.EntityFrameworkCore`, its Design, Relational and Sqlite packages, the Data
-  Protection EF adapter and `dotnet-ef` on a coherent 10.x family with
-  `Npgsql.EntityFrameworkCore.PostgreSQL` 10.x. The PostgreSQL provider requires EF Core below 11;
-  .NET 11 application targets do not require EF Core 11. Reassess the family only when a stable
-  compatible PostgreSQL provider is available, validating both persistence adapters before a
-  dedicated major-family migration.
+- Update EF Core, the Data Protection EF adapter, `dotnet-ef` and
+  `Npgsql.EntityFrameworkCore.PostgreSQL` as a compatible family. Validate both the PostgreSQL
+  and SQLite persistence adapters when the family changes.
 
 ## Administration Frontend
 

@@ -24,9 +24,9 @@ public sealed class AdministrationApiClient(HttpClient httpClient, Administratio
         GetAsync<IReadOnlyList<AppSummaryResponse>>(AdministrationRoutes.Apps, cancellationToken);
 
     /// <summary>Reads the fixed runtime logging destination after host-wide operator authorization.</summary>
-    public Task<ApiResult<CasCap.Common.Configuration.Management.Contracts.Models.RuntimeConfigurationDestination>>
+    public Task<ApiResult<RuntimeConfigurationDestination>>
         GetRuntimeLoggingDestinationAsync(CancellationToken cancellationToken) =>
-        GetAsync<CasCap.Common.Configuration.Management.Contracts.Models.RuntimeConfigurationDestination>(
+        GetAsync<RuntimeConfigurationDestination>(
             RuntimeLoggingRoutes.Destination, cancellationToken);
 
     /// <summary>Lists one bounded page of admitted sources and their current jobs, optionally within one exact collection.</summary>
@@ -37,6 +37,12 @@ public sealed class AdministrationApiClient(HttpClient httpClient, Administratio
                 + $"?page={page}&pageSize={pageSize}"
                 + (string.IsNullOrWhiteSpace(collection) ? string.Empty : $"&collection={Uri.EscapeDataString(collection)}"),
             cancellationToken);
+
+    /// <summary>Saves document access and answer retention with antiforgery and an observed policy revision.</summary>
+    public Task<ApiResult<DocumentPolicyResponse>> SaveDocumentPolicyAsync(
+        string appId, string collectionId, string documentId, DocumentPolicyRequest request, CancellationToken cancellationToken) =>
+        SendMutationAsync<DocumentPolicyResponse>(HttpMethod.Put,
+            DocumentCatalogueRoutes.PolicyPath(appId, collectionId, documentId), request, cancellationToken);
 
     /// <summary>Reads source synchronization settings/progress without returning source coordinates.</summary>
     public Task<ApiResult<DocumentSynchronizationResponse>> GetDocumentSynchronizationAsync(

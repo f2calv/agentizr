@@ -60,6 +60,9 @@ public sealed class DefinitionForm
     /// <summary>Gets or sets whether to use the Responses API rather than Chat Completions.</summary>
     public bool UseResponsesApi { get; set; }
 
+    /// <summary>Gets or sets whether this definition is offered in agent discovery.</summary>
+    public bool IsDiscoverable { get; set; }
+
     /// <summary>Gets or sets the tool sources as a JSON array.</summary>
     [Required]
     [Display(Name = "Tools")]
@@ -68,6 +71,10 @@ public sealed class DefinitionForm
     /// <summary>Gets or sets the optional realtime voice section as a JSON object, or blank for none.</summary>
     [Display(Name = "Realtime")]
     public string RealtimeJson { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the learner voice access policy for the realtime section.</summary>
+    [Display(Name = "Learner voice access")]
+    public string LearnerVoiceAccess { get; set; } = "disabled";
 
     /// <summary>Gets or sets the optional publication reason recorded with the version.</summary>
     [StringLength(2_000)]

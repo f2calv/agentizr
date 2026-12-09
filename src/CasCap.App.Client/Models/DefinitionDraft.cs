@@ -15,25 +15,41 @@ public sealed class DefinitionDraft
     private readonly JsonObject _agent;
     private readonly JsonObject _provider;
     private readonly JsonObject? _realtime;
+    private readonly JsonObject? _metadataFilters;
+    private readonly bool _isDiscoverable;
 
-    private DefinitionDraft(JsonObject agent, JsonObject provider, JsonObject? realtime = null)
+    private DefinitionDraft(
+        JsonObject agent,
+        JsonObject provider,
+        JsonObject? realtime = null,
+        JsonObject? metadataFilters = null,
+        bool isDiscoverable = false)
     {
         _agent = agent;
         _provider = provider;
         _realtime = realtime;
+        _metadataFilters = metadataFilters;
+        _isDiscoverable = isDiscoverable;
     }
 
     /// <summary>Starts a draft from a published snapshot definition.</summary>
-    /// <exception cref="FormatException">The definition has no <c>agent</c> or <c>provider</c> object.</exception>
-    public static DefinitionDraft FromDefinition(JsonElement definition) =>
-        JsonNode.Parse(definition.GetRawText()) is JsonObject root
-            && root["agent"] is JsonObject agent
-            && root["provider"] is JsonObject provider
-                ? new DefinitionDraft(
-                    (JsonObject)agent.DeepClone(),
-                    (JsonObject)provider.DeepClone(),
-                    root["realtime"] is JsonObject realtime ? (JsonObject)realtime.DeepClone() : null)
-                : throw new FormatException("The definition has no agent or provider object.");
+    /// <exception cref="FormatException">Required objects are missing or metadata filters are not an object.</exception>
+    public static DefinitionDraft FromDefinition(JsonElement definition)
+    {
+        if (JsonNode.Parse(definition.GetRawText()) is not JsonObject root
+            || root["agent"] is not JsonObject agent
+            || root["provider"] is not JsonObject provider)
+            throw new FormatException("The definition has no agent or provider object.");
+        if (root.ContainsKey("metadataFilters") && root["metadataFilters"] is not JsonObject)
+            throw new FormatException("Definition metadata filters must be a JSON object.");
+
+        return new DefinitionDraft(
+            (JsonObject)agent.DeepClone(),
+            (JsonObject)provider.DeepClone(),
+            root["realtime"] is JsonObject realtime ? (JsonObject)realtime.DeepClone() : null,
+            root["metadataFilters"] is JsonObject filters ? (JsonObject)filters.DeepClone() : null,
+            root["isDiscoverable"]?.GetValue<bool>() ?? false);
+    }
 
     /// <summary>Starts an empty draft for a new agent.</summary>
     public static DefinitionDraft Empty() => new(new JsonObject { ["enabled"] = true }, []);
@@ -65,6 +81,13 @@ public sealed class DefinitionDraft
         UseResponsesApi = _provider["useResponsesApi"]?.GetValue<bool>() ?? false,
         ToolsJson = _agent["tools"]?.ToJsonString(IndentedOptions) ?? "[]",
         RealtimeJson = _realtime?.ToJsonString(IndentedOptions) ?? string.Empty,
+        IsDiscoverable = _isDiscoverable,
+        LearnerVoiceAccess = _realtime is null ? "disabled" : _realtime["learnerVoiceEnabled"]?.GetValue<bool>() switch
+        {
+            true => "enabled",
+            false => "disabled",
+            null => "legacy",
+        },
     };
 
     /// <summary>Parses the optional realtime section; blank text means the version offers no realtime calls.</summary>
@@ -91,7 +114,7 @@ public sealed class DefinitionDraft
         return realtime is not null;
     }
 
-    /// <summary>Applies the form to a copy of the draft and returns the <c>{ agent, provider }</c> publication payload.</summary>
+    /// <summary>Applies edited fields to a copy, preserving optional metadata filters in the publication payload.</summary>
     /// <param name="form">The edited fields.</param>
     /// <param name="payload">The payload when the form is well formed.</param>
     /// <param name="error">Why the payload could not be built.</param>
@@ -133,9 +156,28 @@ public sealed class DefinitionDraft
         provider["reasoningEffort"] = string.IsNullOrWhiteSpace(form.ReasoningEffort) ? null : form.ReasoningEffort;
         provider["useResponsesApi"] = form.UseResponsesApi;
 
-        var root = new JsonObject { ["agent"] = agent, ["provider"] = provider };
+        var root = new JsonObject { ["agent"] = agent, ["provider"] = provider, ["isDiscoverable"] = form.IsDiscoverable };
         if (realtime is not null)
+        {
+            switch (form.LearnerVoiceAccess)
+            {
+                case "enabled":
+                    realtime["learnerVoiceEnabled"] = true;
+                    break;
+                case "disabled":
+                    realtime["learnerVoiceEnabled"] = false;
+                    break;
+                case "legacy":
+                    realtime.Remove("learnerVoiceEnabled");
+                    break;
+                default:
+                    error = "Choose a valid learner voice access policy.";
+                    return false;
+            }
             root["realtime"] = realtime;
+        }
+        if (_metadataFilters is not null)
+            root["metadataFilters"] = _metadataFilters.DeepClone();
         payload = JsonSerializer.SerializeToElement(root);
         error = null;
         return true;

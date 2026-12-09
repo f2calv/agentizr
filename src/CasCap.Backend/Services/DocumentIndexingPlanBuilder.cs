@@ -1,4 +1,3 @@
-using CasCap.Client.Constants;
 using CasCap.Client.Models;
 using System.Text.Json;
 
@@ -23,7 +22,7 @@ internal static class DocumentIndexingPlanBuilder
         var policy = config.Collections.SingleOrDefault(item =>
             item.TenantId == source.TenantId && item.CollectionId == source.CollectionId);
         var profile = policy is null ? null : config.Profiles.Single(item => item.Id == policy.ProfileId);
-        AddPolicyBlockers(policy, review, blockers);
+        AddPolicyBlockers(policy, blockers);
         if (profile is not null)
             AddProfileBlockers(config, review, profile, inputs, total, blockers);
         DocumentIndexingManifest? manifest = blockers.Count != 0 ? null : new()
@@ -87,22 +86,13 @@ internal static class DocumentIndexingPlanBuilder
         blockers.AddRange(assessment.Blockers(inputCount));
     }
 
-    private static void AddPolicyBlockers(DocumentIndexingCollectionConfig? policy, DocumentIndexingReview review, List<string> blockers)
+    private static void AddPolicyBlockers(DocumentIndexingCollectionConfig? policy, List<string> blockers)
     {
         if (policy is null)
         {
             blockers.Add("No trusted indexing policy is configured for this collection.");
             return;
         }
-        if (review.Approval is not { Assessment: var assessment })
-            return;
-        if (assessment.DocumentType != policy.DocumentType || assessment.Language != policy.Language)
-            blockers.Add("Reviewed classification or language does not match trusted collection policy.");
-        if (policy.DocumentType == DocumentApprovalValues.DeviceManual)
-            blockers.Add("Trusted manual collections require verified visual associations; indexing remains blocked.");
-        if (policy.MaximumCefrLevel is { } maximum && (assessment.CefrLevel is not { } level
-            || !DocumentApprovalValues.CefrLevels.TakeWhile(value => value != maximum).Append(maximum).Contains(level, StringComparer.Ordinal)))
-            blockers.Add("Reviewed content exceeds the collection CEFR limit or has no reviewed level.");
     }
 
     private static void AddProfileBlockers(DocumentIndexingConfig config, DocumentIndexingReview review,

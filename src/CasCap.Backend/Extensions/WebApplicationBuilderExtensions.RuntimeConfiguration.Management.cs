@@ -1,5 +1,5 @@
-using CasCap.Common.Configuration.Management.Contracts.Constants;
-using CasCap.Common.Configuration.Management.Extensions;
+using CasCap.Common.Constants;
+using CasCap.Common.Extensions;
 using CasCap.Constants;
 using CasCap.RuntimeConfiguration.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -13,7 +13,7 @@ public static partial class WebApplicationBuilderExtensions
     /// <param name="builder">Application builder.</param>
     public static void AddAgentRuntimeLoggingManagement(this WebApplicationBuilder builder)
     {
-        var settings = builder.Configuration.GetSection("CasCap:RuntimeConfigurationConfig")
+        var settings = builder.Configuration.GetSection(RuntimeConfigurationConfig.ConfigurationSectionName)
             .Get<RuntimeConfigurationConfig>() ?? new();
         builder.Services.AddControllers().ConfigureApplicationPartManager(manager =>
             manager.FeatureProviders.Add(new RuntimeLoggingControllerFeatureProvider(settings.Enabled && settings.ManagementEnabled)));

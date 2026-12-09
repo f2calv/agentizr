@@ -69,6 +69,7 @@ internal sealed class RealtimeCallRegistry(
                 ProviderCallId = options.ProviderCallId,
                 StartedAt = now,
                 LeaseExpiresAt = now + LeaseDuration,
+                ToolActivity = options.ToolActivity?.Snapshot(completed: false),
             }, cancellationToken);
         }
         catch
@@ -89,7 +90,12 @@ internal sealed class RealtimeCallRegistry(
         string tenantId, string agentName, string callId, CancellationToken cancellationToken)
     {
         if (_calls.TryGetValue(callId, out var call) && IsOwner(call, tenantId, agentName))
-            return await call.EndAsync(RealtimeCallEndReason.ClientRequested);
+        {
+            var summary = await call.EndAsync(RealtimeCallEndReason.ClientRequested);
+            if (_completions.TryGetValue(callId, out var completion))
+                await completion;
+            return summary;
+        }
 
         var record = await store.RequestEndAsync(tenantId, agentName, callId, cancellationToken);
         var waitUntil = timeProvider.GetUtcNow() + RemoteEndWait;
@@ -98,6 +104,7 @@ internal sealed class RealtimeCallRegistry(
             await Task.Delay(RemoteEndPoll, timeProvider, cancellationToken);
             record = await store.GetAsync(tenantId, agentName, callId, cancellationToken);
         }
+
         return record switch
         {
             null => null,
@@ -105,6 +112,25 @@ internal sealed class RealtimeCallRegistry(
             // The end is recorded and the owner or a sweeper hangs up; report what is known so far.
             _ => CreateSummary(record, RealtimeCallEndReason.ClientRequested, timeProvider.GetUtcNow()),
         };
+    }
+
+    /// <summary>Reads payload-free activity only for the delegated login that opted in at call creation.</summary>
+    public async Task<RealtimeToolActivityResponse?> GetToolActivityAsync(
+        string tenantId, string agentName, string callId, string callerId, CancellationToken cancellationToken)
+    {
+        if (_calls.TryGetValue(callId, out var call) && IsOwner(call, tenantId, agentName))
+        {
+            var local = call.Options.ToolActivity?.Snapshot(call.Summary is not null);
+            return local is not null && local.CallerId == callerId ? local.Activity : null;
+        }
+        var record = await store.GetAsync(tenantId, agentName, callId, cancellationToken);
+        return record?.ToolActivity is { } snapshot && snapshot.CallerId == callerId
+            ? snapshot.Activity with
+            {
+                Completed = record.Status == RealtimeCallStatus.Ended,
+                Incomplete = record.Status == RealtimeCallStatus.Ended && !snapshot.Activity.Completed,
+            }
+            : null;
     }
 
     /// <inheritdoc/>
@@ -146,7 +172,8 @@ internal sealed class RealtimeCallRegistry(
         var now = timeProvider.GetUtcNow();
         foreach (var call in _calls.Values)
         {
-            if (await store.RenewAsync(call.CallId, OwnerId, now + LeaseDuration, call.CurrentUsage, cancellationToken))
+            if (await store.RenewAsync(call.CallId, OwnerId, now + LeaseDuration, call.CurrentUsage, cancellationToken,
+                call.Options.ToolActivity?.Snapshot(completed: false)))
                 continue;
             // Either another replica asked to end the call or this instance lost it to a sweeper.
             var record = await store.GetAsync(call.TenantId, call.AgentName, call.CallId, cancellationToken);
@@ -184,7 +211,8 @@ internal sealed class RealtimeCallRegistry(
                 && (await store.GetAsync(call.TenantId, call.AgentName, call.CallId, CancellationToken.None))?.Status
                     == RealtimeCallStatus.Ending)
                 summary = summary with { EndReason = RealtimeCallEndReason.ClientRequested };
-            await store.CompleteAsync(call.CallId, summary, timeProvider.GetUtcNow(), CancellationToken.None);
+            await store.CompleteAsync(call.CallId, summary, timeProvider.GetUtcNow(), CancellationToken.None,
+                call.Options.ToolActivity?.Snapshot(completed: true));
         }
         catch (Exception ex) when (ex is DbException or DbUpdateException or InvalidOperationException or TimeoutException)
         {

@@ -13,6 +13,13 @@ execution, conversation state and controlled definition publication.
 | [CasCap.AgentRuntime.Client](src/CasCap.AgentRuntime.Client/README.md) | Typed execution and definition-administration clients | [![NuGet version](https://img.shields.io/nuget/v/CasCap.AgentRuntime.Client)](https://www.nuget.org/packages/CasCap.AgentRuntime.Client) |
 | [CasCap.AgentRuntime.Contracts](src/CasCap.AgentRuntime.Contracts/README.md) | Versioned request and response DTOs | [![NuGet version](https://img.shields.io/nuget/v/CasCap.AgentRuntime.Contracts)](https://www.nuget.org/packages/CasCap.AgentRuntime.Contracts) |
 
+Version **1.8.0** deliberately uses minor numbering despite breaking DTO, client binary and HTTP
+JSON/filtering compatibility with 1.7. This release-specific versioning exception does not make
+the changes nonbreaking. Upgrade consumers together and follow the
+[client](src/CasCap.AgentRuntime.Client/README.md#migrating-from-17) and
+[contracts](src/CasCap.AgentRuntime.Contracts/README.md#migrating-from-17) migration notes;
+unchanged `/api/v1` routes do not preserve the removed members.
+
 ## Quick Start
 
 ### Connect an Application
@@ -42,8 +49,8 @@ Use `/runs/stream` for live events followed by the final response.
 ### Run from Source
 
 Use a stable .NET 11 SDK and the test runner selected by [global.json](global.json). Release builds
-use published dependencies and need no adjacent checkouts. EF Core and its PostgreSQL provider remain
-on the compatible 10.x family while the application runs on .NET 11:
+use published dependencies and need no adjacent checkouts. EF Core, its PostgreSQL provider and
+the EF command-line tool use the compatible 11.x family:
 
 ```powershell
 dotnet build agentizr.Release.slnx --configuration Release
@@ -58,7 +65,7 @@ sign-in.
 Both build configurations can embed the [typed runtime logging editor](docs/runtime-configuration-management.md)
 behind explicitly configured host-wide operator permissions.
 The opt-in document-ingestion/review pipeline is also available in Release using published Common
-5.1.0 and Azure 2.0.0 dependencies. Processing and indexing remain disabled by default; this build
+5.3.0 and Azure 2.1.1 dependencies. Processing and indexing remain disabled by default; this build
 support does not complete live GPU acceptance or live RAG acceptance. Protected search and a bounded,
 opt-in [A1 realtime knowledge pilot](docs/document-rag-lifecycle.md#bounded-a1-realtime-pilot)
 are deployed and explicitly enabled for one A1 pilot. One delegated retrieval and an
@@ -216,10 +223,15 @@ definitions, runtime state and optional debugging history; Redis caches payloads
 The host serves its administration frontend but does not acquire tokens for API callers. Deployments supply
 tenant mappings, allowed provider/tool authorities, credentials and initial definitions.
 
-Version 1 execution accepts optional binary content and session bypass, and returns model identity,
+The version 1 HTTP routes accept optional binary content and session bypass, and return model identity,
 finish reason, timing, token usage, tool-call names, attachments, and structured delegation and
 compaction events. Chat-channel delivery and presentation remain the consuming application's
 responsibility.
+
+Agent discovery is explicitly enabled per definition and reports caller-specific text and voice
+capabilities. Document retrieval uses definition-owned exact metadata filters; applications own
+their classification vocabulary. Current document access and answer-retention policy are editable
+separately from immutable review and embedding generations.
 
 Tools resolve from the current tenant's agent definition. In-process service tools are resolved from
 the request scope, remote MCP clients are owned and disposed per run, and sub-agent tools recursively
@@ -285,36 +297,6 @@ See [HA observability](docs/high-availability.md#observability) and the
 The [`agentizr-dashboards`](charts/agentizr-dashboards/README.md) subchart ships the
 `Agentizr` Grafana dashboard with tenant, agent, provider, and model selectors inside the
 application chart. It is enabled by default and can be disabled with `dashboards.enabled=false`.
-
-## CI and Releases
-
-The [CI workflow](.github/workflows/ci.yml) builds the Release solution and runs unit and isolated
-PostgreSQL/Redis integration tests. Pull requests also validate multi-architecture images and the
-Helm package without publishing them. Default-branch builds publish both NuGet packages, the image
-and the chart before creating an immutable release. Publication does not deploy the application.
-
-```mermaid
-flowchart LR
-    classDef validation fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
-    classDef publication fill:#fef3c7,stroke:#d97706,color:#78350f
-
-    Version[Version discovery]:::validation --> Build[Release build and tests]:::validation
-    Version --> Package[NuGet packages<br/>main only]:::publication
-    Version --> Image[Multi-architecture image]:::validation
-    Version --> Chart[Helm lint and package]:::validation
-    Build --> Package
-    Build --> Image
-    Image --> Chart
-    Lint[Repository lint]:::validation --> Release[Immutable release<br/>main only]:::publication
-    Version --> Release
-    Build --> Release
-    Package --> Release
-    Image --> Release
-    Chart --> Release
-```
-
-SonarQube and configured CodeQL analyses provide additional pull-request merge gates. Manual
-non-PR runs can publish versioned images/charts; NuGet publication and releases require `main`.
 
 ## Documentation
 

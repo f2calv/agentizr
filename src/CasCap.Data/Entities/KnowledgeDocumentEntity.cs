@@ -29,4 +29,16 @@ public sealed class KnowledgeDocumentEntity
 
     /// <summary>Gets or sets the last complete-run inventory observation; null denotes event-only admission.</summary>
     public Guid? LastSeenSyncId { get; set; }
+
+    /// <summary>Gets or sets whether authenticated realtime callers may use this document without the private-search scope.</summary>
+    public bool PublicReference { get; set; }
+
+    /// <summary>Gets or sets whether document-derived answers may be saved in resumable conversations.</summary>
+    public bool AllowConversationRetention { get; set; }
+
+    /// <summary>Gets or sets the independently mutable access/retention revision, unrelated to content or embeddings.</summary>
+    public int PolicyRevision { get; set; }
+
+    /// <summary>Gets or sets editable application-specific metadata, independent of immutable review and embedding inputs.</summary>
+    public string MetadataJson { get; set; } = "{}";
 }

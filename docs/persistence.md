@@ -131,8 +131,8 @@ their standard local endpoints and storage. The IDE runs the app:
 Compose loads public localhost credentials from `.env.example`, then optional gitignored `.env`
 overrides. Copy `.env.example` to `.env` for local customization; never use these credentials for
 deployment. Existing PostgreSQL volumes retain their original password: changing an env file does
-not rotate a database role. Test connections live in the test project's `appsettings.Test.json`,
-copied to its output directory and loaded optionally through the shared Test configuration chain.
+not rotate a database role. Test connections live in the test project's `appsettings.Tests.json`,
+copied to its output directory and loaded optionally through the shared Tests configuration chain.
 Keep its localhost credentials aligned with the Compose
 service when overriding `.env`. No password is required for the offline EF design-time fallback;
 commands that connect must supply `CasCap__DatabaseConfig__ConnectionString` from local configuration.
@@ -151,6 +151,11 @@ These are public local-only development credentials. Set the Development environ
 the anonymous local setup. With PostgreSQL configured, publish/activate definitions through the
 control-plane API; the configuration-only bootstrap adapter is not the definition authority.
 Redis is optional; omit its connection setting to exercise database-only operation.
+
+The explicit `--migrate` argument selects migration-only roles before role validation, without
+starting workers or mapping endpoints. Migration registration and scoped execution live in
+[`AppHost.Migrate.cs`](../src/CasCap.App.Server/AppHost.Migrate.cs); daemon database registration
+does not register the migrator.
 
 For integration tests, reuse those services:
 
@@ -195,7 +200,7 @@ the receipt/job before queue acknowledgement. These are metadata and processing 
 Apply the additive `DocumentIngestionAdmission` migration externally before enabling the worker.
 No migration is run by API or ingestion pods.
 
-Select `CasCap:FeatureConfig:EnabledFeatures=migrate` (or the existing `--migrate`) for the finite
+Select `CasCap:FeatureConfig:EnabledFeatures=DbMigrator` (or the existing `--migrate`) for the finite
 schema job; it cannot combine with `agentizr` or `ingestion`. API-only remains the default and keeps
 Redis optional. Ingestion requires PostgreSQL plus shared Redis leadership; losing Redis pauses
 ownership rather than changing durable authority. See the ADR's

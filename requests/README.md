@@ -22,9 +22,10 @@ secret. Do not weaken authorization to make an example work.
 | Collection | Surface | Required delegated scope or application role |
 | --- | --- | --- |
 | [runtime.http](runtime.http) | Run/stream, sessions, compaction, snapshots, overrides and instructions | `agent.execute` |
+| [realtime.http](realtime.http) | Discover agents and inspect active realtime policy without starting a call | Discovery: `agent.execute` or `agent.realtime`; capabilities: `agent.realtime` |
 | [knowledge.http](knowledge.http) | Explicit bounded semantic search and protected current source previews | `agent.knowledge.search` |
 | [definitions.http](definitions.http) | Immutable publication/history, evaluation, activation/rollback and deactivation | `agent.definition.read`, `agent.definition.publish` or `agent.definition.activate`, per action |
-| [document-reviews.http](document-reviews.http) | Catalogue, synchronization, source preview, immutable snapshots, chunk selection and readiness assessments | Assigned app administrator's session cookie, plus antiforgery on POST/PUT; machine scopes do not qualify |
+| [document-reviews.http](document-reviews.http) | Catalogue, document access/retention policy, synchronization, source preview, immutable snapshots, chunk selection and readiness assessments | Assigned app administrator's session cookie, plus antiforgery on POST/PUT; machine scopes do not qualify |
 
 Document-review examples require enabled administration sign-in; preview/storage also requires
 existing finished review-required receipts. The catalogue lists admitted metadata, not every Blob.
@@ -42,10 +43,23 @@ history, preserving the snapshot; exclusions are zero-based candidate ordinals w
 500-character reasons. A stale revision/source returns 409. GET the generation after an uncertain
 outcome rather than automatically retrying. Selection never approves indexing or invokes providers.
 
+The document-policy PUT sends independent `publicReference` and `allowConversationRetention`
+booleans with the observed `policy.revision` from that document's catalogue entry. It changes only
+metadata, returning the saved policy with its current revision; unchanged choices keep the revision.
+Stale edits return 409, omitted choices or invalid revisions return 400. Policy changes neither
+reingest nor reembed documents; earlier retained conversations cannot replay after a participating
+policy revision changes. Refresh the catalogue after an uncertain response instead of retrying.
+Optional `metadata` replaces the saved JSON object; omission preserves it and `{}` clears it.
+Metadata uses the same revision check. Formatting, key-order or equivalent escaping changes do not
+increment the revision. It accepts nested JSON with at most 16 levels and 16,384 UTF-16 code units
+of [canonical JSON](../src/CasCap.AgentRuntime.Contracts/README.md#knowledge-and-discovery),
+not credentials or instructions. The entire policy body remains bounded to 128 KiB.
+
 The approval PUT requires a saved selection and its exact revision, plus the observed assessment
-revision (zero initially). Classification and provenance/content/safety attestations are explicit;
-false checks, missing required CEFR or no included candidates save a blocked assessment. Manuals
-remain blocked pending visual associations. Selection changes require reassessment. No assessment
+revision (zero initially). Provenance/content/safety attestations are explicit;
+false checks or no included candidates save a blocked assessment. Classification is separate
+editable JSON metadata, not an assessment requirement. Review essential visual associations
+against the original. Selection changes require reassessment. No assessment
 publishes embeddings or makes content searchable. The example deliberately withholds readiness.
 
 The synchronization POST applies to all configured collections for the app. It persists/coalesces

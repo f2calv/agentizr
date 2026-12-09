@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="CasCap.App.Server.Tests" />
     <ProjectReference Include="..\CasCap.App.Client\CasCap.App.Client.csproj" />
     <ProjectReference Include="..\CasCap.Backend\CasCap.Backend.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" />

@@ -3,6 +3,9 @@ namespace CasCap.AgentRuntime.Client.Abstractions;
 /// <summary>Runs versioned agent turns through the remote Agent Runtime.</summary>
 public interface IAgentRuntimeClient
 {
+    /// <summary>Gets one page of discoverable agents with caller-specific interaction capabilities.</summary>
+    public Task<AgentDiscoveryPageResponse> GetAgentsAsync(int offset, CancellationToken cancellationToken);
+
     /// <summary>Searches the agent's authorized document collection, or returns null when no binding is available.</summary>
     public Task<SearchKnowledgeResponse?> SearchKnowledgeAsync(
         string agentName, SearchKnowledgeRequest request, CancellationToken cancellationToken);
@@ -91,7 +94,12 @@ public interface IAgentRuntimeClient
         string sdpOffer,
         CancellationToken cancellationToken,
         Guid? conversationId = null,
-        bool retainConversation = false);
+        bool retainConversation = false,
+        bool toolActivityEnabled = false);
+
+    /// <summary>Gets bounded payload-free activity for the delegated login's opted-in call, or no record.</summary>
+    public Task<RealtimeToolActivityResponse?> GetRealtimeToolActivityAsync(
+        string agentName, string callId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Ends a realtime voice call and returns why it ended and what it used, or <see langword="null" /> when the call

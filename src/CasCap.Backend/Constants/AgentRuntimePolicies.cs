@@ -3,6 +3,9 @@ namespace CasCap.Constants;
 /// <summary>Authorization policy names for Agent Runtime execution and control-plane operations.</summary>
 public static class AgentRuntimePolicies
 {
+    /// <summary>Allows discovering opted-in agents for callers with execution or realtime permission.</summary>
+    public const string Discovery = nameof(Discovery);
+
     /// <summary>Allows executing agents and managing their tenant-scoped sessions and overrides.</summary>
     public const string Execute = nameof(Execute);
 

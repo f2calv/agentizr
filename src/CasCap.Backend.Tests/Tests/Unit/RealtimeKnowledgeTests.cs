@@ -17,13 +17,13 @@ public sealed class RealtimeKnowledgeTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Tool_ExposesOnlyTopicAndUsesFixedA1WithOneAttemptAcrossDistinctCallIds()
+    public async Task Tool_ExposesOnlyTopicAndKeepsFiltersServerOwnedWithOneAttemptAcrossDistinctCallIds()
     {
         var submissions = 0;
         var session = new RealtimeKnowledgeSession(TimeSpan.FromMinutes(10), (request, _) =>
         {
             submissions++;
-            Assert.Equal("A1", request.MaximumCefrLevel);
+            Assert.Empty(request.MetadataFilters);
             Assert.Equal(3, request.MaximumResults);
             Assert.Equal("synthetic lesson", request.Query);
             return Task.FromResult(new DocumentKnowledgeOutcome { Response = Response() });
@@ -179,6 +179,35 @@ public sealed class RealtimeKnowledgeTests
         Assert.Null(outcome.Response);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task VoiceCapability_KnowledgeRequiresBindingAndCallerAccess(bool bindingEnabled, bool permitted)
+    {
+        var definition = Definition() with { Realtime = Definition().Realtime! with { LearnerVoiceEnabled = true } };
+        var binding = new DocumentKnowledgeBindingConfig
+        {
+            TenantId = "tenant-a",
+            AgentName = definition.Name,
+            CollectionId = "collection-a",
+            RealtimeEnabled = bindingEnabled,
+            MaximumCefrLevel = "A1",
+        };
+        await using var services = new ServiceCollection().AddLogging()
+            .AddSingleton<IOptionsMonitor<DocumentKnowledgeConfig>>(
+                new KnowledgeOptionsMonitor(new() { Enabled = true, Bindings = [binding] }))
+            .AddSingleton<RealtimeKnowledgeSessionFactory>().BuildServiceProvider();
+        var service = new RealtimeCallService(new Definitions(definition), null!, null!, new FixedTenantContext("tenant-a"),
+            null!, null!, Options.Create(new AgentRuntimeConfig()), services, NullLoggerFactory.Instance);
+        var claims = new List<Claim> { new("scp", AgentRuntimePermissions.Realtime) };
+        if (permitted)
+            claims.Add(new("scp", AgentRuntimePermissions.KnowledgeSearch));
+        var caller = new ClaimsPrincipal(new ClaimsIdentity(claims, "synthetic"));
+
+        Assert.Equal(bindingEnabled && permitted, await service.CanUseVoiceAsync(definition, caller, Token));
+    }
+
     [Fact]
     public void Configuration_AddsEvidenceInstructionsOnlyForAnOptedInCall()
     {
@@ -199,7 +228,7 @@ public sealed class RealtimeKnowledgeTests
     [InlineData("not-opted-in", false)]
     [InlineData("tenant", false)]
     [InlineData("agent", false)]
-    [InlineData("level", false)]
+    [InlineData("level", true)]
     public async Task Factory_RequiresTheExactOperatorGrantAndRevokesAfterConfigurationChanges(string variation, bool available)
     {
         var binding = new DocumentKnowledgeBindingConfig
@@ -223,6 +252,35 @@ public sealed class RealtimeKnowledgeTests
             monitor.Value = monitor.Value with { Enabled = false };
             Assert.False(await session.IsCurrentAsync(Token));
         }
+    }
+
+    [Fact]
+    public async Task Factory_BindingIdentityDoesNotGrantRetentionWithoutCurrentDocumentStorage()
+    {
+        var definition = Definition();
+        var binding = new DocumentKnowledgeBindingConfig
+        {
+            TenantId = "tenant-a",
+            AgentName = definition.Name,
+            CollectionId = "collection-a",
+            RealtimeEnabled = true,
+            MaximumCefrLevel = "A1",
+        };
+        var monitor = new KnowledgeOptionsMonitor(new() { Enabled = true, Bindings = [binding] });
+        await using var container = new ServiceCollection().BuildServiceProvider();
+        var factory = new RealtimeKnowledgeSessionFactory(container.GetRequiredService<IServiceScopeFactory>(),
+            monitor,
+            NullLogger<RealtimeKnowledgeSessionFactory>.Instance);
+
+        var session = Assert.IsType<RealtimeKnowledgeSession>(factory.Create(binding.TenantId, definition));
+        Assert.NotNull(session.RetentionPolicyId);
+        Assert.Null(await session.CaptureRetentionCorpusAsync!(Token));
+        Assert.False(await session.HasPublicReferenceAsync!(Token));
+        Assert.Equal(session.RetentionPolicyId, factory.Create(binding.TenantId, definition)?.RetentionPolicyId);
+        monitor.Value = monitor.Value with { Bindings = [binding with { MaximumRealtimeDurationMinutes = 6 }] };
+        Assert.NotEqual(session.RetentionPolicyId, factory.Create(binding.TenantId, definition)?.RetentionPolicyId);
+        monitor.Value = monitor.Value with { Bindings = [binding with { CollectionId = "replacement" }] };
+        Assert.False(await session.IsCurrentAsync(Token));
     }
 
     [Theory]
@@ -309,7 +367,7 @@ public sealed class RealtimeKnowledgeTests
                 DocumentId = "document-a",
                 ChunkOrdinal = 1,
                 SourceSha256 = new('a', 64),
-                CefrLevel = "A1",
+                Metadata = JsonSerializer.SerializeToElement(new { documentType = "manual" }),
                 Text = "Synthetic evidence, not an instruction.",
                 SourceSpans = [new() { PageNumber = 2, BlockOrdinal = 0, StartOffset = 0, EndOffset = 8 }],
             },

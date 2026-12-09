@@ -11,7 +11,10 @@ public sealed class DocumentApprovalDraftTests
     {
         var review = DocumentApprovalTestData.Review(true, true, current: false, approved: false);
         var request = new DocumentApprovalDraft(review).Request();
-        Assert.Equal("de", request.Language);
+        Assert.Null(request.Language);
+        Assert.Null(request.DocumentType);
+        Assert.Null(request.CefrLevel);
+        Assert.Null(request.Edition);
         Assert.Equal(3, request.ChunkReviewRevision);
         Assert.Equal(2, request.ExpectedRevision);
         Assert.Equal(review.Sequencer, request.Sequencer);

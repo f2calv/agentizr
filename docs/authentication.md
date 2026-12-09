@@ -69,7 +69,7 @@ flowchart TD
 ```
 
 Permissions are read from application `roles` and from delegated `scope` or `scp` claims, so the
-same policy accepts either form. Each endpoint group requires one permission:
+same policy accepts either form. Most endpoint groups require one permission:
 
 | Permission | Policy | Grants |
 | --- | --- | --- |
@@ -79,6 +79,9 @@ same policy accepts either form. Each endpoint group requires one permission:
 | `agent.definition.activate` | `DefinitionActivate` | Activating, rolling back or deactivating a version |
 | `agent.realtime` | `Realtime` | Starting and ending brokered realtime voice calls |
 | `agent.knowledge.search` | `KnowledgeSearch` | Explicit bounded document searches and current source previews for the agent's configured collection |
+
+Agent discovery accepts either `agent.execute` or `agent.realtime` and returns only active definitions
+explicitly marked discoverable. Discovery does not grant execution, voice or knowledge permission.
 
 The runtime API registration exposes `agent.realtime` as a delegated scope only, with no matching
 application role, so a realtime call always acts for a signed-in user. Publisher and activation
@@ -91,12 +94,14 @@ bearer tenant authentication as well as an explicit collection binding. Executio
 permissions do not grant knowledge search. Provisioning the new scope/application role and granting
 it to a consumer is an external identity-registration step; adding its API policy does not create it.
 
-A definition allowlisting `search_document_knowledge` also requires the signed-in voice caller to
-carry `agent.knowledge.search` when creating the call. Missing permission returns 403 before Azure
-REST or MCP discovery, including in otherwise open Development. Ordinary voice calls still require
-only `agent.realtime`. The knowledge binding must separately opt in to the bounded A1 pilot;
-the model's own writable learner estimate is not an authorization grant. Configure the voice
-client to request both delegated scopes after the identity registration and consent are approved.
+A definition allowlisting `search_document_knowledge` requires a signed-in voice caller with
+`agent.realtime`. Without `agent.knowledge.search`, the call may retrieve only currently published
+documents explicitly marked public reference; no eligible public reference returns 403 before Azure
+REST or MCP discovery. Private knowledge requires the additional search grant, including in otherwise
+open Development. The knowledge binding must separately opt in to realtime retrieval, and the active
+definition owns optional document metadata restrictions. The model's own writable learner estimate
+is not an authorization grant. A voice client needing private knowledge requests both delegated
+scopes after the identity registration and consent are approved.
 
 ## Application Hosts
 

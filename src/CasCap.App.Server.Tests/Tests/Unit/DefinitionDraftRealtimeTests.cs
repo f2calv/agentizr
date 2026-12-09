@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace CasCap.Tests.Unit;
 
-/// <summary>Verifies that editor drafts carry the optional realtime section without dropping or inventing it.</summary>
+/// <summary>Verifies that editor drafts preserve optional realtime settings and document metadata filters.</summary>
 [Trait("Category", "Generation")]
 public sealed class DefinitionDraftRealtimeTests
 {
@@ -11,9 +11,25 @@ public sealed class DefinitionDraftRealtimeTests
         {
           "agent": { "name": "Tutor", "provider": "example", "tools": [] },
           "provider": { "type": "AzureOpenAI", "modelName": "example-model" },
-          "realtime": { "provider": "example-realtime", "deployment": "example-deployment" }
+          "realtime": { "provider": "example-realtime", "deployment": "example-deployment" },
+          "metadataFilters": { "topic": ["language"] }
         }
         """;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Discovery_RoundTrips(bool enabled)
+    {
+        var draft = DefinitionDraft.FromDefinition(JsonDocument.Parse(Definition).RootElement);
+        var form = draft.ToForm("tutor");
+        Assert.False(form.IsDiscoverable);
+        form.IsDiscoverable = enabled;
+
+        Assert.True(draft.TryCreatePayload(form, out var payload, out var error), error);
+        Assert.Equal(enabled, payload.GetProperty("isDiscoverable").GetBoolean());
+        Assert.Equal(enabled, DefinitionDraft.FromDefinition(payload).ToForm("tutor").IsDiscoverable);
+    }
 
     [Fact]
     public void UneditedRealtimeSection_IsPreserved()
@@ -23,6 +39,7 @@ public sealed class DefinitionDraftRealtimeTests
 
         Assert.True(draft.TryCreatePayload(form, out var payload, out var error), error);
         Assert.Equal("example-deployment", payload.GetProperty("realtime").GetProperty("deployment").GetString());
+        Assert.Equal("language", payload.GetProperty("metadataFilters").GetProperty("topic")[0].GetString());
     }
 
     [Fact]
@@ -34,6 +51,38 @@ public sealed class DefinitionDraftRealtimeTests
 
         Assert.True(draft.TryCreatePayload(form, out var payload, out var error), error);
         Assert.False(payload.TryGetProperty("realtime", out _));
+        Assert.Equal("language", payload.GetProperty("metadataFilters").GetProperty("topic")[0].GetString());
+    }
+
+    [Theory]
+    [InlineData("enabled", true)]
+    [InlineData("disabled", false)]
+    [InlineData("legacy", null)]
+    public void LearnerVoiceAccess_RoundTrips(string access, bool? expected)
+    {
+        var draft = DefinitionDraft.FromDefinition(JsonDocument.Parse(Definition).RootElement);
+        var form = draft.ToForm("tutor");
+        Assert.Equal("legacy", form.LearnerVoiceAccess);
+        form.LearnerVoiceAccess = access;
+
+        Assert.True(draft.TryCreatePayload(form, out var payload, out var error), error);
+        var realtime = payload.GetProperty("realtime");
+        if (expected is null)
+            Assert.False(realtime.TryGetProperty("learnerVoiceEnabled", out _));
+        else
+            Assert.Equal(expected, realtime.GetProperty("learnerVoiceEnabled").GetBoolean());
+        Assert.Equal(access, DefinitionDraft.FromDefinition(payload).ToForm("tutor").LearnerVoiceAccess);
+    }
+
+    [Fact]
+    public void NewDraft_DefaultsToDisabledLearnerVoice()
+    {
+        var draft = DefinitionDraft.Empty();
+        var form = draft.ToForm("tutor");
+        form.RealtimeJson = """{ "provider": "example" }""";
+
+        Assert.True(draft.TryCreatePayload(form, out var payload, out var error), error);
+        Assert.False(payload.GetProperty("realtime").GetProperty("learnerVoiceEnabled").GetBoolean());
     }
 
     [Theory]
@@ -47,5 +96,17 @@ public sealed class DefinitionDraftRealtimeTests
 
         Assert.False(draft.TryCreatePayload(form, out _, out var error));
         Assert.StartsWith(expectedError, error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    public void InvalidMetadataFilters_AreRejected(string metadataJson)
+    {
+        using var document = JsonDocument.Parse($$"""
+            { "agent": {}, "provider": {}, "metadataFilters": {{metadataJson}} }
+            """);
+
+        Assert.Throws<FormatException>(() => DefinitionDraft.FromDefinition(document.RootElement));
     }
 }

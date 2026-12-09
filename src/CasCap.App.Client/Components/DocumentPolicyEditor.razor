@@ -1,0 +1,33 @@
+@inherits CancellableComponentBase
+
+@if (_context is not null)
+{
+    <NavigationLock ConfirmExternalNavigation="_dirty" OnBeforeInternalNavigation="BeforeNavigationAsync" />
+    <EditForm EditContext="_context" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        <MudCheckBox T="bool" Value="_publicReference" ValueChanged="PublicChangedAsync"
+                     Label="Public reference" Disabled="_busy" />
+        <MudCheckBox T="bool" Value="_retention" ValueChanged="RetentionChangedAsync"
+                     Label="Allow conversation retention" Disabled="_busy" />
+        @* Escaping and indentation expand presentation; the canonical quota is validated on save. *@
+        <MudTextField T="string" Value="_metadata" ValueChanged="MetadataChangedAsync" Label="Document metadata (JSON object)"
+                      Lines="5" MaxLength="int.MaxValue" Disabled="_busy" Error="@(_metadataError is not null)" ErrorText="@_metadataError"
+                      HelperText="Maximum 16,384 UTF-16 code units after canonicalization, not the formatted character count." />
+        <MudText Typo="Typo.caption">Optional application attributes. Do not enter secrets or instructions.</MudText>
+        <MudText Typo="Typo.caption">
+            Saved: @(_saved.PublicReference ? "Public reference" : "Private"),
+            @(_saved.AllowConversationRetention ? "answer retention allowed" : "answer retention blocked").
+        </MudText>
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined" Disabled="@(_busy || !_dirty)">
+            Save metadata and policy
+        </MudButton>
+        @if (_result is { IsSuccess: false })
+        {
+            <PageState Status="_result.Status" Errors="_result.Errors" OnRetry="Reload" />
+        }
+        else if (_result is { IsSuccess: true })
+        {
+            <MudText Typo="Typo.caption" role="status">Saved policy revision @_saved.Revision. No reindexing required.</MudText>
+        }
+    </EditForm>
+}

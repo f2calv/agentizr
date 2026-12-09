@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <InternalsVisibleTo Include="agentizr" />
     <InternalsVisibleTo Include="CasCap.Backend.Tests" />
     <InternalsVisibleTo Include="CasCap.App.Server.Tests" />
     <ProjectReference Include="..\CasCap.App.Client\CasCap.App.Client.csproj" />

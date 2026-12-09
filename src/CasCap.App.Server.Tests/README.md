@@ -29,15 +29,14 @@ parsing; it does not disable the runtime's evaluation or activation checks.
 
 ## Release Validation
 
-The full Release solution passed **1,346 tests**, with **10 explicitly gated skips** and zero
-failures, using local PostgreSQL/Redis and isolated fixture databases. Both Debug and Release
-graphs build successfully. The skipped live/provider/retained-artifact cases remain separate
-acceptance gates; this run does not establish live GPU embedding or end-to-end answering.
-
-After the quality-gate refactoring, focused Release validation passed **683 offline cases**
-(two gated skips), **60 scripted HTTP/provider cases** and **29 native indexing lifecycle cases**.
-The native cases cover publication, rejected or obsolete receipts, immutable retries and competing
-generations. The Debug solution also rebuilt with zero warnings or errors.
+Before the five editor regressions below, the complete non-Live suite passed
+**1,605 tests in each of Debug and Release**, with zero failures
+or skips, using isolated PostgreSQL/Redis and synthetic SQLite fixtures. Both graphs built with zero
+warnings or errors. `Category=Live` was excluded and provider/runtime/retained-document/benchmark
+opt-ins were disabled. Those separate acceptance gates remain unverified; this run does not
+establish live GPU embedding or end-to-end answering.
+The affected offline UI selection, including the five editor regressions and every shared-renderer
+consumer, passes **75 cases in each configuration**, zero failed/skipped.
 
 On Linux, suites creating many application hosts can exhaust the per-user inotify instance limit.
 CI passes `--environment DOTNET_USE_POLLING_FILE_WATCHER=1` to the native test runner; use the same
@@ -48,20 +47,21 @@ limits.
 
 | Class | Method count | Test-case count | Description |
 | --- | ---: | ---: | --- |
-| `EndpointSmokeTests` | 6 | 10 | Verifies lifecycle timeout binding, status/health endpoints, the frontend shell without capturing API routes, disabled MCP, all 23 named runtime controller actions and inferred API response metadata |
+| [`AppHostMigrationTests`](Tests/Unit/AppHostMigrationTests.cs) | 1 | 12 | Explicit migration overrides null, empty and invalid daemon roles; normal selection rejects them and configured roles remain unchanged |
+| `EndpointSmokeTests` | 7 | 11 | Verifies lifecycle timeout binding, status/health endpoints, the frontend shell without capturing API routes, disabled MCP, named runtime controller actions and inferred API response metadata |
 | `AdministrationApiTests` | 7 | 8 | Verifies open-Development app, agent and provider discovery including the built-in Azure OpenAI preparation definition, guarded activation conflicts, enum names, editor drafts that keep unedited fields, required antiforgery tokens and redirect-free rejection of unknown apps |
 | `AdministrationDefinitionUiTests` | 5 | 9 | Static component rendering against synthetic HTTP responses verifies template discovery without mutations, selected-version actions, active pointers outside history, suggested versions and opt-in activation; typed-client checks cover hidden version collisions and lookup errors |
 | `DefinitionVersionSuggestionTests` | 2 | 7 | Verifies unused UTC date-and-revision suggestions, occupied revisions, gaps, custom identifiers and culture independence |
-| `DefinitionDraftRealtimeTests` | 3 | 4 | Verifies editor drafts preserve an unedited realtime section, remove a blanked one and reject non-object JSON |
+| `DefinitionDraftRealtimeTests` | 7 | 12 | Verifies editor drafts preserve realtime settings and metadata filters, round-trip discovery and learner voice access, remove a blanked realtime section and reject non-object JSON |
 | `AdministrationSignInTests` | 6 | 13 | With sign-in enabled, verifies 401/403 per-app assignment, assigned-app listing, session description, administrator audit identity, logout antiforgery, local-only return URLs and the setup page for ignored forwarded HTTPS |
 | `AdministrationReplicaTests` | 1 | 1 | Against real PostgreSQL: an antiforgery token issued by one host replica is accepted by another through the shared Data Protection key ring |
 | `AgentizrMcpEndpointTests` | 3 | 3 | Verifies MCP discovery of only the read-only status tool, its structured result, and `Origin` rejection |
 | `AgentRuntimeProtocolTests` | 9 | 12 | Verifies typed-client execution, streaming, DTO/JSON validation problems, session controls and instruction disclosure |
-| `RealtimeCallProtocolTests` | 6 | 7 | Against a fake Azure realtime endpoint: ordinary setup/hang-up, unknown calls, 403 for missing knowledge permission, and 409 for unavailable retention before provider contact |
+| `RealtimeCallProtocolTests` | 13 | 17 | Per-case isolated fake Azure realtime endpoints: discovery and pagination, setup/hang-up, capability policy, disabled voice access, unknown calls, knowledge permission and unavailable retention |
 | `RealtimeConversationStoreTests` | 4 | 5 | Isolated PostgreSQL verifies durable voice-only replay across scopes, tenant/agent/caller isolation, concurrent-call exclusion, definition changes, exact 24-hour expiry, bounded deletion and provider replay acknowledgements/refusal |
 | `PostgresRealtimeCallStoreTests` | 4 | 4 | Against real PostgreSQL: lease renewal with usage, tenant-scoped end requests, one claimant among concurrent sweepers, an end through a non-owning registry, and a sweep that hangs up and is deleted after retention |
-| `AgentDefinitionAdministrationProtocolTests` | 13 | 23 | Verifies publication Location, evaluation/activation, rollback, deactivation, audit attribution, policy/credential rejection, conflicts and bounded query binding |
-| `TenantSecurityStartupTests` | 9 | 18 | Verifies anonymous rejection, policy separation on all runtime and administration controller actions, bearer-only machine policies including knowledge search, the setup page shown instead of an unusable frontend, required JWT/PostgreSQL and optional Redis in Production |
+| `AgentDefinitionAdministrationProtocolTests` | 16 | 30 | Verifies publication Location, learner voice policy and metadata filter round trips, evaluation/activation, rollback, deactivation, audit attribution, policy/credential rejection, conflicts and bounded query binding |
+| `TenantSecurityStartupTests` | 11 | 24 | Verifies anonymous rejection, policy separation on all runtime and administration controller actions, bearer-only machine policies including knowledge search, the setup page shown instead of an unusable frontend, required JWT/PostgreSQL and optional Redis in Production |
 | `AgentSessionConflictTests` | 1 | 8 | Verifies all session mutation routes return HTTP 409 on overlap, including streaming before headers |
 | `PostgresAgentStateTests` | 8 | 8 | Durable state/cache recovery, isolation, revisions, connection-loss fencing, two-host contention and real-operation HA metric privacy/balance |
 | `AgentRunHistoryTests` | 4 | 7 | Durable messages/tools, redaction/binary exclusion, success/failure/cancellation, interruption recovery, opt-in and archive preservation after reset |
@@ -429,7 +429,14 @@ management authorization, semantic/visual approval, embedding, activation or dep
 | Class or partial suite | Methods | Expanded cases |
 | --- | ---: | ---: |
 | [DocumentKnowledgeProtocolTests](Tests/Integration/DocumentKnowledgeProtocolTests.cs) | 2 | 6 |
-| [PostgresAdministrationDocumentReviewTests knowledge cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.Knowledge.cs) and [query cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.KnowledgeQueries.cs) | 6 | 18 |
+| [PostgresAdministrationDocumentReviewTests knowledge cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.Knowledge.cs) and [query cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.KnowledgeQueries.cs) | 13 | 30 |
+
+Generic metadata validation passed **145 offline cases**, **16 UI/protocol cases**, and the native
+knowledge/assessment selection after correcting a fixture-wide count assertion. The final focused
+rerun passed **59 cases** covering immutable definition migration (including old realtime A1 scope
+and deliberate later filter removal), request/definition filter intersection, metadata rendering
+and HTTP policy validation. The full Debug solution builds with zero warnings/errors.
+Historical-assessment backfill and metadata edits preserve manifest/vector fingerprints.
 
 Observed focused Release results: **94 host/fake-provider cases** passed, covering knowledge HTTP
 validation and disabled/no-store responses, endpoint metadata, bearer-policy separation and the
@@ -545,13 +552,21 @@ Forged JSON tenant/actor/location/state cannot replace trusted metadata or creat
 Source lookup translation is checked offline with Npgsql, not by executing against PostgreSQL.
 Catalogue coverage adds tenant/collection filters, bounded paging, current-job availability,
 stored-generation discovery, revocation and no-store metadata without source URIs or plans.
+Document-policy cases verify independent public-reference/answer-retention choices, explicit
+required values, stale edits, unchanged preparation receipts and zero new provider calls.
+Six real loopback Kestrel cases verify policy bodies above 4 KiB, exactly 16,384 canonical JSON
+code units of ASCII and multibyte metadata, subsequent metadata-omitted policy changes and the actual
+typed-client round trip (including escaped payloads above 64 KiB). They retain canonical-size
+rejections and a bounded 128 KiB transport ceiling, using synthetic SQLite without live providers.
+Two native PostgreSQL cases also round-trip maximum metadata through JSONB formatting, policy-only
+updates and the typed client without rebuilding or invoking a provider.
 The [chunk-review cases](Tests/Integration/AdministrationDocumentReviewTests.ChunkReview.cs)
 prove explicit required members, exact revision bounds, snapshot-local exclusions, optional bounded
 notes, authenticated attribution, optimistic concurrency/idempotency and unchanged preparation
 artifacts. Snapshot deletion cascades to review records; source replacement/deletion revokes access.
 The [assessment cases](Tests/Integration/AdministrationDocumentReviewTests.Approval.cs) add
 version-bound readiness and withheld decisions, re-assessment after selection changes, explicit
-classification/CEFR and provenance/content/safety gates, permanently blocked manual visual gates,
+generic provenance/content/safety gates without mandatory CEFR or a manual-type blacklist,
 required JSON choices, revision bounds, forged-result rejection, field validation and corrupt
 selection rejection before insertion. No readiness assessment enables indexing or changes snapshot
 content, preparation receipts or job state.
@@ -609,23 +624,38 @@ zero failed/skipped. Fixture database counts return to baseline and task-started
 #### Catalogue And Review Browser Coverage
 
 [`AdministrationDocumentUiTests`](Tests/Integration/AdministrationDocumentUiTests.cs) adds
-**14 methods / 41 cases**, tagged `Integration` and `DocumentReviewManagement`.
+**16 methods / 50 cases**, tagged `Integration` and `DocumentReviewManagement`.
 The shared [static renderer](Tests/Integration/AdministrationComponentTestRenderer.cs) also serves
 the existing definition UI tests. Synthetic HTTP verifies catalogue reads, escaped source names/
 Markdown, heading context, separate/nonempty notes, exact snapshots without storage controls,
 401/403/404/409/501 states, unsupported projections and honest empty-state wording.
 Stored-snapshot rendering additionally checks selection controls, counts, filters, escaped exclusion
 reasons and the explicit indexing block. These static checks do not prove checkbox clicks or dialogs.
+Policy rendering checks all four access/retention combinations, labelled escaped JSON metadata and confirmed saved settings
+without issuing requests. Five metadata editing cases additionally inspect the actual rendered
+textarea and invoke its bound change/form-submit callbacks through the dispatcher, exercising the
+real typed client against synthetic HTTP. They cover 3,000 Chinese characters and exact canonical
+boundaries for Chinese, ASCII, HTML-safe escapes and depth-16 arrays. Each case edits/replaces,
+saves, reloads and saves again; oversized canonical metadata still displays its validation error
+without another write.
+
+The textarea explicitly uses the framework's full `int.MaxValue` range rather than the canonical
+quota or an implicit framework default. For every valid canonical object, presentation is bounded:
+each canonical unit expands to at most six escaped characters, plus at most 34 indentation spaces
+(conservatively allowing 17 levels), two newline characters and one colon space. Thus even the
+conservative bound of `43 × 16,384 = 704,512` presentation units is far below the rendered cap.
+The tests inspect that native attribute and decoded displayed value before both edits, not just
+callbacks that bypass browser `maxlength`. They do not execute native keystrokes or JavaScript.
 The [selection-draft tests](Tests/Unit/DocumentChunkSelectionDraftTests.cs) add **two methods/cases**
 for default inclusion, edits/restoration, explanations, counts and all-excluded decisions without I/O.
 
 [`DocumentApprovalUiTests`](Tests/Integration/DocumentApprovalUiTests.cs) covers the saved-selection
 prerequisite, approved/blocked/withheld/stale readiness, escaped assessment metadata, the
-non-bypassable manual gate and server field messages. Successful saved-record visibility remains
+generic manual readiness with visual-fidelity caution and server field messages. Successful saved-record visibility remains
 separate from readiness and the fresh-assessment form; recorded attestations/rationale stay visible
 even when new checkboxes/rationale are reset.
 [`DocumentApprovalDraftTests`](Tests/Unit/DocumentApprovalDraftTests.cs) adds **one method/case**
-for fresh attestations/rationale with classification retained and source/selection/revision pinned.
+for fresh attestations/rationale and source/selection/revision pinned.
 
 The focused approval selection passed **185 cases**, zero failed/skipped: 97 SQLite HTTP,
 22 native PostgreSQL HTTP, 41 existing document UI, seven assessment UI, one assessment draft,
@@ -897,8 +927,9 @@ acceptance and deployed assigned-administrator browser checks remain separate ga
 
 | Category | Test-case count | Purpose |
 | --- | ---: | --- |
-| `Integration` | 122 | ASP.NET Core host protocols, synthetic definition-page rendering, startup security, PostgreSQL persistence and Redis payload caching |
-| `Generation` | 7 | Credential-free definition-version suggestions with a fixed clock |
+| `Roles` | 4 | Migration-mode precedence and unchanged configured role selections |
+| `Integration` | 126 | ASP.NET Core host protocols, synthetic definition-page rendering, startup security, PostgreSQL persistence and Redis payload caching |
+| `Generation` | 13 | Credential-free definition-version suggestions with a fixed clock and definition-draft preservation/validation |
 | `Agent Runtime` | 54 | Runtime orchestration, tools, metrics, evaluation, persistence, caching, locking and compaction |
 | `Document Preparation` | 3 | Secret-free preparation template, editor constraint preservation and stateless runtime execution |
 | `HybridPreparation` | 76 | Bounded worker/runtime, selected original pages, Markdown/review separation, review-only heading projection, paid receipts/recovery, profile authorization and fake read-only model metadata; 35 cases also tagged `Integration` |
@@ -906,7 +937,7 @@ acceptance and deployed assigned-administrator browser checks remain separate ga
 | `OfflineDocumentReview` | 14 | Thirteen synthetic export/coverage checks and one separately approved retained-artifact projection without providers or databases |
 | `LiveDocumentPreparation` | 1 | Separately approved real-source/provider acceptance with a retained local ledger; disabled by default |
 | `RetainedDocumentReview` | 1 | Separately approved migration and protected HTTP storage of reviewed real-document projections in the retained local ledger; disabled by default |
-| `DocumentReviewManagement` | 170 | 97 SQLite HTTP, 22 native PostgreSQL HTTP, 48 synthetic UI and three pure draft cases; all but the draft cases also `Integration` |
+| `DocumentReviewManagement` | 183 | 103 SQLite-backed HTTP (including six real Kestrel cases), 24 native PostgreSQL HTTP, 53 synthetic UI and three pure draft cases; all but the draft cases also `Integration` |
 | `DocumentSynchronizationManagement` | 13 | API-only administrator authorization, safe status and coalesced requests; also `Integration` |
 | `DocumentSynchronization` | 23 | SQLite/native PostgreSQL inventory, repair, deletion, migration and takeover contracts |
 | `PreparationProviders` | 22 | Real isolated PostgreSQL ledger/recovery and two-host Redis startup/handover; all also `Integration` and `PostgreSQL`, one also `Redis` |
@@ -946,8 +977,8 @@ docker compose stop postgres redis
 Fixtures create/drop only their own random test databases, install pgvector in each application
 test database before applying migrations, and use tenant-qualified Redis keys. This test-only
 bootstrap never changes the production migration's operator-installed-extension requirement.
-Localhost connection settings use the shared `Test`-environment loader with optional
-`appsettings.Test.json`, test-local overrides, user secrets and final environment-variable overrides.
+Localhost connection settings use the shared `Tests`-environment loader with optional
+`appsettings.Tests.json`, test-local overrides, user secrets and final environment-variable overrides.
 Compose credentials are loaded
 from `.env.example` and optional gitignored `.env`, not embedded in test fixtures.
 They never start ad hoc containers, touch the development database or flush Redis. The separately
@@ -979,9 +1010,9 @@ only when testing a local runtime with authentication disabled.
 
 ```text
 Tests/
-├── Integration/   # Real host, frontend, PostgreSQL/Redis and provider coverage
-├── Local/         # Explicitly enabled deployed-runtime smoke tests
-└── Unit/          # Browser drafts: version suggestion, approval and chunk selection
+├── Integration/     # Real host, frontend, PostgreSQL/Redis and provider coverage
+│   └── LiveRuntime/ # Explicitly enabled deployed-runtime smoke tests
+└── Unit/          # Migration roles and browser drafts: version suggestion, approval and chunk selection
 ```
 
 Application unit tests live in [Backend.Tests](../CasCap.Backend.Tests/README.md).

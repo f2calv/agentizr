@@ -106,6 +106,14 @@ window described in [high availability](high-availability.md).
 Publish-and-activate uses the active version observed when the editor loaded; it does not silently
 replace a newer administrator decision.
 
+The definition editor's **Discoverable** checkbox offers the active version in the tenant's agent
+list; it defaults off and does not grant text execution or voice permission. The
+**Learner voice access** control separately configures the versioned realtime setting. **Enabled**
+permits authenticated learner calls; **Disabled** blocks new voice calls; **Legacy** preserves
+name-only access for definitions without the setting.
+The selection applies only when a realtime section exists and does not change text execution or
+ongoing calls.
+
 ## Built-In Document Preparation Template
 
 On **New agent**, select **Use document-preparation (PdfReconciliationV2)** to start from the
@@ -138,6 +146,16 @@ job has no pinned preview configuration; **Waiting for preparation** means confi
 not that processing has run. **Preview** or **Stored snapshot** appears
 only when the source has a finished, released review-required job. The server rechecks ownership
 and current-source fences for every review operation; a catalogue link is not an authorization grant.
+
+Each row also has **Public reference** and **Allow conversation retention**, followed by
+**Save policy** and the confirmed saved settings. These independent choices default to off.
+Public reference permits authenticated tutor use without private-search permission, not anonymous
+download of the file. Retention permits saved answers incorporating the document; it does not
+persist raw tool payloads. Unsaved edits are protected from navigation/refresh, and a stale save
+requires refreshing rather than automatically replaying the mutation.
+Saving updates only document metadata and takes effect without reingestion, reindexing, embedding,
+deployment configuration or a restart. Normal review/publication remains necessary for search.
+See [Resume eligibility and policy changes](realtime-conversations.md#knowledge-boundary).
 
 Catalogue technical details and the review's source metadata pair bold labels with their values
 in two columns. Long identifiers, hashes and source sequences wrap inside the value column.
@@ -188,16 +206,16 @@ content. Apply it only through the externally approved deployment migration step
 
 ### Document-Level Readiness Assessment
 
-On **Stored snapshot**, first save a chunk review, then use **Document assessment and readiness**. Explicitly
-classify the language, document type, optional edition and highest CEFR content level. Vocabulary
-lists and exam papers require CEFR; missing CEFR can be saved but remains a blocker.
+On **Stored snapshot**, first save a chunk review, then use **Document assessment and readiness**.
+Application-owned classification belongs in the document's **Document metadata (JSON object)**
+editor, saved with its access and retention policy. General documents do not require CEFR.
 Reconfirm provenance, included-content fidelity and safety checks, explain the decision and choose
 whether to request readiness approval or withhold it. Saving requires confirmation.
 
 The assessment is an append-only, authenticated record bound to the exact source, snapshot and
 saved chunk-review revision. Changing that selection marks the assessment stale; another snapshot
-does not inherit it, and source replacement/deletion revokes access. Reassessment copies only
-classification, never attestations or rationale. Unsaved selection and assessment edits are mutually
+does not inherit it, and source replacement/deletion revokes access. Reassessment starts with fresh
+attestations and rationale. Unsaved selection and assessment edits are mutually
 exclusive; discard the active draft before editing the other form. Failed saves retain the draft,
 show validation/conflict errors and never retry automatically.
 
@@ -206,14 +224,14 @@ The saved panel shows its revision/time, stored attestations and rationale, read
 individual blockers. A save can succeed while readiness remains blocked or withheld. Reset
 checkboxes and an empty rationale belong to the new assessment; they do not erase the saved one.
 Indexing authorization is shown separately and is never inferred from a successful assessment save.
-This display update requires a frontend rollout; it does not change the approval or visual gates.
+The original PDF remains the authority for reviewing figures, captions, tables and warnings.
 
-Unchecked gates or an empty included selection block readiness. Device manuals are always blocked
-until figure/caption/source associations are implemented and verified; there is no bypass checkbox.
+Unchecked gates or an empty included selection block readiness. There is no document-type blacklist;
+reviewers must verify essential visual associations against the original, not infer them from Markdown.
 Readiness approval is not indexing authorization or publication: the job stays `ReviewRequired`, no
-provider is invoked and nothing is embedded or searchable. Classification records a reviewer's
-decision; it does not implement trusted-collection policy or cumulative CEFR retrieval enforcement.
-Those remain separate prerequisites when retrieval is implemented.
+provider is invoked and nothing is embedded or searchable. Optional agent-definition
+`metadataFilters` control retrieval independently of readiness. See the
+[metadata and migration contract](document-metadata-plan.md).
 
 The deployed Debug workflow includes protected indexing preflight, explicit budgeted indexing requests
 and status APIs with typed clients. Its Azure OpenAI path has published a complete reviewed generation

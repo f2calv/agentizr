@@ -6,7 +6,7 @@ namespace CasCap.Extensions;
 /// <summary>Registers shared persistence independently of web and worker roles.</summary>
 public static partial class WebApplicationBuilderExtensions
 {
-    /// <summary>Registers the runtime database factory and finite migration service.</summary>
+    /// <summary>Registers the database factory shared by runtime, ingestion and migration roles.</summary>
     /// <param name="builder">Application builder.</param>
     /// <param name="required">Whether missing PostgreSQL configuration prevents startup.</param>
     /// <returns>Whether persistence is configured.</returns>
@@ -25,7 +25,6 @@ public static partial class WebApplicationBuilderExtensions
         }
 
         builder.Services.AddDbContextFactory<AgentRuntimeDbContext>(options => options.UseNpgsql(EffectiveDatabaseConnectionString(config)));
-        builder.Services.AddScoped<AgentRuntimeDatabaseMigrator>();
         return true;
     }
 

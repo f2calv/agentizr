@@ -1,7 +1,6 @@
 using CasCap.AgentRuntime.Contracts.V1;
-using CasCap.Client.Constants;
-using CasCap.Client.Models;
 using CasCap.Constants;
+using CasCap.Entities;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
@@ -15,12 +14,12 @@ internal sealed class DocumentKnowledgeStore(
 {
     /// <summary>Captures eligible generations before external inference, without holding database locks over HTTP.</summary>
     public async Task<IReadOnlyList<DocumentKnowledgeGeneration>> ReadAsync(
-        DocumentKnowledgeBindingConfig binding, CancellationToken token)
+        DocumentKnowledgeBindingConfig binding, CancellationToken token, bool publicOnly = false)
     {
         await using var db = await dbContextFactory.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
         await DocumentIngestionTransactions.LockAsync(db, token);
-        return await CurrentAsync(db, binding, token);
+        return await CurrentAsync(db, binding, token, publicOnly: publicOnly);
     }
 
     /// <summary>Revalidates and ranks current generations in one fenced transaction after inference.</summary>
@@ -29,12 +28,12 @@ internal sealed class DocumentKnowledgeStore(
         IReadOnlyList<DocumentKnowledgeGeneration> observed,
         float[] vector,
         int maximumResults,
-        CancellationToken token)
+        CancellationToken token, bool publicOnly = false)
     {
         await using var db = await dbContextFactory.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
         await DocumentIngestionTransactions.LockAsync(db, token);
-        var current = (await CurrentAsync(db, binding, token))
+        var current = (await CurrentAsync(db, binding, token, publicOnly: publicOnly))
             .Where(item => observed.Any(previous => previous.JobId == item.JobId
                 && JsonSerializer.Serialize(previous.Manifest, JsonSerializerOptions.Web)
                     == JsonSerializer.Serialize(item.Manifest, JsonSerializerOptions.Web))).ToArray();
@@ -71,18 +70,41 @@ internal sealed class DocumentKnowledgeStore(
 
     /// <summary>Resolves a citation only while its source, selection, assessment and active pointer remain eligible.</summary>
     public async Task<KnowledgePassageResponse?> ReadPassageAsync(
-        DocumentKnowledgeBindingConfig binding, string indexJobId, int ordinal, CancellationToken token)
+        DocumentKnowledgeBindingConfig binding, string indexJobId, int ordinal, CancellationToken token, bool publicOnly = false)
     {
         await using var db = await dbContextFactory.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
         await DocumentIngestionTransactions.LockAsync(db, token);
-        var generation = (await CurrentAsync(db, binding, token)).SingleOrDefault(item => item.JobId == indexJobId);
+        var generation = (await CurrentAsync(db, binding, token, publicOnly: publicOnly)).SingleOrDefault(item => item.JobId == indexJobId);
         var chunk = generation?.Manifest.Inputs.SingleOrDefault(input => input.Chunk.Ordinal == ordinal)?.Chunk;
         return generation is not null && chunk is not null && CanReturn(chunk) ? Passage(generation, chunk) : null;
     }
 
+    /// <summary>Checks for a currently published public reference without inference or reading vectors.</summary>
+    public async Task<bool> HasPublicReferenceAsync(DocumentKnowledgeBindingConfig binding, CancellationToken token)
+    {
+        await using var db = await dbContextFactory.CreateDbContextAsync(token);
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await DocumentIngestionTransactions.LockAsync(db, token);
+        return (await CurrentAsync(db, binding, token, validateVectors: false, publicOnly: true)).Count > 0;
+    }
+
+    /// <summary>Identifies the replay-eligible corpus and its current document policies, or null when retention is disallowed.</summary>
+    public async Task<string?> RetentionCorpusIdAsync(
+        DocumentKnowledgeBindingConfig binding, CancellationToken token, bool publicOnly = false)
+    {
+        await using var db = await dbContextFactory.CreateDbContextAsync(token);
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await DocumentIngestionTransactions.LockAsync(db, token);
+        var current = await CurrentAsync(db, binding, token, validateVectors: false, publicOnly: publicOnly);
+        return current.Count == 0 || current.Any(item => !item.AllowConversationRetention) ? null
+            : DocumentPreparationIdentity.Digest(current.Select(item =>
+                $"{item.JobId}:{item.PolicyRevision.ToString(System.Globalization.CultureInfo.InvariantCulture)}").ToArray());
+    }
+
     private async Task<IReadOnlyList<DocumentKnowledgeGeneration>> CurrentAsync(
-        AgentRuntimeDbContext db, DocumentKnowledgeBindingConfig binding, CancellationToken token)
+        AgentRuntimeDbContext db, DocumentKnowledgeBindingConfig binding, CancellationToken token,
+        bool validateVectors = true, bool publicOnly = false)
     {
         if (!db.Database.IsNpgsql())
             throw new InvalidOperationException("Knowledge retrieval requires native PostgreSQL vector storage.");
@@ -91,38 +113,55 @@ internal sealed class DocumentKnowledgeStore(
             && item.CollectionId == binding.CollectionId);
         if (!settings.Enabled || policy is null)
             return [];
-        var jobs = await db.DocumentIndexingJobs.AsNoTracking()
-            .Where(job => job.TenantId == binding.TenantId && job.CollectionId == binding.CollectionId
-                && job.Status == DocumentIndexingStates.Published
-                && db.ActiveDocumentIndexes.Any(active => active.TenantId == job.TenantId
-                    && active.CollectionId == job.CollectionId && active.DocumentId == job.DocumentId && active.JobId == job.Id))
-            .OrderBy(job => job.Id).Take(33).ToArrayAsync(token);
-        if (jobs.Length > 32)
-            throw new InvalidOperationException("Exact knowledge retrieval supports at most 32 active documents per collection.");
+        var jobs = await ReadPublishedJobsAsync(db, binding, publicOnly, token);
         var result = new List<DocumentKnowledgeGeneration>();
+        var documentIds = jobs.Select(job => job.DocumentId).ToArray();
+        var documents = await db.KnowledgeDocuments.AsNoTracking()
+            .Where(document => document.TenantId == binding.TenantId && document.CollectionId == binding.CollectionId
+                && documentIds.Contains(document.Id))
+            .Select(document => new { document.Id, document.PolicyRevision, document.AllowConversationRetention, document.MetadataJson })
+            .ToDictionaryAsync(document => document.Id, token);
+        var filters = JsonSerializer.Deserialize<Dictionary<string, string[]>>(binding.MetadataFilterJson)
+            ?? throw new InvalidDataException("The captured metadata filters are empty.");
         foreach (var job in jobs)
         {
             var manifest = await indexingStore.CurrentManifestAsync(db, job, token);
             if (manifest is null)
                 continue;
-            var assessmentJson = await db.DocumentApprovals.AsNoTracking()
-                .Where(item => item.TenantId == binding.TenantId && item.GenerationId == manifest.GenerationId
-                    && item.Revision == manifest.AssessmentRevision)
-                .Select(item => item.AssessmentJson).SingleAsync(token);
-            var assessment = JsonSerializer.Deserialize<DocumentApprovalRequest>(assessmentJson, JsonSerializerOptions.Web)
-                ?? throw new InvalidDataException("The saved document assessment is empty.");
-            if (assessment.CefrLevel is not { } level || !AllowsLevel(binding.MaximumCefrLevel, level))
+            var document = documents[job.DocumentId];
+            var metadata = JsonSerializer.Deserialize<JsonElement>(document.MetadataJson);
+            if (!KnowledgeMetadata.Matches(metadata, filters))
                 continue;
-            await DocumentVectorStore.ValidateAsync(db, job.Id, manifest, token);
-            result.Add(new(job.Id, manifest, level));
+            if (validateVectors)
+                await DocumentVectorStore.ValidateAsync(db, job.Id, manifest, token);
+            result.Add(new(job.Id, manifest, metadata)
+            {
+                PolicyRevision = document.PolicyRevision,
+                AllowConversationRetention = document.AllowConversationRetention,
+            });
         }
         return result;
     }
 
-    /// <summary>Checks ordered CEFR membership, never lexical ordering or an unrecognized level.</summary>
-    internal static bool AllowsLevel(string maximum, string level) =>
-        DocumentApprovalValues.CefrLevels.Contains(maximum, StringComparer.Ordinal)
-        && DocumentApprovalValues.CefrLevels.TakeWhile(value => value != maximum).Append(maximum).Contains(level, StringComparer.Ordinal);
+    private static async Task<DocumentIndexingJobEntity[]> ReadPublishedJobsAsync(
+        AgentRuntimeDbContext db,
+        DocumentKnowledgeBindingConfig binding,
+        bool publicOnly,
+        CancellationToken token
+    )
+    {
+        var jobs = await db.DocumentIndexingJobs.AsNoTracking()
+            .Where(job => job.TenantId == binding.TenantId && job.CollectionId == binding.CollectionId
+                && job.Status == DocumentIndexingStates.Published
+                && db.KnowledgeDocuments.Any(document => document.Id == job.DocumentId && document.TenantId == job.TenantId
+                    && document.CollectionId == job.CollectionId && (!publicOnly || document.PublicReference))
+                && db.ActiveDocumentIndexes.Any(active => active.TenantId == job.TenantId
+                    && active.CollectionId == job.CollectionId && active.DocumentId == job.DocumentId && active.JobId == job.Id))
+            .OrderBy(job => job.Id).Take(33).ToArrayAsync(token);
+        if (jobs.Length > 32)
+            throw new InvalidOperationException("Exact knowledge retrieval supports at most 32 active documents per collection.");
+        return jobs;
+    }
 
     private static bool CanReturn(DocumentMarkdownChunk chunk) =>
         chunk.Body.Length is > 0 and <= 8_000 && chunk.SourceSpans.Count is > 0 and <= 64;
@@ -133,7 +172,7 @@ internal sealed class DocumentKnowledgeStore(
         DocumentId = generation.Manifest.DocumentId,
         ChunkOrdinal = chunk.Ordinal,
         SourceSha256 = generation.Manifest.SourceSha256,
-        CefrLevel = generation.CefrLevel,
+        Metadata = generation.Metadata,
         Text = chunk.Body,
         SourceSpans = chunk.SourceSpans.Select(span => new KnowledgeSourceSpan
         {

@@ -25,7 +25,7 @@ public sealed class DocumentKnowledgeProtocolTests(AgentizrWebApplicationFactory
     [InlineData("""{"query":" "}""")]
     [InlineData("""{"query":"synthetic","maximumResults":0}""")]
     [InlineData("""{"query":"synthetic","maximumResults":9}""")]
-    [InlineData("""{"query":"synthetic","maximumCefrLevel":"A3"}""")]
+    [InlineData("""{"query":"synthetic","metadataFilters":{"example":[]}}""")]
     public async Task InvalidKnowledgeRequest_ReturnsValidationProblemWithoutInference(string body)
     {
         using var http = factory.CreateClient();

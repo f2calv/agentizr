@@ -10,6 +10,20 @@ namespace CasCap.Tests.Unit;
 public sealed class DocumentKnowledgeClientTests
 {
     [Theory]
+    [InlineData("https://runtime.example.com/", "/api/v1/agents")]
+    [InlineData("https://runtime.example.com/runtime/", "/runtime/api/v1/agents")]
+    public async Task GetAgentsAsync_PreservesRuntimePathPrefix(string baseAddress, string expectedPath)
+    {
+        using var handler = new DiscoveryHandler();
+        using var http = new HttpClient(handler) { BaseAddress = new(baseAddress) };
+        var page = await new AgentRuntimeClient(http).GetAgentsAsync(100, TestContext.Current.CancellationToken);
+        Assert.Equal(expectedPath, handler.RequestUri?.AbsolutePath);
+        Assert.Equal("?offset=100", handler.RequestUri?.Query);
+        Assert.Empty(page.Items);
+        Assert.Null(page.NextOffset);
+    }
+
+    [Theory]
     [InlineData(200, false)]
     [InlineData(404, false)]
     [InlineData(403, false)]
@@ -52,6 +66,20 @@ public sealed class DocumentKnowledgeClientTests
         var client = new AgentRuntimeClient(http);
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             client.SearchKnowledgeAsync("assistant one", new() { Query = "synthetic query" }, TestContext.Current.CancellationToken));
+    }
+
+    private sealed class DiscoveryHandler : HttpMessageHandler
+    {
+        public Uri? RequestUri { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestUri = request.RequestUri;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"items":[],"nextOffset":null}""", Encoding.UTF8, "application/json"),
+            });
+        }
     }
 
     private sealed class Handler(int status, bool citation, string? content = null) : HttpMessageHandler

@@ -1,16 +1,27 @@
-using Serilog;
+using CasCap.Common.Extensions;
+using CasCap.Constants;
+using CasCap.Extensions;
 
-namespace CasCap.Extensions;
+namespace CasCap;
 
-/// <summary>Maps the HTTP endpoint baseline.</summary>
-public static partial class WebApplicationExtensions
+public static partial class AppHost
 {
-    /// <summary>Applies runtime middleware and maps API, status and health endpoints.</summary>
-    /// <param name="app">Built application.</param>
-    /// <param name="tenantAuthenticationEnabled">Whether machine authentication is enabled.</param>
-    /// <param name="administrationEnabled">Whether administration authentication is enabled.</param>
-    public static void MapAgentRuntimeEndpoints(this WebApplication app, bool tenantAuthenticationEnabled, bool administrationEnabled)
+    private static void MapEndpoints(
+        WebApplication app,
+        HashSet<string> enabledFeatures,
+        bool tenantAuthenticationEnabled,
+        bool administrationEnabled,
+        bool mcpEnabled
+    )
     {
+        if (!enabledFeatures.Contains(FeatureNames.Agentizr))
+        {
+            app.UseCasCapRequestLogging();
+            app.MapGet("/status", () => Results.Ok(new { Service = "agentizr", Role = FeatureNames.Ingestion }));
+            app.MapHealthChecks("/healthz");
+            return;
+        }
+
         // First, so one route-template summary times the whole pipeline and leaves exception events to the handler.
         app.UseCasCapRequestLogging();
         app.UseExceptionHandler();
@@ -32,6 +43,8 @@ public static partial class WebApplicationExtensions
             });
         }
         app.MapHealthChecks("/healthz");
+        MapMcp(app, mcpEnabled);
+        MapFrontend(app, administrationEnabled);
     }
 
     /// <summary>Maps baseline status with payload-free logging evidence only for an enabled runtime logging reader.</summary>

@@ -1,6 +1,8 @@
 using CasCap.Client.Models;
+using CasCap.AgentRuntime.Contracts.V1;
 using CasCap.Constants;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 
 namespace CasCap.Services;
 
@@ -40,6 +42,10 @@ public sealed class DocumentCatalogueAdministrationService
                 document.Id,
                 document.CollectionId,
                 document.BlobUri,
+                document.PublicReference,
+                document.AllowConversationRetention,
+                document.PolicyRevision,
+                document.MetadataJson,
                 SourceState = document.Status,
                 JobId = job == null ? null : job.Id,
                 JobState = job == null ? null : job.Status,
@@ -73,7 +79,55 @@ public sealed class DocumentCatalogueAdministrationService
                 PreviewConfigured = row.PreviewConfigured,
                 CanReview = row.CanReview,
                 StoredGenerationId = row.StoredGenerationId,
+                Policy = new()
+                {
+                    PublicReference = row.PublicReference,
+                    AllowConversationRetention = row.AllowConversationRetention,
+                    Revision = row.PolicyRevision,
+                    Metadata = JsonSerializer.Deserialize<JsonElement>(row.MetadataJson),
+                },
             }).ToArray(),
+        };
+    }
+
+    /// <summary>Updates only the document policy; returns a typed absence, conflict or unsupported outcome.</summary>
+    public async Task<DocumentPolicyOutcome> SavePolicyAsync(
+        string collectionId, string documentId, DocumentPolicyRequest request, CancellationToken token)
+    {
+        if (_database is null)
+            return new() { IsSupported = false };
+        Validator.ValidateObject(request, new ValidationContext(request), validateAllProperties: true);
+        await using var db = await _database.CreateDbContextAsync(token);
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await DocumentIngestionTransactions.LockAsync(db, token);
+        var document = await db.KnowledgeDocuments.SingleOrDefaultAsync(item =>
+            item.TenantId == _tenantContext.TenantId && item.CollectionId == collectionId && item.Id == documentId, token);
+        if (document is null)
+            return new();
+        if (document.PolicyRevision != request.Revision)
+            return new() { IsConflict = true };
+        var metadata = request.Metadata is { } replacement ? KnowledgeMetadata.Canonicalize(replacement)
+            : KnowledgeMetadata.Canonicalize(JsonSerializer.Deserialize<JsonElement>(document.MetadataJson));
+        if (document.PublicReference != request.PublicReference
+            || document.AllowConversationRetention != request.AllowConversationRetention
+            || metadata != KnowledgeMetadata.Canonicalize(JsonSerializer.Deserialize<JsonElement>(document.MetadataJson)))
+        {
+            document.PublicReference = request.PublicReference;
+            document.AllowConversationRetention = request.AllowConversationRetention;
+            document.MetadataJson = metadata;
+            document.PolicyRevision++;
+            await db.SaveChangesAsync(token);
+        }
+        await transaction.CommitAsync(token);
+        return new()
+        {
+            Policy = new()
+            {
+                PublicReference = document.PublicReference,
+                AllowConversationRetention = document.AllowConversationRetention,
+                Revision = document.PolicyRevision,
+                Metadata = JsonSerializer.Deserialize<JsonElement>(document.MetadataJson),
+            },
         };
     }
 }

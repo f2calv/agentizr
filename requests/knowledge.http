@@ -15,7 +15,7 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 Accept: application/json
 
-{"query":"Everyday shopping vocabulary","maximumResults":3,"maximumCefrLevel":"A1"}
+{"query":"Everyday shopping vocabulary","maximumResults":3,"metadataFilters":{"cefrLevel":["A1"]}}
 
 ### Reauthorize a source passage - expected 200, or 404 after withdrawal/replacement
 # @name getKnowledgePassage

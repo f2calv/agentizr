@@ -7,6 +7,31 @@ The [realtime architecture decision](adr-0002-realtime-voice-calls.md) owns call
 
 ## Contract
 
+`GET /api/v1/agents/{agentName}/realtime/capabilities` uses the existing `agent.realtime`
+policy. It reports `voiceEnabled`, `knowledgeToolsEnabled` and `retentionAllowed` for the
+active definition in the caller's tenant, or 404 if there is no active definition. A known agent
+without voice returns all three flags as false. The response is not cacheable and the check does
+not start a call or invoke any provider or tool. For knowledge calls, the retention flag reads
+current published documents and their saved retention settings within the caller's knowledge
+access. It does not verify provider readiness or a specific conversation's eligibility.
+
+The optional `realtime.learnerVoiceEnabled` setting controls new learner voice calls: `false` disables
+them, while `true` enables them. An omitted or null value preserves legacy name-only voice access.
+This setting does not affect text execution or existing calls. Realtime authentication and any
+additional knowledge permission still apply.
+
+`GET /api/v1/agents` lists active definitions in the caller's tenant whose version has
+`isDiscoverable: true`. It requires either `agent.execute` or `agent.realtime`; discovery does not
+grant either permission. Entries contain the agent name, display name, description and caller-specific
+`textEnabled` and `voiceEnabled` capabilities. Voice also requires an enabled realtime configuration
+and, for knowledge-enabled agents, a configured realtime binding and knowledge permission or an
+available public reference. These flags do not guarantee provider readiness or capacity. Definitions
+without the discovery flag remain accessible by name under their existing permissions. For
+configuration-backed definitions, list the agent keys under `DiscoverableAgents`.
+Responses are not cacheable. Each page scans at most 100 definitions, so `items` can be empty even
+when `nextOffset` is present. Request subsequent pages using that offset until it is null; concurrent
+definition changes can affect offset-based listings.
+
 `POST /api/v1/agents/{agentName}/realtime/calls` accepts the existing `sdpOffer`, an opt-in
 `retainConversation` boolean (default false) and an optional `conversationId` GUID from an earlier
 response. A retained new call returns a new conversation reference; Resume submits that reference
@@ -14,8 +39,8 @@ with retention enabled. Call IDs remain distinct and continue to identify hang-u
 
 The endpoint returns an explicit 409 for unavailable retention, missing/expired/foreign history,
 definition changes, overlapping use or a conversation reference submitted without retention.
-Ordinary calls retain their existing contract, including 403 for a knowledge call without its
-additional search grant. Retention requires PostgreSQL plus authenticated issuer and user claims;
+Ordinary calls retain their existing contract, including 403 for a private knowledge call without
+its additional search grant. Retention requires PostgreSQL plus authenticated issuer and user claims;
 the in-memory development adapter does not pretend to provide durable resumption.
 
 Retained setup waits up to twenty seconds for `session.updated` and acknowledgement of every
@@ -26,6 +51,22 @@ The typed client's `CreateRealtimeCallAsync` has optional `conversationId` and
 `retainConversation` arguments after its existing cancellation token. Real SDP offers must come
 from the client's media engine; a standalone REST-client example is intentionally deferred rather
 than documenting a synthetic offer as a successful call.
+
+## Optional Tool Activity
+
+Set `toolActivityEnabled` on call creation to request runtime-confirmed tool metadata; it defaults
+to false and requires an authenticated delegated caller identity. The response acknowledges the
+choice. `GET /api/v1/agents/{agentName}/realtime/calls/{callId}/tool-activity` requires the same
+tenant, agent and caller, returns 404 for an unavailable or foreign call, and is not cacheable.
+It contains only sequence, invocation, allowlisted tool name, outcome, call-relative time and duration:
+never arguments, results, transcripts or provider call IDs.
+
+The runtime retains at most 100 events per call. Other replicas see updates on the five-second
+lease renewal; the controlling replica can respond immediately. Ended records are purged after
+approximately ten minutes, subject to maintenance and storage availability. An ended call without
+the owner's final snapshot is explicitly marked incomplete. Activity is independent of conversation
+retention. Apply the additive database migration before deploying a runtime with this feature;
+publish the updated client and contracts before building Release consumers.
 
 ## Storage And Isolation
 
@@ -44,8 +85,9 @@ version, never the text-session codec, snapshots or text history.
   accidentally inherit incompatible previous context.
 - Voice reads bypass Redis, so expiry does not leave a cached transcript projection behind.
 
-No schema migration is required. Existing call records continue to store usage and summaries,
-not conversation text.
+Conversation text uses the existing state schema. The document-policy migration adds only
+access/retention fields to document metadata. Existing call records continue to store usage and
+summaries, not conversation text.
 
 ## Retention And Replay
 
@@ -70,13 +112,34 @@ Do not treat this feature as an unlimited transcript archive.
 
 ## Knowledge Boundary
 
-Calls whose active definition allows `search_document_knowledge` cannot opt into retention or
-resume. Previous grounded answers can contain evidence with separate allowance, expiry and
-revocation requirements; replaying them as ordinary conversation would bypass that boundary.
-Non-retained knowledge calls keep their existing controls unchanged.
+In the app's **Documents** page, save two independent choices for each document:
 
-An evidence-aware extension would need to reauthorize retained sources and invalidate dependent
-context. Until that is designed, the call-creation boundary refuses the combination explicitly.
+- **Public reference** lets authenticated realtime callers use that document without
+  `agent.knowledge.search`. Private documents still require that scope. This does not make Blob
+  Storage or the original file anonymously accessible, or grant access across tenants.
+- **Allow conversation retention** permits saving tutor answers incorporating that document.
+  Private documents may also allow retention for callers with the private-search scope.
+
+Both choices default to off. Saving them changes only document metadata, not sources, review
+snapshots, index manifests, published pointers or vectors. No ingestion, embedding, reindexing,
+deployment YAML edit or restart is needed. Normal review/publication is still required for search.
+For the A1 wordlist, enable both choices, save, and start a new retained call; its conversation
+reference can then be used for Resume.
+
+Retention requires a nonempty eligible corpus with retention enabled for every document available
+to that call. Callers without private-search permission search only public references, including
+when reauthorizing citations. Raw passages and tool payloads are never retained.
+
+The conversation identity includes the tenant/agent binding, available published generations and
+their document-policy revisions. The runtime reads current policy before replay and at conversation
+events. Changing a participating document's policy, withdrawing it or republishing it prevents old
+history from being replayed and ends a retained call at the next checked event boundary. Reallowing
+retention does not resurrect old conversations. These checks cannot recall text already sent to
+the voice provider.
+
+Policy changes do not immediately delete stored text; the existing 24-hour expiry and cleanup
+remain in force. Conversations created under the previous collection-only retention identity
+cannot be resumed. Existing indexed documents remain usable through the protected search path.
 
 ## Verification
 

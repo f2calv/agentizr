@@ -58,12 +58,15 @@ public sealed class RealtimeCallTests
     [Fact]
     public async Task InvokeAsync_RefusesToolsOutsideTheAllowlist()
     {
-        var dispatcher = new RealtimeToolDispatcher([], TimeSpan.FromSeconds(5), NullLogger.Instance);
+        var logger = new CapturingLogger();
+        var dispatcher = new RealtimeToolDispatcher([], TimeSpan.FromSeconds(5), logger);
 
-        var output = await dispatcher.InvokeAsync("call-1", "record_mistake", "{}", TestContext.Current.CancellationToken);
+        var output = await dispatcher.InvokeAsync("call-1", "private model text", "{}", TestContext.Current.CancellationToken);
 
         using var document = JsonDocument.Parse(output!);
         Assert.Contains("not available", document.RootElement.GetProperty("error").GetString(), StringComparison.Ordinal);
+        Assert.NotEmpty(logger.Entries);
+        Assert.DoesNotContain(logger.Entries, entry => entry.Contains("private model text", StringComparison.Ordinal));
     }
 
     [Fact]

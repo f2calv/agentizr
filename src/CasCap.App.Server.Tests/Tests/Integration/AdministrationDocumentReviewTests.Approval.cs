@@ -69,8 +69,6 @@ public sealed partial class AdministrationDocumentReviewTests
     }
 
     [Theory]
-    [InlineData("manual", "figure/caption")]
-    [InlineData("cefr", "CEFR")]
     [InlineData("provenance", "provenance")]
     [InlineData("content", "uncertainties")]
     [InlineData("safety", "Safety")]
@@ -83,8 +81,6 @@ public sealed partial class AdministrationDocumentReviewTests
         var snapshot = await SelectedSnapshotAsync(client, gate == "all-excluded");
         var request = gate switch
         {
-            "manual" => ApprovalRequest() with { DocumentType = DocumentApprovalValues.DeviceManual, CefrLevel = null },
-            "cefr" => ApprovalRequest() with { CefrLevel = null },
             "provenance" => ApprovalRequest() with { ProvenanceVerified = false },
             "content" => ApprovalRequest() with { ContentVerified = false },
             "safety" => ApprovalRequest() with { SafetyVerified = false },
@@ -119,7 +115,7 @@ public sealed partial class AdministrationDocumentReviewTests
         var snapshot = await SelectedSnapshotAsync(new(http, new()));
         var request = change switch
         {
-            "type" => ApprovalRequest() with { DocumentType = "Other" },
+            "type" => ApprovalRequest() with { DocumentType = new('x', 41) },
             "language" => ApprovalRequest() with { Language = "invalid" },
             "level" => ApprovalRequest() with { CefrLevel = "A0" },
             "notes" => ApprovalRequest() with { Notes = "  " },

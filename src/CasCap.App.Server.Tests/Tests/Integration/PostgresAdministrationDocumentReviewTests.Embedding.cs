@@ -242,7 +242,7 @@ public sealed partial class PostgresAdministrationDocumentReviewTests
             var foreignTenant = "other-tenant";
             var hash = new string('0', 64);
             var vector = "[1,2,3,4,5,6,7,8]";
-            var error = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+            var error = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => db.Database.ExecuteSqlAsync($"""
                 INSERT INTO agent_runtime.document_index_vectors (tenant_id, job_id, ordinal, input_sha256, embedding)
                 VALUES ({foreignTenant}, {accepted.Value!.Id}, 0, {hash}, CAST({vector} AS vector))
                 """, Token));
@@ -388,9 +388,11 @@ public sealed partial class PostgresAdministrationDocumentReviewTests
         new(NullLogger<DocumentIndexingProcessingService>.Instance, Options.Create(settings), store, provider);
 
     private async Task<(HttpClient Http, AdministrationApiClient Client, string Id, DocumentIndexingConfig Settings, DocumentIndexingRequest Request)> AcceptedIndexingInputsAsync(
-        bool local = false, bool excludeFirst = false, string cefrLevel = "A1")
+        bool local = false, bool excludeFirst = false, string cefrLevel = "A1",
+        DocumentCollectionAccess access = DocumentCollectionAccess.Private)
     {
         var settings = DocumentIndexingTestData.ExecutionConfig(_source.TenantId, _source.CollectionId);
+        settings = settings with { Collections = [settings.Collections[0] with { Access = access }] };
         if (local)
             settings = settings with { Profiles = [DocumentIndexingTestData.OllamaConfig().Profiles[0] with { MaximumBatchInputs = 1 }] };
         await _host.DisposeAsync();

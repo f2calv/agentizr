@@ -40,4 +40,19 @@ public sealed class ToolSourceValidationTests
         Validator.TryValidateObject(source, new ValidationContext(source), results, validateAllProperties: true);
         return results;
     }
+
+    [Theory]
+    [InlineData(null, "synthetic")]
+    [InlineData("https://mcp.example.com/mcp", null)]
+    public void CallerIdentity_RequiresAuthenticatedRemoteSource(string? endpoint, string? credential)
+    {
+        var source = new ToolSource
+        {
+            Endpoint = endpoint,
+            Credential = credential,
+            CallerIdentityEnabled = true,
+        };
+
+        Assert.Contains(Validate(source), result => result.MemberNames.Contains(nameof(ToolSource.CallerIdentityEnabled)));
+    }
 }

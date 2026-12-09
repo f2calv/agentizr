@@ -58,7 +58,11 @@ chart values. Inject them from Kubernetes Secrets.
 
 The runtime listens on container port `8080`, exposed by a ClusterIP Service on port `80`.
 Startup, readiness and liveness probes use `/healthz`; this is host health, not a dependency
-readiness check. The migration alias is a Job with `--migrate` and no Service or HTTP probes.
+readiness check. The migration alias is a Job with the `DbMigrator` feature, `--migrate`
+and no Service or HTTP probes. The `migrate` chart alias and `--migrate` argument remain unchanged;
+configured feature selections must use `DbMigrator`, not the former `migrate` role name.
+Keep daemon feature selections under `runtime.envVars`, not `_shared.envVars`, so the migration
+alias retains its own `DbMigrator` selection.
 Only the example above adds Argo CD hook annotations; they are not defaulted by this chart.
 
 ## Configuration
@@ -68,6 +72,7 @@ Only the example above adds Argo CD hook annotations; they are not defaulted by 
 | `runtime.replicaCount` | `0` | Enable the long-running HTTP workload |
 | `runtime.terminationGracePeriodSeconds` | `90` | Exceeds the 60-second application shutdown budget |
 | `migrate.enabled` | `false` | Explicitly enable the external migration Job |
+| `migrate.envVars.CasCap__FeatureConfig__EnabledFeatures` | `DbMigrator` | Select the finite migration feature |
 | `runtime.image.tag`, `migrate.image.tag` | empty | Explicitly select the runtime image version for both workloads |
 | `runtime.resources` | 50m/128Mi requests; 500m/512Mi limits | Runtime CPU and memory |
 | `migrate.resources` | 25m/64Mi requests; 250m/256Mi limits | Migration CPU and memory |

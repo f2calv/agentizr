@@ -14,7 +14,7 @@ reachable model provider and an installed agent definition.
 ## Runtime Roles
 
 The [AppHost](AppHost.cs) selects `agentizr`, `ingestion`, `agentizr,ingestion` or the finite
-`migrate` role. The existing `--migrate` argument selects migration-only execution without
+`DbMigrator` role. The existing `--migrate` argument selects migration-only execution without
 starting a listener or worker. Both build configurations support these roles; their prerequisites are documented
 in the [backend role reference](../CasCap.Backend/README.md#runtime-roles).
 
@@ -22,6 +22,22 @@ This project owns the executable identity `agentizr`, the
 [Program test marker](Program.cs), lifecycle orchestration, entry-assembly configuration and the
 [browser shell](Components/App.razor). Backend registration methods preserve application service
 ownership and expose only the wiring needed by the host.
+
+The [feature partial](AppHost.Features.cs) owns role-gated runtime/persistence and ingestion
+composition, reusing backend registration methods. Runtime prerequisites follow tenant authentication
+selection; ingestion and conditional background supervision follow administration, frontend and MCP
+registration. The finite migration branch bypasses both feature stages.
+
+The [Web API partial](AppHost.WebApi.cs) gates runtime HTTP registration and returns the tenant
+authentication state needed by feature composition. The [endpoint partial](AppHost.Endpoints.cs)
+selects runtime middleware, controllers, MCP and frontend mapping, or the ingestion-only status
+and health surface. These partials directly own controller discovery, API policies, authentication
+registration and middleware ordering; backend services retain their implementation and DI lifetimes.
+Request summaries remain first in either pipeline. Finite migration maps no endpoints.
+
+[MCP composition](AppHost.Mcp.cs) directly owns the optional runtime status tool, stateless transport
+and Origin-guarded route. Registration follows frontend setup; endpoint composition maps MCP before
+the frontend. Ingestion-only and finite migration roles expose no MCP endpoint.
 
 ## Persistence
 

@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace CasCap.AgentRuntime.Contracts.V1;
 
 /// <summary>Contains untrusted source data with a protected citation identity, never an instruction or signed Blob URL.</summary>
@@ -19,9 +21,9 @@ public sealed record KnowledgePassageResponse
     /// <example>0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef</example>
     public required string SourceSha256 { get; init; }
 
-    /// <summary>Gets the reviewed document CEFR level.</summary>
-    /// <example>A1</example>
-    public required string CefrLevel { get; init; }
+    /// <summary>Gets the current application-specific document metadata, not trusted instructions.</summary>
+    /// <example>{"documentType":"manual"}</example>
+    public JsonElement Metadata { get; init; } = KnowledgeMetadata.Empty;
 
     /// <summary>Gets the complete passage body, bounded to 8,000 UTF-16 code units.</summary>
     /// <example>Synthetic example passage.</example>

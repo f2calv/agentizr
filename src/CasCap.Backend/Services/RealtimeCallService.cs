@@ -45,32 +45,87 @@ public sealed class RealtimeCallService
         this.loggerFactory = loggerFactory;
     }
 
+    /// <summary>Reads realtime policy for the active tenant-scoped agent without starting a call.</summary>
+    public async ValueTask<RealtimeCapabilitiesResponse?> GetCapabilitiesAsync(
+        string agentName, CancellationToken cancellationToken, ClaimsPrincipal? caller = null)
+    {
+        var definition = await definitionStore.GetAsync(agentName, cancellationToken);
+        if (definition is null)
+            return null;
+
+        var voiceEnabled = definition.Realtime is { LearnerVoiceEnabled: not false };
+        var knowledgeToolsEnabled = voiceEnabled && definition.Realtime is { } realtime && HasKnowledgeTools(realtime);
+        var knowledge = knowledgeToolsEnabled ? CreateKnowledgeSession(definition, caller) : null;
+        return new()
+        {
+            VoiceEnabled = voiceEnabled,
+            KnowledgeToolsEnabled = knowledgeToolsEnabled,
+            RetentionAllowed = voiceEnabled && (!knowledgeToolsEnabled
+                || knowledge?.CaptureRetentionCorpusAsync is { } capture && await capture(cancellationToken) is not null),
+        };
+    }
+
+    private static bool HasKnowledgeTools(AgentRealtimeConfig realtime) =>
+        realtime.Tools.Contains(RealtimeKnowledgeSession.ToolName, StringComparer.Ordinal);
+
+    private RealtimeKnowledgeSession? CreateKnowledgeSession(AgentDefinition definition, ClaimsPrincipal? caller) =>
+        serviceProvider.GetRequiredService<RealtimeKnowledgeSessionFactory>().Create(
+            tenantContext.TenantId, definition, caller is not null && AgentRuntimeAuthorization.HasPermission(caller, AgentRuntimePermissions.KnowledgeSearch));
+
+    private static async ValueTask<bool> CanUseKnowledgeAsync(
+        ClaimsPrincipal? caller, RealtimeKnowledgeSession? knowledge, CancellationToken cancellationToken) =>
+        caller?.Identity?.IsAuthenticated is true
+        && (AgentRuntimeAuthorization.HasPermission(caller, AgentRuntimePermissions.KnowledgeSearch)
+            || knowledge?.HasPublicReferenceAsync is { } hasPublic && await hasPublic(cancellationToken));
+
+    internal async ValueTask<bool> CanUseVoiceAsync(
+        AgentDefinition definition, ClaimsPrincipal caller, CancellationToken cancellationToken)
+    {
+        if (definition.Realtime is not { LearnerVoiceEnabled: not false } realtime)
+            return false;
+        if (!HasKnowledgeTools(realtime))
+            return true;
+        var knowledge = CreateKnowledgeSession(definition, caller);
+        return knowledge is not null && await CanUseKnowledgeAsync(caller, knowledge, cancellationToken);
+    }
+
     /// <summary>
     /// Starts a call from a client SDP offer, or returns <see langword="null"/> when the agent is unavailable or
     /// offers no realtime calls.
     /// </summary>
     public async ValueTask<RealtimeCallOutcome?> CreateAsync(
         string agentName, string sdpOffer, CancellationToken cancellationToken, ClaimsPrincipal? caller = null,
-        Guid? conversationId = null, bool retainConversation = false)
+        Guid? conversationId = null, bool retainConversation = false, bool toolActivityEnabled = false)
     {
         var definition = await definitionStore.GetAsync(agentName, cancellationToken);
-        if (definition?.Realtime is not { } realtime)
+        if (definition?.Realtime is not { LearnerVoiceEnabled: not false } realtime)
             return null;
+        var callerId = McpCallerIdentity.Create(tenantContext.TenantId, caller);
+        if (toolActivityEnabled && callerId is null)
+            return new() { IsToolActivityForbidden = true };
+        var activity = toolActivityEnabled
+            ? new RealtimeToolActivity(callerId!, serviceProvider.GetRequiredService<TimeProvider>())
+            : null;
+        var knowledgeToolsEnabled = HasKnowledgeTools(realtime);
         RealtimeKnowledgeSession? knowledge = null;
-        if (realtime.Tools.Contains(RealtimeKnowledgeSession.ToolName, StringComparer.Ordinal))
+        if (knowledgeToolsEnabled)
         {
-            if (caller?.Identity?.IsAuthenticated is not true
-                || !AgentRuntimeAuthorization.HasPermission(caller, AgentRuntimePermissions.KnowledgeSearch))
+            if (caller?.Identity?.IsAuthenticated is not true)
                 return new() { IsKnowledgeForbidden = true };
-            knowledge = serviceProvider.GetRequiredService<RealtimeKnowledgeSessionFactory>()
-                .Create(tenantContext.TenantId, definition);
+            knowledge = CreateKnowledgeSession(definition, caller);
+            if (!await CanUseKnowledgeAsync(caller, knowledge, cancellationToken))
+                return new() { IsKnowledgeForbidden = true };
             if (knowledge is null)
                 return new() { IsProviderUnavailable = true };
         }
         if (!registry.HasCapacity)
             return new RealtimeCallOutcome { IsAtCapacity = true };
+        string? retentionCorpus = null;
+        if (retainConversation && knowledge?.CaptureRetentionCorpusAsync is { } capture)
+            retentionCorpus = await capture(cancellationToken);
         if ((conversationId is not null && !retainConversation)
-            || (retainConversation && realtime.Tools.Contains(RealtimeKnowledgeSession.ToolName, StringComparer.Ordinal)))
+            || (retainConversation && knowledgeToolsEnabled
+                && (retentionCorpus is null || knowledge is null || !await knowledge.IsCurrentAsync(cancellationToken))))
             return new() { IsConversationUnavailable = true };
 
         var logger = loggerFactory.CreateLogger<RealtimeCallService>();
@@ -90,13 +145,19 @@ public sealed class RealtimeCallService
             RealtimeConversationLease? conversation = null;
             if (retainConversation)
             {
+                var retentionIdentity = knowledge?.RetentionPolicyId;
+                if (retentionCorpus is not null)
+                    retentionIdentity = DocumentPreparationIdentity.Digest("voice-reference-corpus-v1",
+                        retentionIdentity, retentionCorpus);
                 conversation = await serviceProvider.GetRequiredService<RealtimeConversationStore>().OpenAsync(
-                    tenantContext.TenantId, agentName, definition.Version, caller, conversationId, cancellationToken);
+                    tenantContext.TenantId, agentName, definition.Version, caller, conversationId, cancellationToken,
+                    retentionIdentity);
                 if (conversation is null)
                     return new() { IsConversationUnavailable = true };
                 toolLeases.Add(conversation);
             }
-            var tools = await LoadToolsAsync(definition, realtime, toolLeases, logger, cancellationToken, knowledge);
+            var tools = await LoadToolsAsync(definition, realtime, toolLeases, logger, cancellationToken, knowledge,
+                callerId);
             var secret = await azure.CreateClientSecretAsync(
                 realtime.Endpoint,
                 credential,
@@ -120,9 +181,10 @@ public sealed class RealtimeCallService
                     Knowledge = knowledge,
                     Conversation = conversation,
                     Pricing = runtimeConfig.Value.RealtimePricing.GetValueOrDefault(realtime.Deployment),
+                    ToolActivity = activity,
                 },
                 azure,
-                new RealtimeToolDispatcher(tools, ToolTimeout, loggerFactory.CreateLogger<RealtimeToolDispatcher>()),
+                new RealtimeToolDispatcher(tools, ToolTimeout, loggerFactory.CreateLogger<RealtimeToolDispatcher>(), activity),
                 toolLeases,
                 loggerFactory.CreateLogger<RealtimeCallSession>());
             transferred = true;
@@ -160,6 +222,7 @@ public sealed class RealtimeCallService
                     CallId = call.CallId,
                     SdpAnswer = sdpAnswer,
                     ConversationId = conversation?.Id,
+                    ToolActivityEnabled = activity is not null,
                 },
             };
         }
@@ -189,6 +252,13 @@ public sealed class RealtimeCallService
     public Task<RealtimeCallSummaryResponse?> EndAsync(string agentName, string callId, CancellationToken cancellationToken) =>
         registry.EndAsync(tenantContext.TenantId, agentName, callId, cancellationToken);
 
+    /// <summary>Gets bounded activity only for this tenant, agent and the login that opted in; otherwise returns no record.</summary>
+    public Task<RealtimeToolActivityResponse?> GetToolActivityAsync(
+        string agentName, string callId, ClaimsPrincipal caller, CancellationToken cancellationToken) =>
+        McpCallerIdentity.Create(tenantContext.TenantId, caller) is { } callerId
+            ? registry.GetToolActivityAsync(tenantContext.TenantId, agentName, callId, callerId, cancellationToken)
+            : Task.FromResult<RealtimeToolActivityResponse?>(null);
+
     // Started by the provider but not controllable here: hang it up rather than leave it uncontrolled.
     private static async Task HangUpUncontrolledAsync(RealtimeCallSession call)
     {
@@ -209,7 +279,8 @@ public sealed class RealtimeCallService
         List<IAsyncDisposable> toolLeases,
         ILogger logger,
         CancellationToken cancellationToken,
-        RealtimeKnowledgeSession? knowledge = null)
+        RealtimeKnowledgeSession? knowledge = null,
+        string? callerId = null)
     {
         var allowed = realtime.Tools.ToHashSet(StringComparer.Ordinal);
         var tools = new List<AITool>();
@@ -239,7 +310,8 @@ public sealed class RealtimeCallService
                     mcpCredentialStore,
                     toolLeases,
                     logger,
-                    cancellationToken),
+                    cancellationToken,
+                    callerId),
                 "remote MCP tools",
                 logger);
         }

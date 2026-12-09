@@ -1,5 +1,4 @@
 using CasCap.AgentRuntime.Contracts.RuntimeConfiguration;
-using CasCap.Common.Configuration.Runtime.Models;
 using CasCap.IntegrationTests;
 using CasCap.Models;
 using CasCap.RuntimeConfiguration.Models;
@@ -90,7 +89,7 @@ public sealed class RuntimeLoggingBootstrapTests
         Assert.Null(CasCap.Extensions.WebApplicationBuilderExtensions.AddAgentRuntimeLogging(builder));
         Assert.DoesNotContain(builder.Services, descriptor => descriptor.ServiceType == typeof(RuntimeLoggingProbe));
         await using var app = builder.Build();
-        CasCap.Extensions.WebApplicationExtensions.MapStatusEndpoint(app);
+        AppHost.MapStatusEndpoint(app);
         await app.StartAsync(TestContext.Current.CancellationToken);
         using var client = app.GetTestClient();
         var status = await client.GetFromJsonAsync<JsonElement>("/status", TestContext.Current.CancellationToken);
