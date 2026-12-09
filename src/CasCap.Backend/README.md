@@ -13,7 +13,7 @@ Browser administration adapters use the existing frontend DTOs from
 
 ## Dependency Graph
 
-Debug substitutes sibling projects for the same Common 5.1.0 and Azure 2.0.0 packages used in
+Debug substitutes sibling projects for the same Common 5.3.0 and Azure 2.1.1 packages used in
 Release; neither build configuration excludes ingestion or runtime configuration.
 
 ```mermaid
@@ -25,8 +25,8 @@ graph TD
     Backend --> Contracts[CasCap.AgentRuntime.Contracts]:::application
     Backend --> Execution[CasCap.AgentRuntime.Execution]:::application
     Backend --> Evaluation[CasCap.AgentRuntime.Evaluation]:::application
-    Backend --> Common[Common 5.1.0 - configuration, caching, hosting, services]:::dependency
-    Backend --> Azure[Azure 2.0.0 - auth, cognitive services, Event Grid, storage]:::dependency
+    Backend --> Common[Common 5.3.0 - configuration, caching, hosting, services]:::dependency
+    Backend --> Azure[Azure 2.1.1 - auth, cognitive services, Event Grid, storage]:::dependency
     Backend --> Parsing[Cronos, Markdig, PdfPig, tokenizers]:::dependency
     Backend --> Host[ASP.NET Core, EF Core, Npgsql, MCP]:::dependency
 ```
@@ -95,8 +95,8 @@ still records admission, not a derived indexing state. `ClaimLost` records no ou
 recovery/supersession to the existing lifecycle.
 Apply the processing and `20261026041415_DocumentPreparedGenerations` migrations externally before
 rolling out this code; do not enable processing during a mixed-version ingestion rollout.
-Embedding has a separate authorization/worker path described below; searchable model access remains
-future work.
+Embedding has a separate authorization/worker path described below; protected search and opt-in
+realtime retrieval have their own permissions and definition bindings.
 
 ### Document Source Synchronization
 
@@ -110,7 +110,7 @@ calls a preparation or embedding provider, and enabling it does not make PDFs re
 An ingestion owner requests synchronization after every ownership acquisition and at minute zero
 each UTC hour. `SynchronizationCron` accepts recurring five-field Cronos expressions and defaults to
 `0 * * * *`; `SynchronizationTimeoutSeconds` defaults to `600` (range 30-3600). The shared timing
-runner resolves through Common 5.1.0 in Release and the sibling checkout in Debug.
+runner resolves through Common 5.3.0 in Release and the sibling checkout in Debug.
 Requests coalesce durably per configured source; the existing elected loop claims one source at a
 time. Database run identity/deadline checks reject expired owners independently of Redis ownership.
 
@@ -126,12 +126,12 @@ Partial listings, missing containers, permissions and transport failures leave u
 intact and record a safe failure code. Confirmed deletions and revision replacement remove currently
 implemented text/Markdown projections, clear receipt content and revoke pending/active work while
 retaining tombstones and usage audit. Existing source/claim fences block stale output publication.
-Existing vector generations are retired with source changes; future search must additionally
-enforce current eligibility at query time.
+Existing vector generations are retired with source changes; protected search additionally
+enforces current eligibility at query time.
 Event admission verifies current storage under the existing global transaction lock; slow metadata
 calls therefore serialize admissions. Queue redelivery remains safe through durable receipt checks.
 
-Release uses the verified Azure 2.0.0 parser/storage APIs and Common 5.1.0 leadership/scheduling APIs.
+Release uses the Azure 2.1.1 parser/storage APIs and Common 5.3.0 leadership/scheduling APIs.
 `DbMigrator` is a finite external schema job with no HTTP listener or background ingestion; the existing
 `--migrate` argument also selects it.
 
@@ -152,7 +152,7 @@ agent's reachable active delegation graph; delegated agents do not receive anoth
 
 The [document-preparation template](Constants/DocumentPreparationAgentTemplate.cs) is available
 through administration without automatic installation or activation. Its opt-in Responses profile
-is bounded, tool-free and stateless. The Debug hybrid worker invokes an explicitly approved
+is bounded, tool-free and stateless. The hybrid worker invokes an explicitly approved
 tenant-local version; the local PDF processor remains unchanged. Provider-backed checks, quality
 acceptance and authorized rollout remain prerequisites in
 [ADR 0001](../../docs/adr-0001-centralized-document-rag.md#built-in-document-preparation-agent).
@@ -375,16 +375,16 @@ review-required with indexing denied until separate classification, safety and p
 
 The additive `DocumentApprovals` migration adds `agent_runtime.document_approvals` without rewriting
 existing content. The [assessment store](Services/DocumentPreparationMarkdownStore.Approval.cs)
-uses the same source/admission lock and derives readiness server-side from explicit classification,
-provenance/content/safety attestations and the included selection. Missing CEFR for vocabulary/exam
-material, unchecked gates, withheld approval and all-excluded selections remain blockers.
-Device manuals always remain blocked pending verified visual associations. A changed chunk-review
+uses the same source/admission lock and derives readiness server-side from
+provenance/content/safety attestations and the included selection. Unchecked gates, withheld approval
+and all-excluded selections remain blockers. Essential visual associations require review against
+the original source; document type alone does not impose a blacklist. A changed chunk-review
 revision invalidates the assessment; another snapshot inherits nothing. Identical current retries
 by the same actor reuse the receipt; competing or stale writes return 409. Assessment history
 cascades with snapshot deletion. Apply this migration externally before rollout.
 Readiness never changes the job's `ReviewRequired` state, invokes providers or authorizes indexing.
-Trusted collection classification is checked separately by indexing preflight; retrieval-level
-document-level CEFR enforcement is available through the separately enabled protected search.
+Application-owned classification is editable document metadata, independent of readiness.
+Definition-owned exact metadata filters constrain the separately enabled protected search.
 
 The local [indexing service](Services/DocumentIndexingAdministrationService.cs) owns the
 separate indexing authorization, never an assessment save. `DocumentIndexingConfig.Enabled`
@@ -422,7 +422,7 @@ files and launch settings remain prerequisites, not claims inferred from an alia
 transport for an explicit short-query search, not every agent prompt. It requires the separate
 `agent.knowledge.search` permission. Default-disabled
 [`DocumentKnowledgeConfig`](Models/_DocumentKnowledgeConfig.cs) grants one server-owned collection
-and reviewed-document CEFR ceiling per tenant/agent. Enabling requires PostgreSQL, bearer tenant
+per tenant/agent; the active definition supplies exact metadata filters. Enabling requires PostgreSQL, bearer tenant
 authentication even in Development, and a compatible configured Azure indexing profile.
 The runtime-only role registers the shared transport without starting ingestion workers.
 
@@ -533,7 +533,7 @@ discard partial data. The caller owns the stream and supplies read cancellation 
 limits. The PDF processor consumes this stream before persisting complete preparation output.
 The adapter itself does not mark jobs complete or activate generations.
 No Azure access was performed for its offline tests.
-Its shared conditional-read APIs are published in Azure 2.0.0 and validated through Release packages.
+Its shared conditional-read APIs are consumed through the Azure 2.1.1 Release package.
 
 ### Durable Prepared Output
 
@@ -633,7 +633,7 @@ PostgreSQL or Redis.
 
 The opt-in [runtime logging soak](../../docs/runtime-configuration-soak.md) uses typed PostgreSQL
 configuration and the standard options monitor without restarting the host. Both configurations
-support it: Debug uses sibling projects, while Release uses the published Common 5.1.0 packages.
+support it: Debug uses sibling projects, while Release uses the published Common 5.3.0 packages.
 The root development deployment script still selects Debug. No configuration store is contacted
 unless the reader is explicitly enabled.
 

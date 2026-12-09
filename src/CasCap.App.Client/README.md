@@ -45,7 +45,7 @@ graph TD
     classDef application fill:#dbeafe,stroke:#3b82f6,color:#1e3a8a
     classDef dependency fill:#fef3c7,stroke:#d97706,color:#78350f
     Client[CasCap.App.Client]:::application --> Contracts[CasCap.AgentRuntime.Contracts]:::application
-    Client --> Configuration[Common Configuration.Blazor 5.1.0]:::dependency
+    Client --> Configuration[Common Configuration.Blazor 5.3.0]:::dependency
     Client --> WebAssembly[ASP.NET Core WebAssembly]:::dependency
     Client --> Http[Microsoft.Extensions.Http]:::dependency
     Client --> MudBlazor[MudBlazor]:::dependency
@@ -57,7 +57,7 @@ The [logging editor](../../docs/runtime-configuration-management.md) embeds the 
 using browser-safe contracts and the existing same-origin administration cookie. Management is
 off by default; tenant-admin assignments grant no host-wide rights without explicit operator approval.
 It previews before confirmed publication, preserves exact revisions and labels commit as activation
-pending. Opening the page is read-only. Release includes the editor through Common 5.1.0 packages;
+pending. Opening the page is read-only. Release includes the editor through Common 5.3.0 packages;
 Debug uses the equivalent sibling-project reference.
 
 | Type | Purpose |
@@ -75,7 +75,7 @@ Debug uses the equivalent sibling-project reference.
 | [`AdministrationDeactivationRequest`](Models/AdministrationDeactivationRequest.cs) | Deactivation guarded by the observed active version |
 | [`AdministrationApiClient`](Services/AdministrationApiClient.cs) | Typed calls that map every HTTP outcome to an `ApiResult<T>` and send the antiforgery token on mutations |
 | [`DocumentReviewRoutes`](Constants/DocumentReviewRoutes.cs) | Source/job-qualified preview and immutable review-generation routes |
-| [`DocumentCatalogueRoutes`](Constants/DocumentCatalogueRoutes.cs) | App-qualified admitted-source discovery and synchronization routes |
+| [`DocumentCatalogueRoutes`](Constants/DocumentCatalogueRoutes.cs) | App-qualified admitted-source discovery, document-policy and synchronization routes |
 | [`DocumentCataloguePageResponse`](Models/DocumentCataloguePageResponse.cs) | Bounded source metadata, current-job review availability and stored-generation identity |
 | [`DocumentCatalogueItemResponse`](Models/DocumentCatalogueItemResponse.cs) | Per-document preparation state and a safe `PreviewConfigured` flag; pinned configuration is not a finished preview |
 | [`DocumentSynchronizationResponse`](Models/DocumentSynchronizationResponse.cs) | Synchronization/processing gates, UTC cron and configured-source progress |
@@ -85,9 +85,10 @@ Debug uses the equivalent sibling-project reference.
 | [`DocumentChunkReviewRequest`](Models/DocumentChunkReviewRequest.cs) | Observed source/review revision and excluded candidate ordinals with optional reasons |
 | [`DocumentChunkReviewResponse`](Models/DocumentChunkReviewResponse.cs) | Saved selection revision/time, separate exclusions and fixed denied indexing approval |
 | [`DocumentChunkSelectionDraft`](Models/DocumentChunkSelectionDraft.cs) | Local inclusion counts, explanations and dirty-state tracking |
-| [`DocumentApprovalRequest`](Models/DocumentApprovalRequest.cs) | Explicit classification/attestations and observed source, selection and assessment revisions |
+| [`DocumentApprovalRequest`](Models/DocumentApprovalRequest.cs) | Fresh attestations and observed source, selection and assessment revisions |
 | [`DocumentApprovalResponse`](Models/DocumentApprovalResponse.cs) | Current/stale readiness, derived blockers and fixed denied indexing approval |
 | [`DocumentApprovalDraft`](Models/DocumentApprovalDraft.cs) | Mutable assessment form requiring fresh attestations and rationale |
+| [`DocumentPolicyRequest`](Models/DocumentPolicyRequest.cs) | Revision-guarded metadata, public-reference access and conversation-retention changes |
 | [`DefinitionDraft`](Models/DefinitionDraft.cs) | Builds a publication payload that keeps fields the editor does not change, including the optional realtime section edited as JSON |
 
 Definition snapshots, history and evaluation reuse the
@@ -109,12 +110,13 @@ All candidates start included. Optional exclusion reasons never alter embedding 
 warn before navigation; observed review revisions prevent concurrent edits from overwriting decisions.
 Review records remain separate from the immutable snapshot and do not approve indexing.
 After saving a selection, **Document assessment and readiness** records a confirmed readiness
-assessment. It retains classification but requires fresh attestations/rationale; editing either form
+assessment. It requires fresh attestations/rationale; editing either form
 blocks competing edits, not navigation after an explicit discard confirmation. Source/snapshot and
-selection revisions fence the decision. Missing CEFR for vocabulary/exam papers, unresolved gates
-and empty selections remain blocked; manuals cannot pass the unimplemented visual-association gate.
+selection revisions fence the decision. Unresolved readiness gates and empty selections remain blocked.
+Classification is independent JSON metadata on the Documents page; visual fidelity still requires review
+against the original source.
 Server field validation is shown in the form without losing edits. No readiness decision enables
-indexing, invokes a provider or implements future trusted-collection/CEFR retrieval policy.
+indexing or invokes a provider. Retrieval uses definition-owned exact metadata filters.
 The saved summary shows the revision/time, recorded attestations and rationale, readiness/blockers
 and separate indexing-authorization notice. The new-assessment form is labelled separately:
 unchecked fresh attestations and an empty rationale do not erase the saved record.

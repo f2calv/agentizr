@@ -30,8 +30,9 @@ internal sealed class RealtimeToolDispatcher(
         if (!_tools.TryGetValue(name, out var tool))
         {
             activity?.Record(invocation, "unavailable", RealtimeToolActivityStatus.Rejected);
-            logger.LogWarning("{ClassName} refused realtime call to tool {ToolName} outside the allowlist",
-                nameof(RealtimeToolDispatcher), name);
+            if (logger.IsEnabled(LogLevel.Warning))
+                logger.LogWarning("{ClassName} refused a realtime tool call outside the allowlist",
+                    nameof(RealtimeToolDispatcher));
             return Error($"Tool '{name}' is not available in this call.");
         }
 

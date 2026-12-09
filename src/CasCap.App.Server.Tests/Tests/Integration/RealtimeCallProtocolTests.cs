@@ -254,12 +254,14 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
     [Fact]
     public async Task LostControl_HangsUpWithTheRuntimeCredentialAndEndReportsIt()
     {
-        using var httpClient = factory.CreateClient();
+        // Other fixture calls may still be hanging up against the shared fake provider ID.
+        using var isolatedFactory = new RealtimeWebApplicationFactory();
+        using var httpClient = isolatedFactory.CreateClient();
         var client = new AgentRuntimeClient(httpClient);
         var response = await client.CreateRealtimeCallAsync("tutor", Offer, TestContext.Current.CancellationToken);
 
         // The fake endpoint has no control WebSocket, so the controller loses control and hangs up.
-        var hangUp = await factory.Handler.WaitForAsync("/hangup", TimeSpan.FromSeconds(30));
+        var hangUp = await isolatedFactory.Handler.WaitForAsync("/hangup", TimeSpan.FromSeconds(30));
         var summary = await client.EndRealtimeCallAsync("tutor", response!.CallId, TestContext.Current.CancellationToken);
 
         Assert.Equal(FakeRealtimeHandler.ApiKey, hangUp.ApiKey);

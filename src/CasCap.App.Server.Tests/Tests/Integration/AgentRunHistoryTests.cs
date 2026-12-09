@@ -10,6 +10,7 @@ namespace CasCap.Tests.Integration;
 /// <summary>Checks durable turn outcomes, partial activity, interruption recovery and history privacy.</summary>
 [Trait("Category", "Integration")]
 [Trait("Category", "PostgreSQL")]
+[Collection(HostIntegrationCollection.Name)]
 public sealed class AgentRunHistoryTests(PostgreSqlFixture fixture) : IClassFixture<PostgreSqlFixture>, IDisposable
 {
     private readonly ServiceProvider _metricServices = new ServiceCollection()

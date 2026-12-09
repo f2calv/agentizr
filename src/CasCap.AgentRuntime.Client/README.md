@@ -102,7 +102,7 @@ response rather than changing its status code.
 
 ## Document Knowledge
 
-The current source adds `SearchKnowledgeAsync` and `GetKnowledgePassageAsync` to
+Use `SearchKnowledgeAsync` and `GetKnowledgePassageAsync` on
 [`IAgentRuntimeClient`](https://github.com/f2calv/agentizr/blob/main/src/CasCap.AgentRuntime.Client/Abstractions/IAgentRuntimeClient.cs). These require a caller-owned token
 with `agent.knowledge.search`, not merely `agent.execute` or `agent.realtime`. They return null on
 404 and throw for other non-success responses.
@@ -113,7 +113,22 @@ Source previews do not invoke a model. Do not configure automatic retries for se
 embedding call may already have incurred usage. Tenant, collection and profile are server-owned.
 Responses contain bounded untrusted passages with protected generation/chunk references.
 The [retrieval contract](https://github.com/f2calv/agentizr/blob/main/docs/document-rag-lifecycle.md#protected-search-and-source-previews)
-describes limits and pending rollout/consumer gates. These additions are not yet a published package.
+describes limits and pending rollout/consumer gates.
+
+### Migrating from 1.7
+
+Version **1.8.0** uses minor numbering by an explicit, release-specific decision despite the
+source, binary and HTTP contract breaks below. It is not a drop-in compatible update.
+
+Rebuild consumers against the updated client and contracts together. `IAgentRuntimeClient` adds
+`GetAgentsAsync` and `GetRealtimeToolActivityAsync`; custom implementations and test doubles must
+implement them. `CreateRealtimeCallAsync` adds the optional `toolActivityEnabled` argument, changing
+its CLR signature even when existing source calls omit it.
+
+Knowledge requests replace `MaximumCefrLevel` with `MetadataFilters`; passage responses replace
+`CefrLevel` with a JSON `Metadata` object. Move any level policy to the agent definition's exact
+metadata filters and update callers to the same vocabulary. An empty filter set does not impose
+a level ceiling. The HTTP route prefix remains `/api/v1`; it does not imply the old DTO shape.
 
 ## Definition Administration
 
@@ -144,6 +159,10 @@ Discovery requires `agent.execute` or `agent.realtime` and does not grant either
 usage and optional estimated cost), including for a call the runtime already ended. Audio flows directly between
 the client and the provider, while the runtime applies the agent's instructions and executes its allowlisted tools.
 Both require `agent.realtime`.
+
+Pass `toolActivityEnabled: true` only for an authenticated delegated login, then use
+`GetRealtimeToolActivityAsync` to poll bounded tool names, statuses and timing. Arguments, results
+and provider identifiers are excluded; only the login that opted in can read the activity.
 
 ## Documentation
 
