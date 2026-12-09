@@ -385,6 +385,12 @@ cascades with snapshot deletion. Apply this migration externally before rollout.
 Readiness never changes the job's `ReviewRequired` state, invokes providers or authorizes indexing.
 Application-owned classification is editable document metadata, independent of readiness.
 Definition-owned exact metadata filters constrain the separately enabled protected search.
+Document-policy metadata allows at most 16,384 UTF-16 code units of canonical JSON: compact,
+key-sorted and Unicode-preserving, with required JSON/HTML-safe escapes included in that count.
+Equivalent wire escaping and insignificant whitespace do not change the metadata allowance.
+This encoding is local to metadata normalization; HTTP serializers retain their standard escaping.
+The policy endpoint allows a bounded 128 KiB body for escaped maximum-length metadata plus policy
+fields. Oversized canonical metadata returns 400; a body exceeding the transport limit returns 413.
 
 The local [indexing service](Services/DocumentIndexingAdministrationService.cs) owns the
 separate indexing authorization, never an assessment save. `DocumentIndexingConfig.Enabled`

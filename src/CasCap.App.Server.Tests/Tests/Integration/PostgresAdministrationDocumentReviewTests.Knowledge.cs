@@ -7,11 +7,45 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Security.Claims;
+using System.Text.Json;
 
 namespace CasCap.IntegrationTests;
 
 public sealed partial class PostgresAdministrationDocumentReviewTests
 {
+    [Theory]
+    [InlineData('a')]
+    [InlineData('\u4e2d')]
+    public async Task Knowledge_MaximumMetadataSurvivesJsonbPolicyAndTypedClientRoundTrips(char character)
+    {
+        using var http = await ClientAsync(_host);
+        var client = new AdministrationApiClient(http, new());
+        var metadata = $$"""{"note":"{{new string(character, 16_384 - 11)}}"}""";
+        var request = new DocumentPolicyRequest
+        {
+            Revision = 0,
+            PublicReference = false,
+            AllowConversationRetention = false,
+            Metadata = JsonSerializer.Deserialize<JsonElement>(metadata),
+        };
+        var first = await client.SaveDocumentPolicyAsync(
+            "tenant-a", _source.CollectionId, _source.DocumentId, request, Token);
+        Assert.True(first.IsSuccess);
+        var policyOnly = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId,
+            request with { Revision = first.Value!.Revision, PublicReference = true, Metadata = null }, Token);
+        Assert.True(policyOnly.IsSuccess);
+        var roundTrip = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId,
+            request with { Revision = policyOnly.Value!.Revision, AllowConversationRetention = true, Metadata = policyOnly.Value.Metadata }, Token);
+        Assert.True(roundTrip.IsSuccess);
+        Assert.Equal(3, roundTrip.Value!.Revision);
+        await using var db = _database.DbContextFactory.CreateDbContext();
+        var document = await db.KnowledgeDocuments.SingleAsync(Token);
+        Assert.Equal(metadata, KnowledgeMetadata.Canonicalize(JsonSerializer.Deserialize<JsonElement>(document.MetadataJson)));
+        Assert.Empty(await db.DocumentIndexingJobs.ToArrayAsync(Token));
+        Assert.Equal(1, _provider.Submissions);
+        Assert.Equal(1, _provider.ModelCalls);
+    }
+
     [Fact]
     public async Task Knowledge_DocumentPolicyPreservesPublishedVectorsAndWithdrawalChangesCorpusIdentity()
     {

@@ -17,7 +17,8 @@ internal sealed class RealtimeKnowledgeSessionFactory(
         if (binding is not { RealtimeEnabled: true })
             return null;
         string? retainedCorpusId = null;
-        return new(TimeSpan.FromMinutes(binding.MaximumRealtimeDurationMinutes), SearchAsync, RevalidateAsync)
+        return new(TimeSpan.FromMinutes(binding.MaximumRealtimeDurationMinutes), SearchAsync,
+            (passages, token) => RevalidateAsync(tenantId, definition, binding, includePrivate, () => retainedCorpusId, passages, token))
         {
             RetentionPolicyId = DocumentPreparationIdentity.Digest(
                 "voice-document-policy-v2", JsonSerializer.Serialize(binding, JsonSerializerOptions.Web),
@@ -59,40 +60,49 @@ internal sealed class RealtimeKnowledgeSessionFactory(
                 && await service.IsCurrentAsync(definition.Name, definition.Version, binding, token)
                 ? await service.SearchBoundAsync(definition.Name, request, binding, token, publicOnly: !includePrivate) : new();
         }
+    }
 
-        async Task<bool> RevalidateAsync(IReadOnlyList<KnowledgePassageResponse> passages, CancellationToken token)
+    private async Task<bool> RevalidateAsync(
+        string tenantId,
+        AgentDefinition definition,
+        DocumentKnowledgeBindingConfig binding,
+        bool includePrivate,
+        Func<string?> readRetainedCorpusId,
+        IReadOnlyList<KnowledgePassageResponse> passages,
+        CancellationToken token
+    )
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        try
         {
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            try
-            {
-                deadline.CancelAfter(TimeSpan.FromSeconds(config.CurrentValue.TimeoutSeconds));
-                if (binding != Binding(tenantId, definition))
-                    return false;
-                await using var scope = scopeFactory.CreateAsyncScope();
-                var service = CreateService(scope.ServiceProvider, tenantId);
-                if (!await service.IsCurrentAsync(definition.Name, definition.Version, binding, deadline.Token))
-                    return false;
-                if (retainedCorpusId is not null && retainedCorpusId != await scope.ServiceProvider
-                    .GetRequiredService<DocumentKnowledgeStore>().RetentionCorpusIdAsync(binding, deadline.Token, publicOnly: !includePrivate))
-                    return false;
-                foreach (var passage in passages)
-                {
-                    var current = await service.ReadBoundPassageAsync(
-                        definition.Name, passage.IndexJobId, passage.ChunkOrdinal, binding, deadline.Token, publicOnly: !includePrivate);
-                    if (current is null || current.SourceSha256 != passage.SourceSha256
-                        || current.DocumentId != passage.DocumentId)
-                        return false;
-                }
-
-                return true;
-            }
-            catch (Exception exception) when (exception is DbException or InvalidDataException or JsonException or OptionsValidationException
-                || exception is OperationCanceledException && !token.IsCancellationRequested)
-            {
-                logger.LogWarning("{ClassName} could not revalidate realtime evidence; failure type {FailureType}",
-                    nameof(RealtimeKnowledgeSessionFactory), exception.GetType().Name);
+            deadline.CancelAfter(TimeSpan.FromSeconds(config.CurrentValue.TimeoutSeconds));
+            if (binding != Binding(tenantId, definition))
                 return false;
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var service = CreateService(scope.ServiceProvider, tenantId);
+            if (!await service.IsCurrentAsync(definition.Name, definition.Version, binding, deadline.Token))
+                return false;
+            var retainedCorpusId = readRetainedCorpusId();
+            if (retainedCorpusId is not null && retainedCorpusId != await scope.ServiceProvider
+                .GetRequiredService<DocumentKnowledgeStore>().RetentionCorpusIdAsync(binding, deadline.Token, publicOnly: !includePrivate))
+                return false;
+            foreach (var passage in passages)
+            {
+                var current = await service.ReadBoundPassageAsync(
+                    definition.Name, passage.IndexJobId, passage.ChunkOrdinal, binding, deadline.Token, publicOnly: !includePrivate);
+                if (current is null || current.SourceSha256 != passage.SourceSha256
+                    || current.DocumentId != passage.DocumentId)
+                    return false;
             }
+
+            return true;
+        }
+        catch (Exception exception) when (exception is DbException or InvalidDataException or JsonException or OptionsValidationException
+            || exception is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            logger.LogWarning("{ClassName} could not revalidate realtime evidence; failure type {FailureType}",
+                nameof(RealtimeKnowledgeSessionFactory), exception.GetType().Name);
+            return false;
         }
     }
 

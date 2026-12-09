@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Routing;
 using MudBlazor;
 using CasCap.AgentRuntime.Contracts.V1;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 namespace CasCap.Client.Components;
@@ -13,6 +14,7 @@ public partial class DocumentPolicyEditor(AdministrationApiClient apiClient, IDi
     private static readonly JsonSerializerOptions MetadataOptions = new() { WriteIndented = true };
     private DocumentCatalogueItemResponse? _loaded;
     private DocumentPolicyResponse _saved = new();
+    [SuppressMessage("SonarAnalyzer.CSharp", "S4487", Justification = "Read by DocumentPolicyEditor.razor for the render guard and EditForm.EditContext.")]
     private EditContext? _context;
     private bool _publicReference;
     private bool _retention;

@@ -21,6 +21,27 @@ public sealed class DocumentKnowledgeTests
         Assert.Equal(valid, KnowledgeMetadata.Validate(JsonSerializer.Deserialize<JsonElement>(json)) is null);
 
     [Theory]
+    [InlineData(2_000, '<', true)]
+    [InlineData(3_000, '<', false)]
+    [InlineData(3_000, '\u4e2d', true)]
+    public void Metadata_CanonicalLimitIsIndependentOfWireEscaping(int length, char character, bool valid)
+    {
+        var literal = JsonSerializer.Deserialize<JsonElement>($$"""{"note":"{{new string(character, length)}}"}""");
+        var escaped = JsonSerializer.SerializeToElement(literal, JsonSerializerOptions.Web);
+
+        Assert.Equal(valid, KnowledgeMetadata.Validate(literal) is null);
+        Assert.Equal(valid, KnowledgeMetadata.Validate(escaped) is null);
+        if (valid)
+        {
+            var canonical = KnowledgeMetadata.Canonicalize(literal);
+            Assert.Equal(canonical, KnowledgeMetadata.Canonicalize(escaped));
+            Assert.Equal(canonical, KnowledgeMetadata.Canonicalize(JsonSerializer.Deserialize<JsonElement>(canonical)));
+        }
+        else
+            Assert.Throws<ValidationException>(() => KnowledgeMetadata.Canonicalize(literal));
+    }
+
+    [Theory]
     [InlineData("A1", true)]
     [InlineData("A2", true)]
     [InlineData("B1", false)]

@@ -121,7 +121,7 @@ internal sealed class RealtimeCallRegistry(
         if (_calls.TryGetValue(callId, out var call) && IsOwner(call, tenantId, agentName))
         {
             var local = call.Options.ToolActivity?.Snapshot(call.Summary is not null);
-            return local?.CallerId == callerId ? local.Activity : null;
+            return local is not null && local.CallerId == callerId ? local.Activity : null;
         }
         var record = await store.GetAsync(tenantId, agentName, callId, cancellationToken);
         return record?.ToolActivity is { } snapshot && snapshot.CallerId == callerId

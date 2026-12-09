@@ -51,18 +51,12 @@ public sealed class DocumentKnowledgeService
             if (binding is null || (expectedBinding is not null && binding != expectedBinding))
                 return new();
             var originalBinding = binding;
-            var filters = JsonSerializer.Deserialize<Dictionary<string, string[]>>(binding.MetadataFilterJson)!;
-            foreach (var (key, values) in request.MetadataFilters)
-                filters[key] = filters.TryGetValue(key, out var permitted)
-                    ? permitted.Intersect(values, StringComparer.Ordinal).ToArray() : values;
-            binding = binding with { MetadataFilterJson = JsonSerializer.Serialize(filters) };
+            binding = ApplyRequestFilters(binding, request.MetadataFilters);
             var generations = await _store!.ReadAsync(binding, deadline.Token, publicOnly);
             if (generations.Count == 0)
                 return new() { Response = new() { Matches = [], EmbeddingInputTokens = 0 } };
             var profile = generations[0].Manifest.Profile;
-            if (profile.Azure is null || !profile.HasExecutionBinding
-                || generations.Any(item => JsonSerializer.Serialize(item.Manifest.Profile, JsonSerializerOptions.Web)
-                    != JsonSerializer.Serialize(profile, JsonSerializerOptions.Web)))
+            if (!HasCompatibleAzureProfile(generations))
                 throw new InvalidDataException("Query retrieval requires one compatible Azure embedding profile.");
             var queryTokens = _chunking.CountQueryTokens(request.Query, profile);
             if (queryTokens < 1 || queryTokens > Math.Min(binding.MaximumQueryTokens, profile.MaximumTokensPerInput))
@@ -117,6 +111,26 @@ public sealed class DocumentKnowledgeService
         && _config.Value.Bindings.SingleOrDefault(item => item.TenantId == _tenantContext.TenantId
             && item.AgentName == agentName) == binding with { MetadataFilterJson = "{}" }
         && (await _definitionStore.GetAsync(agentName, token))?.Version == version;
+
+    private static DocumentKnowledgeBindingConfig ApplyRequestFilters(
+        DocumentKnowledgeBindingConfig binding,
+        IReadOnlyDictionary<string, string[]> requestFilters
+    )
+    {
+        var filters = JsonSerializer.Deserialize<Dictionary<string, string[]>>(binding.MetadataFilterJson)!;
+        foreach (var (key, values) in requestFilters)
+            filters[key] = filters.TryGetValue(key, out var permitted)
+                ? permitted.Intersect(values, StringComparer.Ordinal).ToArray() : values;
+        return binding with { MetadataFilterJson = JsonSerializer.Serialize(filters) };
+    }
+
+    private static bool HasCompatibleAzureProfile(IReadOnlyList<DocumentKnowledgeGeneration> generations)
+    {
+        var profile = generations[0].Manifest.Profile;
+        return profile.Azure is not null && profile.HasExecutionBinding
+            && !generations.Any(item => JsonSerializer.Serialize(item.Manifest.Profile, JsonSerializerOptions.Web)
+                != JsonSerializer.Serialize(profile, JsonSerializerOptions.Web));
+    }
 
     private async Task<DocumentKnowledgeBindingConfig?> BindingAsync(string agentName, CancellationToken token)
     {

@@ -1,5 +1,6 @@
 using CasCap.AgentRuntime.Contracts.V1;
 using CasCap.Constants;
+using CasCap.Entities;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
@@ -112,16 +113,7 @@ internal sealed class DocumentKnowledgeStore(
             && item.CollectionId == binding.CollectionId);
         if (!settings.Enabled || policy is null)
             return [];
-        var jobs = await db.DocumentIndexingJobs.AsNoTracking()
-            .Where(job => job.TenantId == binding.TenantId && job.CollectionId == binding.CollectionId
-                && job.Status == DocumentIndexingStates.Published
-                && db.KnowledgeDocuments.Any(document => document.Id == job.DocumentId && document.TenantId == job.TenantId
-                    && document.CollectionId == job.CollectionId && (!publicOnly || document.PublicReference))
-                && db.ActiveDocumentIndexes.Any(active => active.TenantId == job.TenantId
-                    && active.CollectionId == job.CollectionId && active.DocumentId == job.DocumentId && active.JobId == job.Id))
-            .OrderBy(job => job.Id).Take(33).ToArrayAsync(token);
-        if (jobs.Length > 32)
-            throw new InvalidOperationException("Exact knowledge retrieval supports at most 32 active documents per collection.");
+        var jobs = await ReadPublishedJobsAsync(db, binding, publicOnly, token);
         var result = new List<DocumentKnowledgeGeneration>();
         var documentIds = jobs.Select(job => job.DocumentId).ToArray();
         var documents = await db.KnowledgeDocuments.AsNoTracking()
@@ -149,6 +141,26 @@ internal sealed class DocumentKnowledgeStore(
             });
         }
         return result;
+    }
+
+    private static async Task<DocumentIndexingJobEntity[]> ReadPublishedJobsAsync(
+        AgentRuntimeDbContext db,
+        DocumentKnowledgeBindingConfig binding,
+        bool publicOnly,
+        CancellationToken token
+    )
+    {
+        var jobs = await db.DocumentIndexingJobs.AsNoTracking()
+            .Where(job => job.TenantId == binding.TenantId && job.CollectionId == binding.CollectionId
+                && job.Status == DocumentIndexingStates.Published
+                && db.KnowledgeDocuments.Any(document => document.Id == job.DocumentId && document.TenantId == job.TenantId
+                    && document.CollectionId == job.CollectionId && (!publicOnly || document.PublicReference))
+                && db.ActiveDocumentIndexes.Any(active => active.TenantId == job.TenantId
+                    && active.CollectionId == job.CollectionId && active.DocumentId == job.DocumentId && active.JobId == job.Id))
+            .OrderBy(job => job.Id).Take(33).ToArrayAsync(token);
+        if (jobs.Length > 32)
+            throw new InvalidOperationException("Exact knowledge retrieval supports at most 32 active documents per collection.");
+        return jobs;
     }
 
     private static bool CanReturn(DocumentMarkdownChunk chunk) =>

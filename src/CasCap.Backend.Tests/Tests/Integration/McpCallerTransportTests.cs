@@ -8,6 +8,7 @@ using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Server;
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 
 namespace CasCap.Tests.Integration;
@@ -19,6 +20,7 @@ public sealed class McpCallerTransportTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [SuppressMessage("SonarAnalyzer.CSharp", "S4158", Justification = "CreateRemoteToolsAsync adds the MCP client to the passed leases list; finally must dispose that live client.")]
     public async Task RemoteTools_ForwardIdentityOnlyToOptedInSources(bool enabled)
     {
         var received = new ConcurrentQueue<string>();

@@ -29,15 +29,11 @@ parsing; it does not disable the runtime's evaluation or activation checks.
 
 ## Release Validation
 
-The full Release solution passed **1,346 tests**, with **10 explicitly gated skips** and zero
-failures, using local PostgreSQL/Redis and isolated fixture databases. Both Debug and Release
-graphs build successfully. The skipped live/provider/retained-artifact cases remain separate
-acceptance gates; this run does not establish live GPU embedding or end-to-end answering.
-
-After the quality-gate refactoring, focused Release validation passed **683 offline cases**
-(two gated skips), **60 scripted HTTP/provider cases** and **29 native indexing lifecycle cases**.
-The native cases cover publication, rejected or obsolete receipts, immutable retries and competing
-generations. The Debug solution also rebuilt with zero warnings or errors.
+The complete non-Live suite passed **1,605 tests in each of Debug and Release**, with zero failures
+or skips, using isolated PostgreSQL/Redis and synthetic SQLite fixtures. Both graphs built with zero
+warnings or errors. `Category=Live` was excluded and provider/runtime/retained-document/benchmark
+opt-ins were disabled. Those separate acceptance gates remain unverified; this run does not
+establish live GPU embedding or end-to-end answering.
 
 On Linux, suites creating many application hosts can exhaust the per-user inotify instance limit.
 CI passes `--environment DOTNET_USE_POLLING_FILE_WATCHER=1` to the native test runner; use the same
@@ -58,7 +54,7 @@ limits.
 | `AdministrationReplicaTests` | 1 | 1 | Against real PostgreSQL: an antiforgery token issued by one host replica is accepted by another through the shared Data Protection key ring |
 | `AgentizrMcpEndpointTests` | 3 | 3 | Verifies MCP discovery of only the read-only status tool, its structured result, and `Origin` rejection |
 | `AgentRuntimeProtocolTests` | 9 | 12 | Verifies typed-client execution, streaming, DTO/JSON validation problems, session controls and instruction disclosure |
-| `RealtimeCallProtocolTests` | 13 | 17 | Against a fake Azure realtime endpoint: discovery and pagination, setup/hang-up, capability policy, disabled voice access, unknown calls, knowledge permission and unavailable retention |
+| `RealtimeCallProtocolTests` | 13 | 17 | Per-case isolated fake Azure realtime endpoints: discovery and pagination, setup/hang-up, capability policy, disabled voice access, unknown calls, knowledge permission and unavailable retention |
 | `RealtimeConversationStoreTests` | 4 | 5 | Isolated PostgreSQL verifies durable voice-only replay across scopes, tenant/agent/caller isolation, concurrent-call exclusion, definition changes, exact 24-hour expiry, bounded deletion and provider replay acknowledgements/refusal |
 | `PostgresRealtimeCallStoreTests` | 4 | 4 | Against real PostgreSQL: lease renewal with usage, tenant-scoped end requests, one claimant among concurrent sweepers, an end through a non-owning registry, and a sweep that hangs up and is deleted after retention |
 | `AgentDefinitionAdministrationProtocolTests` | 16 | 30 | Verifies publication Location, learner voice policy and metadata filter round trips, evaluation/activation, rollback, deactivation, audit attribution, policy/credential rejection, conflicts and bounded query binding |
@@ -430,7 +426,7 @@ management authorization, semantic/visual approval, embedding, activation or dep
 | Class or partial suite | Methods | Expanded cases |
 | --- | ---: | ---: |
 | [DocumentKnowledgeProtocolTests](Tests/Integration/DocumentKnowledgeProtocolTests.cs) | 2 | 6 |
-| [PostgresAdministrationDocumentReviewTests knowledge cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.Knowledge.cs) and [query cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.KnowledgeQueries.cs) | 12 | 28 |
+| [PostgresAdministrationDocumentReviewTests knowledge cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.Knowledge.cs) and [query cases](Tests/Integration/PostgresAdministrationDocumentReviewTests.KnowledgeQueries.cs) | 13 | 30 |
 
 Generic metadata validation passed **145 offline cases**, **16 UI/protocol cases**, and the native
 knowledge/assessment selection after correcting a fixture-wide count assertion. The final focused
@@ -555,6 +551,12 @@ Catalogue coverage adds tenant/collection filters, bounded paging, current-job a
 stored-generation discovery, revocation and no-store metadata without source URIs or plans.
 Document-policy cases verify independent public-reference/answer-retention choices, explicit
 required values, stale edits, unchanged preparation receipts and zero new provider calls.
+Six real loopback Kestrel cases verify policy bodies above 4 KiB, exactly 16,384 canonical JSON
+code units of ASCII and multibyte metadata, subsequent metadata-omitted policy changes and the actual
+typed-client round trip (including escaped payloads above 64 KiB). They retain canonical-size
+rejections and a bounded 128 KiB transport ceiling, using synthetic SQLite without live providers.
+Two native PostgreSQL cases also round-trip maximum metadata through JSONB formatting, policy-only
+updates and the typed client without rebuilding or invoking a provider.
 The [chunk-review cases](Tests/Integration/AdministrationDocumentReviewTests.ChunkReview.cs)
 prove explicit required members, exact revision bounds, snapshot-local exclusions, optional bounded
 notes, authenticated attribution, optimistic concurrency/idempotency and unchanged preparation
@@ -919,7 +921,7 @@ acceptance and deployed assigned-administrator browser checks remain separate ga
 | `OfflineDocumentReview` | 14 | Thirteen synthetic export/coverage checks and one separately approved retained-artifact projection without providers or databases |
 | `LiveDocumentPreparation` | 1 | Separately approved real-source/provider acceptance with a retained local ledger; disabled by default |
 | `RetainedDocumentReview` | 1 | Separately approved migration and protected HTTP storage of reviewed real-document projections in the retained local ledger; disabled by default |
-| `DocumentReviewManagement` | 170 | 97 SQLite HTTP, 22 native PostgreSQL HTTP, 48 synthetic UI and three pure draft cases; all but the draft cases also `Integration` |
+| `DocumentReviewManagement` | 178 | 103 SQLite-backed HTTP (including six real Kestrel cases), 24 native PostgreSQL HTTP, 48 synthetic UI and three pure draft cases; all but the draft cases also `Integration` |
 | `DocumentSynchronizationManagement` | 13 | API-only administrator authorization, safe status and coalesced requests; also `Integration` |
 | `DocumentSynchronization` | 23 | SQLite/native PostgreSQL inventory, repair, deletion, migration and takeover contracts |
 | `PreparationProviders` | 22 | Real isolated PostgreSQL ledger/recovery and two-host Redis startup/handover; all also `Integration` and `PostgreSQL`, one also `Redis` |

@@ -50,8 +50,10 @@ Stale edits return 409, omitted choices or invalid revisions return 400. Policy 
 reingest nor reembed documents; earlier retained conversations cannot replay after a participating
 policy revision changes. Refresh the catalogue after an uncertain response instead of retrying.
 Optional `metadata` replaces the saved JSON object; omission preserves it and `{}` clears it.
-Metadata uses the same revision check. Formatting/key-order-only edits do not increment the revision.
-It accepts nested JSON with at most 16 levels and 16384 characters, not credentials or instructions.
+Metadata uses the same revision check. Formatting, key-order or equivalent escaping changes do not
+increment the revision. It accepts nested JSON with at most 16 levels and 16,384 UTF-16 code units
+of [canonical JSON](../src/CasCap.AgentRuntime.Contracts/README.md#knowledge-and-discovery),
+not credentials or instructions. The entire policy body remains bounded to 128 KiB.
 
 The approval PUT requires a saved selection and its exact revision, plus the observed assessment
 revision (zero initially). Provenance/content/safety attestations are explicit;

@@ -83,6 +83,9 @@ choose a tenant, collection or embedding profile. Matches contain reviewed text,
 chunk identities, a source hash and physical-page/Markdown-block spans, not Blob URLs.
 These contracts support explicit retrieval; they do not automatically ground agent
 runs or realtime calls.
+Document metadata is bounded to 16,384 UTF-16 code units of compact, key-sorted,
+Unicode-preserving canonical JSON, including required JSON/HTML-safe escapes. Equivalent wire
+escaping and insignificant whitespace do not consume additional metadata allowance.
 
 Discovery DTOs report active, explicitly discoverable agents and caller-specific text/voice
 capabilities. Realtime capabilities report voice, knowledge tools and retention availability.

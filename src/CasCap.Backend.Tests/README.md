@@ -34,7 +34,7 @@ Document and logging cases run in both configurations; Release proves the publis
 | `DocumentEmbeddingPacingTests` | 6 | 25 |
 | `DocumentIndexingConfigTests` | 7 | 53 |
 | `DocumentIndexingPlanTests` | 7 | 32 |
-| `DocumentKnowledgeTests` | 7 | 34 |
+| `DocumentKnowledgeTests` | 8 | 37 |
 | `DocumentKnowledgeClientTests` | 2 | 9 |
 | `DocumentIngestionAdmissionTests` | 9 | 20 |
 | `DocumentIngestionConfigTests` | 7 | 23 |
@@ -65,6 +65,8 @@ cases include a scripted WebSocket driving the real receive/dispatch/output loop
 retrieval, refusal of fresh-ID replay and all three source-revocation event boundaries.
 No Azure endpoint, PostgreSQL service, Redis, GPU or model was used. Live grounded answers remain
 a separate gate; instructions and fake evidence do not establish model obedience.
+Metadata cases also verify canonical-size equivalence across literal and escaped wire JSON,
+count required HTML-safe escapes and keep canonicalization round-trip stable.
 
 `PersistenceModelTests` verifies the [Data assembly](../CasCap.Data/README.md) independently of
 backend controllers and initializes only design-time model/migration metadata: it does not connect

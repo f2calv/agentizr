@@ -5,6 +5,7 @@ using CasCap.Constants;
 using CasCap.Tests;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using System.Text;
 using System.Text.Json;
 
 namespace CasCap.IntegrationTests;
@@ -187,6 +188,80 @@ public sealed partial class AdministrationDocumentReviewTests : IAsyncLifetime
             JsonSerializer.Serialize(Assert.Single(refreshed.Value!.Items).Policy));
         Assert.Equal(ApiStatus.NotFound, (await client.SaveDocumentPolicyAsync("default",
             _source.CollectionId, _source.DocumentId, request, Token)).Status);
+    }
+
+    [Theory]
+    [InlineData(5_000, 'a', false, HttpStatusCode.OK)]
+    [InlineData(16_384, 'a', false, HttpStatusCode.OK)]
+    [InlineData(16_384, '\u4e2d', false, HttpStatusCode.OK)]
+    [InlineData(16_385, 'a', false, HttpStatusCode.BadRequest)]
+    [InlineData(16_385, '\u4e2d', false, HttpStatusCode.BadRequest)]
+    [InlineData(5_000, 'a', true, HttpStatusCode.RequestEntityTooLarge)]
+    public async Task DocumentPolicy_KestrelAcceptsSupportedMetadataAndRetainsBothLimits(
+        int metadataLength,
+        char character,
+        bool oversizedEnvelope,
+        HttpStatusCode expected
+    )
+    {
+        _host.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        using var http = await ClientAsync();
+        var metadata = $$"""{"note":"{{new string(character, metadataLength - 11)}}"}""";
+        var body = $$"""{"publicReference":false,"allowConversationRetention":false,"revision":0,"metadata":{{metadata}}}""";
+        if (oversizedEnvelope)
+            body += new string(' ', 140_000);
+        using var content = new StringContent(body, Encoding.UTF8, "application/json");
+        using var response = await http.PutAsync(
+            DocumentCatalogueRoutes.PolicyPath("tenant-a", _source.CollectionId, _source.DocumentId), content, Token);
+
+        Assert.Equal(expected, response.StatusCode);
+        await using var db = _database.CreateDbContext();
+        var document = await db.KnowledgeDocuments.SingleAsync(Token);
+        if (expected == HttpStatusCode.OK)
+        {
+            Assert.Equal(1, document.PolicyRevision);
+            var original = await response.Content.ReadFromJsonAsync<DocumentPolicyResponse>(Token);
+            using var policyOnly = new StringContent(
+                """{"publicReference":true,"allowConversationRetention":false,"revision":1}""",
+                Encoding.UTF8, "application/json");
+            using var changed = await http.PutAsync(
+                DocumentCatalogueRoutes.PolicyPath("tenant-a", _source.CollectionId, _source.DocumentId), policyOnly, Token);
+            Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+
+            var typedRequest = new DocumentPolicyRequest
+            {
+                Revision = 2,
+                PublicReference = false,
+                AllowConversationRetention = true,
+                Metadata = original!.Metadata,
+            };
+            if (character == '\u4e2d')
+                Assert.True(JsonSerializer.SerializeToUtf8Bytes(typedRequest, JsonSerializerOptions.Web).Length > 64 * 1024);
+            var client = new AdministrationApiClient(http, new AdministrationSessionState());
+            var typed = await client.SaveDocumentPolicyAsync(
+                "tenant-a", _source.CollectionId, _source.DocumentId, typedRequest, Token);
+            Assert.True(typed.IsSuccess);
+            await db.Entry(document).ReloadAsync(Token);
+            Assert.Equal(metadata, document.MetadataJson);
+            Assert.Equal(3, document.PolicyRevision);
+        }
+        else
+        {
+            if (!oversizedEnvelope)
+            {
+                var client = new AdministrationApiClient(http, new AdministrationSessionState());
+                var rejected = await client.SaveDocumentPolicyAsync("tenant-a", _source.CollectionId, _source.DocumentId,
+                    new()
+                    {
+                        Revision = 0,
+                        PublicReference = false,
+                        AllowConversationRetention = false,
+                        Metadata = JsonSerializer.Deserialize<JsonElement>(metadata),
+                    }, Token);
+                Assert.Equal(ApiStatus.ValidationFailed, rejected.Status);
+            }
+            Assert.Equal(0, document.PolicyRevision);
+        }
     }
 
     [Theory]

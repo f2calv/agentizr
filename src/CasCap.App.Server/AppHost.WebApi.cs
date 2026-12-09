@@ -74,54 +74,64 @@ public static partial class AppHost
             services.GetRequiredService<AdministrationAccessService>(),
             services.GetRequiredService<AgentDefinitionAdministrationService>()));
         services.AddAuthorization();
-        services.AddOptions<AuthorizationOptions>().Configure<IOptions<TenantAuthenticationConfig>>((options, tenantAuthenticationConfig) =>
-        {
-            // Machine policies authenticate bearer tokens only, never the administration cookie, so a browser's ambient
-            // credential cannot reach them and they need no antiforgery token. Without tenant authentication no bearer
-            // scheme exists and Development opens these endpoints anonymously instead.
-            void AddMachinePolicy(string name, string permission, bool requireActor = false) =>
-                options.AddPolicy(name, policy =>
-                {
-                    if (tenantAuthenticationConfig.Value.Enabled)
-                        policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme);
-                    policy.RequireAuthenticatedUser();
-                    policy.RequireAssertion(context => AgentRuntimeAuthorization.HasPermission(context.User, permission));
-                    if (requireActor)
-                        policy.RequireAssertion(context => AgentRuntimeAuthorization.HasActorIdentifier(context.User));
-                });
+        services.AddOptions<AuthorizationOptions>().Configure<IOptions<TenantAuthenticationConfig>>(ConfigureMachinePolicies);
+        services.AddOptions<AuthorizationOptions>().Configure<IOptions<AdministrationConfig>>(ConfigureAdministrationPolicies);
+    }
 
-            AddMachinePolicy(AgentRuntimePolicies.Execute, AgentRuntimePermissions.Execute);
-            AddMachinePolicy(AgentRuntimePolicies.DefinitionRead, AgentRuntimePermissions.DefinitionRead);
-            AddMachinePolicy(AgentRuntimePolicies.DefinitionPublish, AgentRuntimePermissions.DefinitionPublish, requireActor: true);
-            AddMachinePolicy(AgentRuntimePolicies.DefinitionActivate, AgentRuntimePermissions.DefinitionActivate, requireActor: true);
-            AddMachinePolicy(AgentRuntimePolicies.Realtime, AgentRuntimePermissions.Realtime);
-            AddMachinePolicy(AgentRuntimePolicies.KnowledgeSearch, AgentRuntimePermissions.KnowledgeSearch);
-            options.AddPolicy(AgentRuntimePolicies.Discovery, policy =>
+    private static void ConfigureMachinePolicies(
+        AuthorizationOptions options,
+        IOptions<TenantAuthenticationConfig> tenantAuthenticationConfig
+    )
+    {
+        // Machine policies authenticate bearer tokens only, never the administration cookie, so a browser's ambient
+        // credential cannot reach them and they need no antiforgery token. Without tenant authentication no bearer
+        // scheme exists and Development opens these endpoints anonymously instead.
+        void AddMachinePolicy(string name, string permission, bool requireActor = false) =>
+            options.AddPolicy(name, policy =>
             {
                 if (tenantAuthenticationConfig.Value.Enabled)
                     policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme);
                 policy.RequireAuthenticatedUser();
-                policy.RequireAssertion(context =>
-                    AgentRuntimeAuthorization.HasPermission(context.User, AgentRuntimePermissions.Execute)
-                    || AgentRuntimeAuthorization.HasPermission(context.User, AgentRuntimePermissions.Realtime));
+                policy.RequireAssertion(context => AgentRuntimeAuthorization.HasPermission(context.User, permission));
+                if (requireActor)
+                    policy.RequireAssertion(context => AgentRuntimeAuthorization.HasActorIdentifier(context.User));
             });
-        });
-        services.AddOptions<AuthorizationOptions>().Configure<IOptions<AdministrationConfig>>((options, administrationConfig) =>
+
+        AddMachinePolicy(AgentRuntimePolicies.Execute, AgentRuntimePermissions.Execute);
+        AddMachinePolicy(AgentRuntimePolicies.DefinitionRead, AgentRuntimePermissions.DefinitionRead);
+        AddMachinePolicy(AgentRuntimePolicies.DefinitionPublish, AgentRuntimePermissions.DefinitionPublish, requireActor: true);
+        AddMachinePolicy(AgentRuntimePolicies.DefinitionActivate, AgentRuntimePermissions.DefinitionActivate, requireActor: true);
+        AddMachinePolicy(AgentRuntimePolicies.Realtime, AgentRuntimePermissions.Realtime);
+        AddMachinePolicy(AgentRuntimePolicies.KnowledgeSearch, AgentRuntimePermissions.KnowledgeSearch);
+        options.AddPolicy(AgentRuntimePolicies.Discovery, policy =>
         {
-            options.AddPolicy(AdministrationPolicies.AppAdministrator, policy =>
-            {
-                // Only the administration cookie counts; machine bearer tokens never grant administration.
-                if (administrationConfig.Value.Enabled)
-                    policy.AddAuthenticationSchemes(AdministrationAuthenticationSchemes.Cookie);
-                policy.AddRequirements(new AppAdministratorRequirement());
-            });
-            options.AddPolicy(AdministrationPolicies.AuthenticatedDocumentReviewer, policy =>
-            {
-                if (administrationConfig.Value.Enabled)
-                    policy.AddAuthenticationSchemes(AdministrationAuthenticationSchemes.Cookie);
-                policy.RequireAuthenticatedUser();
-                policy.RequireAssertion(_ => administrationConfig.Value.Enabled);
-            });
+            if (tenantAuthenticationConfig.Value.Enabled)
+                policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme);
+            policy.RequireAuthenticatedUser();
+            policy.RequireAssertion(context =>
+                AgentRuntimeAuthorization.HasPermission(context.User, AgentRuntimePermissions.Execute)
+                || AgentRuntimeAuthorization.HasPermission(context.User, AgentRuntimePermissions.Realtime));
+        });
+    }
+
+    private static void ConfigureAdministrationPolicies(
+        AuthorizationOptions options,
+        IOptions<AdministrationConfig> administrationConfig
+    )
+    {
+        options.AddPolicy(AdministrationPolicies.AppAdministrator, policy =>
+        {
+            // Only the administration cookie counts; machine bearer tokens never grant administration.
+            if (administrationConfig.Value.Enabled)
+                policy.AddAuthenticationSchemes(AdministrationAuthenticationSchemes.Cookie);
+            policy.AddRequirements(new AppAdministratorRequirement());
+        });
+        options.AddPolicy(AdministrationPolicies.AuthenticatedDocumentReviewer, policy =>
+        {
+            if (administrationConfig.Value.Enabled)
+                policy.AddAuthenticationSchemes(AdministrationAuthenticationSchemes.Cookie);
+            policy.RequireAuthenticatedUser();
+            policy.RequireAssertion(_ => administrationConfig.Value.Enabled);
         });
     }
 }

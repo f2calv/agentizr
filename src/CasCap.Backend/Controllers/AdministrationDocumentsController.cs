@@ -21,7 +21,8 @@ public sealed class AdministrationDocumentsController(DocumentCatalogueAdministr
     /// <inheritdoc cref="DocumentCatalogueAdministrationService.SavePolicyAsync"/>
     [HttpPut(DocumentCatalogueRoutes.Policy, Name = "SaveDocumentPolicy")]
     [ValidateAdministrationAntiforgery]
-    [RequestSizeLimit(4096)]
+    // Wire serialization can escape each of the 16,384 canonical UTF-16 code units as six ASCII bytes.
+    [RequestSizeLimit(128 * 1024)]
     public async Task<Results<Ok<DocumentPolicyResponse>, NotFound, Conflict, StatusCodeHttpResult>> SavePolicyAsync(
         [StringLength(200, MinimumLength = 1)] string collectionId,
         [StringLength(128, MinimumLength = 1)] string documentId,

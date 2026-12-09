@@ -9,16 +9,20 @@ namespace CasCap.IntegrationTests;
 /// <summary>Exercises realtime call setup and hang-up through the controller against a fake Azure realtime endpoint.</summary>
 [Trait("Category", "Integration")]
 [Collection(HostIntegrationCollection.Name)]
-public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.RealtimeWebApplicationFactory factory)
-    : IClassFixture<RealtimeCallProtocolTests.RealtimeWebApplicationFactory>
+public sealed class RealtimeCallProtocolTests : IAsyncLifetime
 {
     private const string Offer = "v=0 offer";
+    private readonly RealtimeWebApplicationFactory _factory = new();
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public ValueTask DisposeAsync() => _factory.DisposeAsync();
 
     [Fact]
     public async Task GetAgents_ListsDiscoverableAgentsAndTheirCapabilities()
     {
-        using var httpClient = factory.CreateClient();
-        var before = factory.Handler.RequestCount;
+        using var httpClient = _factory.CreateClient();
+        var before = _factory.Handler.RequestCount;
         using var response = await httpClient.GetAsync(
             "/api/v1/agents", TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
@@ -38,13 +42,13 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
         Assert.False(agents[2].GetProperty("voiceEnabled").GetBoolean());
         Assert.All(agents, item => Assert.Equal(5, item.EnumerateObject().Count()));
         Assert.Equal(JsonValueKind.Null, root.GetProperty("nextOffset").ValueKind);
-        Assert.Equal(before, factory.Handler.RequestCount);
+        Assert.Equal(before, _factory.Handler.RequestCount);
     }
 
     [Fact]
     public async Task GetAgents_EmptyFilteredPagesCanHaveAContinuation()
     {
-        using var configured = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, configuration) =>
+        using var configured = _factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, configuration) =>
         {
             var agents = new Dictionary<string, string?>();
             for (var index = 0; index < 101; index++)
@@ -73,13 +77,13 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
     [Fact]
     public async Task ToolActivity_RejectsMissingLoginAndDoesNotExposeUnknownCalls()
     {
-        using var httpClient = factory.CreateClient();
-        var before = factory.Handler.RequestCount;
+        using var httpClient = _factory.CreateClient();
+        var before = _factory.Handler.RequestCount;
         using var create = await httpClient.PostAsJsonAsync("/api/v1/agents/tutor/realtime/calls",
             new CreateRealtimeCallRequest { SdpOffer = Offer, ToolActivityEnabled = true },
             TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, create.StatusCode);
-        Assert.Equal(before, factory.Handler.RequestCount);
+        Assert.Equal(before, _factory.Handler.RequestCount);
         using var read = await httpClient.GetAsync(
             "/api/v1/agents/tutor/realtime/calls/unknown/tool-activity", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, read.StatusCode);
@@ -93,8 +97,8 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
     public async Task GetRealtimeCapabilities_ReportsDefinitionPolicyWithoutCallingProvider(
         string agentName, bool voice, bool knowledge, bool retention)
     {
-        using var httpClient = factory.CreateClient();
-        var before = factory.Handler.RequestCount;
+        using var httpClient = _factory.CreateClient();
+        var before = _factory.Handler.RequestCount;
         using var response = await httpClient.GetAsync(
             $"/api/v1/agents/{agentName}/realtime/capabilities", TestContext.Current.CancellationToken);
 
@@ -107,13 +111,13 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
             KnowledgeToolsEnabled = knowledge,
             RetentionAllowed = retention,
         }, result);
-        Assert.Equal(before, factory.Handler.RequestCount);
+        Assert.Equal(before, _factory.Handler.RequestCount);
     }
 
     [Fact]
     public async Task GetRealtimeCapabilities_ReturnsNotFoundForUnknownAgent()
     {
-        using var httpClient = factory.CreateClient();
+        using var httpClient = _factory.CreateClient();
         using var response = await httpClient.GetAsync(
             "/api/v1/agents/missing-agent/realtime/capabilities", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
@@ -122,8 +126,8 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
     [Fact]
     public async Task LearnerVoiceDisabled_RejectsCallsBeforeContactingProvider()
     {
-        using var httpClient = factory.CreateClient();
-        var before = factory.Handler.RequestCount;
+        using var httpClient = _factory.CreateClient();
+        var before = _factory.Handler.RequestCount;
         using var capabilitiesResponse = await httpClient.GetAsync(
             "/api/v1/agents/disabled-tutor/realtime/capabilities", TestContext.Current.CancellationToken);
         var capabilities = await capabilitiesResponse.Content.ReadFromJsonAsync<RealtimeCapabilitiesResponse>(
@@ -134,7 +138,7 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
         using var response = await httpClient.PostAsJsonAsync("/api/v1/agents/disabled-tutor/realtime/calls",
             new CreateRealtimeCallRequest { SdpOffer = Offer }, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Equal(before, factory.Handler.RequestCount);
+        Assert.Equal(before, _factory.Handler.RequestCount);
     }
 
     [Theory]
@@ -142,8 +146,8 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
     [InlineData(false, true)]
     public async Task CreateRealtimeCall_UnavailableRetentionReturnsConflictBeforeProviderCalls(bool retain, bool resume)
     {
-        using var httpClient = factory.CreateClient();
-        var before = factory.Handler.RequestCount;
+        using var httpClient = _factory.CreateClient();
+        var before = _factory.Handler.RequestCount;
         using var response = await httpClient.PostAsJsonAsync("/api/v1/agents/tutor/realtime/calls",
             new CreateRealtimeCallRequest
             {
@@ -152,18 +156,18 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
                 ConversationId = resume ? Guid.NewGuid() : null,
             }, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal(before, factory.Handler.RequestCount);
+        Assert.Equal(before, _factory.Handler.RequestCount);
     }
 
     [Fact]
     public async Task CreateRealtimeCall_KnowledgeRequiresItsOwnPermissionBeforeAnyProviderCall()
     {
-        using var httpClient = factory.CreateClient();
-        var before = factory.Handler.RequestCount;
+        using var httpClient = _factory.CreateClient();
+        var before = _factory.Handler.RequestCount;
         using var response = await httpClient.PostAsJsonAsync("/api/v1/agents/knowledge-tutor/realtime/calls",
             new CreateRealtimeCallRequest { SdpOffer = Offer }, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(before, factory.Handler.RequestCount);
+        Assert.Equal(before, _factory.Handler.RequestCount);
     }
 
     [Theory]
@@ -171,7 +175,7 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
     [InlineData(DocumentCollectionAccess.Private)]
     public async Task Capabilities_CollectionAccessCannotGrantRetentionWithoutCurrentDocuments(DocumentCollectionAccess access)
     {
-        using var configured = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        using var configured = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             // The metadata probe needs neither PostgreSQL nor a working embedding provider.
             services.AddSingleton(provider => new RealtimeKnowledgeSessionFactory(
@@ -185,7 +189,7 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
             });
         }));
         using var httpClient = configured.CreateClient();
-        var before = factory.Handler.RequestCount;
+        var before = _factory.Handler.RequestCount;
 
         using var response = await httpClient.GetAsync(
             "/api/v1/agents/knowledge-tutor/realtime/capabilities", TestContext.Current.CancellationToken);
@@ -194,7 +198,7 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
         Assert.NotNull(capabilities);
         Assert.True(capabilities.KnowledgeToolsEnabled);
         Assert.False(capabilities.RetentionAllowed);
-        Assert.Equal(before, factory.Handler.RequestCount);
+        Assert.Equal(before, _factory.Handler.RequestCount);
     }
 
     private sealed class CapabilityKnowledgeOptions : IOptionsMonitor<DocumentKnowledgeConfig>
@@ -222,7 +226,7 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
     [Fact]
     public async Task CreateRealtimeCall_AgentWithoutRealtimeSectionReturnsNull()
     {
-        using var httpClient = factory.CreateClient();
+        using var httpClient = _factory.CreateClient();
 
         var response = await new AgentRuntimeClient(httpClient)
             .CreateRealtimeCallAsync("assistant", Offer, TestContext.Current.CancellationToken);
@@ -233,7 +237,7 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
     [Fact]
     public async Task CreateRealtimeCall_BrokersTheOfferWithTheRuntimeCredential()
     {
-        using var httpClient = factory.CreateClient();
+        using var httpClient = _factory.CreateClient();
 
         var response = await new AgentRuntimeClient(httpClient)
             .CreateRealtimeCallAsync("tutor", Offer, TestContext.Current.CancellationToken);
@@ -241,12 +245,12 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
         Assert.NotNull(response);
         Assert.Equal(FakeRealtimeHandler.Answer, response.SdpAnswer);
         Assert.DoesNotContain(FakeRealtimeHandler.ProviderCallId, response.CallId, StringComparison.Ordinal);
-        var secret = factory.Handler.Latest("client_secrets");
+        var secret = _factory.Handler.Latest("client_secrets");
         Assert.Equal(FakeRealtimeHandler.ApiKey, secret.ApiKey);
         using var session = JsonDocument.Parse(secret.Body);
         Assert.Contains("Tutor instructions", session.RootElement.GetProperty("session").GetProperty("instructions").GetString(),
             StringComparison.Ordinal);
-        var call = factory.Handler.Latest("calls?webrtcfilter=on");
+        var call = _factory.Handler.Latest("calls?webrtcfilter=on");
         Assert.Equal($"Bearer {FakeRealtimeHandler.ClientSecret}", call.Authorization);
         Assert.Equal(Offer, call.Body);
     }
@@ -273,7 +277,7 @@ public sealed class RealtimeCallProtocolTests(RealtimeCallProtocolTests.Realtime
     [Fact]
     public async Task EndRealtimeCall_UnknownCallReturnsNull()
     {
-        using var httpClient = factory.CreateClient();
+        using var httpClient = _factory.CreateClient();
 
         var summary = await new AgentRuntimeClient(httpClient)
             .EndRealtimeCallAsync("tutor", "unknown-call", TestContext.Current.CancellationToken);
