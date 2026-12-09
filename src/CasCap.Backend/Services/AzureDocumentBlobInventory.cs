@@ -14,7 +14,7 @@ internal sealed class AzureDocumentBlobInventory(
         DocumentSourceConfig source, [EnumeratorCancellation] CancellationToken token)
     {
         var container = Container(source.ContainerUri);
-        await foreach (var page in container.GetBlobsAsync(cancellationToken: token).AsPages(pageSizeHint: 100))
+        await foreach (var page in container.GetBlobsAsync(cancellationToken: token).AsPages(pageSizeHint: 100).WithCancellation(token))
             foreach (var item in page.Values)
                 if (item.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) && item.Properties.ETag is { } etag)
                     yield return new(container.GetBlobClient(item.Name).Uri.AbsoluteUri, etag.ToString());
