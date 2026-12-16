@@ -25,6 +25,8 @@ public partial class DefinitionEditor(
     private EditContext? _editContext;
     private ValidationMessageStore? _messages;
     private IReadOnlyList<string>? _serverErrors;
+    private IReadOnlyList<string> _markdownWarnings = [];
+    private string? _warnedInstructions;
     private bool _dirty;
     private bool _publishing;
     private bool _activateAfterPublishing;
@@ -161,6 +163,8 @@ public partial class DefinitionEditor(
 
     private void InitializeEditContext()
     {
+        _markdownWarnings = [];
+        _warnedInstructions = null;
         _editContext = new EditContext(_form!);
         _messages = new ValidationMessageStore(_editContext);
         _editContext.OnFieldChanged += (_, _) =>
@@ -169,6 +173,16 @@ public partial class DefinitionEditor(
             _serverErrors = null;
             _messages.Clear();
         };
+    }
+
+    private void InstructionsChanged(string instructions)
+    {
+        if (_form is null || _form.Instructions == instructions)
+            return;
+        _form.Instructions = instructions;
+        _markdownWarnings = [];
+        _warnedInstructions = null;
+        _editContext?.NotifyFieldChanged(FieldIdentifier.Create(() => _form.Instructions));
     }
 
     // A registration only seeds the version: its endpoint authority may need the provider's path appended.
@@ -196,6 +210,13 @@ public partial class DefinitionEditor(
             _messages.Add(() => _form.ToolsJson, payloadError!);
             _editContext.NotifyValidationStateChanged();
             return;
+        }
+        if (_warnedInstructions != _form.Instructions)
+        {
+            _markdownWarnings = InstructionMarkdownWarnings.Check(_form.Instructions);
+            _warnedInstructions = _form.Instructions;
+            if (_markdownWarnings.Count > 0)
+                return;
         }
 
         _publishing = true;

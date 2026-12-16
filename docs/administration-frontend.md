@@ -70,6 +70,12 @@ revision, such as `2030-01-02.1`. The suggestion checks snapshots outside the bo
 and remains editable. A concurrent publication can still claim it; the server rejects duplicates
 without changing the existing version.
 
+Instructions are edited as Markdown with a formatting toolbar and a preview of common Markdown
+features. The preview supports only a subset of Markdown and does not preserve nested list layout;
+it never changes the source. When publishing, an unclosed
+fenced code block is reported as a warning; review the text or select **Publish unchanged** to
+continue. Warnings do not change the instructions or replace the server's validation.
+
 The editor's **Make this definition active after publishing** checkbox is off by default. Selecting
 it changes the submit action to **Publish and activate** and requests confirmation before either
 operation. The confirmation offers an optional activation reason, prefilled from the publication

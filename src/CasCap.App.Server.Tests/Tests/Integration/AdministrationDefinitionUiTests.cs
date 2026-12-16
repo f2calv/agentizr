@@ -1,7 +1,10 @@
 using CasCap.Client.Constants;
+using CasCap.Client.Components;
 using CasCap.Client.Models;
 using CasCap.Client.Pages;
 using CasCap.Client.Services;
+using Microsoft.AspNetCore.Components.Forms;
+using System.Text.Json;
 using static CasCap.Tests.Integration.AdministrationComponentTestRenderer;
 
 namespace CasCap.Tests.Integration;
@@ -71,6 +74,53 @@ public sealed class AdministrationDefinitionUiTests
         Assert.All(handler.Requests, request => Assert.StartsWith("GET ", request, StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Editor_WarnsBeforePublishingInstructions(bool fixFence)
+    {
+        const string instructions = "# Instructions\n\n```text\nunfinished";
+        using var handler = new DefinitionHandler("v1");
+        await RenderAsync<DefinitionEditor>(handler, new Dictionary<string, object?>
+        {
+            [nameof(DefinitionEditor.AppId)] = AppId,
+            [nameof(DefinitionEditor.AgentName)] = AgentName,
+        }, "?from=v1", async (root, components) =>
+        {
+            var editor = Assert.Single(components.OfType<InstructionMarkdownEditor>());
+            var form = Assert.Single(components.OfType<EditForm>());
+            await editor.ValueChanged.InvokeAsync(instructions);
+            Assert.True(form.EditContext!.IsModified());
+
+            await form.OnValidSubmit.InvokeAsync(form.EditContext);
+            Assert.Contains("code fence is not closed", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Null(handler.PublishedInstructions);
+
+            if (fixFence)
+            {
+                await editor.ValueChanged.InvokeAsync(instructions + "\n```");
+                Assert.DoesNotContain("code fence is not closed", root.ToHtmlString(), StringComparison.Ordinal);
+            }
+            await form.OnValidSubmit.InvokeAsync(form.EditContext);
+            Assert.Equal(fixFence ? instructions + "\n```" : instructions, handler.PublishedInstructions);
+        });
+    }
+
+    [Fact]
+    public async Task MarkdownPreview_DoesNotRenderExecutableHtml()
+    {
+        using var handler = new DefinitionHandler(null);
+        var html = await RenderAsync<BlazorMarkdownEditor.MarkdownEditor>(handler, new Dictionary<string, object?>
+        {
+            [nameof(BlazorMarkdownEditor.MarkdownEditor.Readonly)] = true,
+            [nameof(BlazorMarkdownEditor.MarkdownEditor.Value)] = "<img src=x onerror=alert(1)>\n\n[link](javascript:alert(1))",
+        }, string.Empty);
+
+        Assert.DoesNotContain("<img", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("href=\"javascript:", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("&lt;img", html, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task SuggestionChecksSnapshotsOutsideHistory()
     {
@@ -112,13 +162,23 @@ public sealed class AdministrationDefinitionUiTests
 
         public int SuggestionChecks { get; private set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        public string? PublishedInstructions { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var path = request.RequestUri!.AbsolutePath;
             Requests.Add($"{request.Method} {path}");
+            if (request.Method == HttpMethod.Post)
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                PublishedInstructions = body.RootElement.GetProperty("definition").GetProperty("agent").GetProperty("instructions").GetString();
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }
             var response = path switch
             {
+                var value when value == "/" + AdministrationRoutes.Session.TrimStart('/') =>
+                    Json(new AdministrationSessionResponse { AntiforgeryToken = "example-antiforgery" }),
                 var value when value == AdministrationRoutes.Format(AdministrationRoutes.Providers, AppId) =>
                     Json(new ProviderCatalogueResponse
                     {
@@ -152,7 +212,7 @@ public sealed class AdministrationDefinitionUiTests
                 var value when value.EndsWith("/v2", StringComparison.Ordinal) => Json(Snapshot("v2")),
                 _ => LookupSuggestion(),
             };
-            return Task.FromResult(response);
+            return response;
         }
 
         private HttpResponseMessage LookupSuggestion()
