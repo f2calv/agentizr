@@ -1,7 +1,7 @@
 @implements IAsyncDisposable
 
 <div @ref="_container">
-    <BlazorMarkdownEditor.MarkdownEditor Value="Value" ValueChanged="ValueChanged" ValueExpression="ValueExpression" Rows="20" />
+    <BlazorMarkdownEditor.MarkdownEditor Value="@Value" ValueChanged="ValueChanged" ValueExpression="ValueExpression" Rows="20" />
 </div>
 @if (_labelFailed)
 {

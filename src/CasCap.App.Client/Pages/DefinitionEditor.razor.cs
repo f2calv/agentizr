@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Routing;
 using MudBlazor;
+using System.Text.Json;
 
 namespace CasCap.Client.Pages;
 
@@ -21,12 +22,15 @@ public partial class DefinitionEditor(
     private IReadOnlyList<string>? _loadErrors;
     private ProviderCatalogueResponse? _catalogue;
     private DefinitionDraft? _draft;
+    private JsonElement? _sourcePayload;
     private DefinitionForm? _form;
     private EditContext? _editContext;
     private ValidationMessageStore? _messages;
     private IReadOnlyList<string>? _serverErrors;
     private IReadOnlyList<string> _markdownWarnings = [];
     private string? _warnedInstructions;
+    private bool _unchangedWarning;
+    private bool _warnedUnchanged;
     private bool _dirty;
     private bool _publishing;
     private bool _activateAfterPublishing;
@@ -80,6 +84,7 @@ public partial class DefinitionEditor(
         async cancellationToken =>
         {
             _loadStatus = null;
+            _sourcePayload = null;
             _activateAfterPublishing = false;
             _expectedActiveVersion = null;
             var catalogue = await apiClient.GetProvidersAsync(AppId, cancellationToken);
@@ -98,6 +103,13 @@ public partial class DefinitionEditor(
                     return;
                 }
                 _draft = DefinitionDraft.FromDefinition(source.Value!.Definition);
+                // Normalize the source through the same defaults and serialization as the edited payload.
+                if (!_draft.TryCreatePayload(_draft.ToForm(AgentName), out var sourcePayload, out var sourceError))
+                {
+                    (_loadStatus, _loadErrors) = (ApiStatus.ValidationFailed, [$"The copied definition cannot be edited: {sourceError}"]);
+                    return;
+                }
+                _sourcePayload = sourcePayload;
             }
             else
             {
@@ -165,13 +177,17 @@ public partial class DefinitionEditor(
     {
         _markdownWarnings = [];
         _warnedInstructions = null;
+        _unchangedWarning = false;
+        _warnedUnchanged = false;
         _editContext = new EditContext(_form!);
         _messages = new ValidationMessageStore(_editContext);
         _editContext.OnFieldChanged += (_, _) =>
         {
             _dirty = true;
+            _warnedUnchanged = false;
             _serverErrors = null;
             _messages.Clear();
+            RefreshValidation(out _);
         };
     }
 
@@ -180,7 +196,6 @@ public partial class DefinitionEditor(
         if (_form is null || _form.Instructions == instructions)
             return;
         _form.Instructions = instructions;
-        _markdownWarnings = [];
         _warnedInstructions = null;
         _editContext?.NotifyFieldChanged(FieldIdentifier.Create(() => _form.Instructions));
     }
@@ -195,29 +210,44 @@ public partial class DefinitionEditor(
         _form.ReasoningEffort = registration.ReasoningEffort;
     }
 
+    private bool RefreshValidation(out JsonElement payload)
+    {
+        payload = default;
+        _markdownWarnings = InstructionMarkdownWarnings.Check(_form!.Instructions);
+        _unchangedWarning = false;
+        if (!DefinitionDraft.TryParseRealtime(_form.RealtimeJson, out _, out var realtimeError))
+        {
+            _messages!.Add(() => _form.RealtimeJson, realtimeError!);
+            _editContext!.NotifyValidationStateChanged();
+            return false;
+        }
+        if (!_draft!.TryCreatePayload(_form, out payload, out var payloadError))
+        {
+            _messages!.Add(() => _form.ToolsJson, payloadError!);
+            _editContext!.NotifyValidationStateChanged();
+            return false;
+        }
+        _unchangedWarning = _sourcePayload is { } sourcePayload && JsonElement.DeepEquals(sourcePayload, payload);
+        _editContext!.NotifyValidationStateChanged();
+        return true;
+    }
+
     private async Task PublishAsync()
     {
         if (_form is null || _draft is null || _catalogue is null || _messages is null || _editContext is null || _publishing)
             return;
-        if (!DefinitionDraft.TryParseRealtime(_form.RealtimeJson, out _, out var realtimeError))
-        {
-            _messages.Add(() => _form.RealtimeJson, realtimeError!);
-            _editContext.NotifyValidationStateChanged();
+        if (!RefreshValidation(out var payload))
             return;
-        }
-        if (!_draft.TryCreatePayload(_form, out var payload, out var payloadError))
-        {
-            _messages.Add(() => _form.ToolsJson, payloadError!);
-            _editContext.NotifyValidationStateChanged();
-            return;
-        }
+        var warnUnchanged = _unchangedWarning && !_warnedUnchanged;
+        _warnedUnchanged = _unchangedWarning;
         if (_warnedInstructions != _form.Instructions)
         {
-            _markdownWarnings = InstructionMarkdownWarnings.Check(_form.Instructions);
             _warnedInstructions = _form.Instructions;
             if (_markdownWarnings.Count > 0)
                 return;
         }
+        if (warnUnchanged)
+            return;
 
         _publishing = true;
         var agentName = (AgentName ?? _form.AgentName).Trim();

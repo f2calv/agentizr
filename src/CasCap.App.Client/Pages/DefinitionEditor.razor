@@ -66,7 +66,7 @@ else
             <MudItem xs="12">
                 <MudText Typo="Typo.subtitle1" HtmlTag="h2">Instructions</MudText>
                 <MudText Typo="Typo.caption">Write Markdown using the toolbar. Preview supports a subset of Markdown and flattens nested lists; the source stays unchanged.</MudText>
-                <InstructionMarkdownEditor @key="_form" Value="_form.Instructions" ValueChanged="InstructionsChanged"
+                <InstructionMarkdownEditor @key="_form" Value="@_form.Instructions" ValueChanged="InstructionsChanged"
                                            ValueExpression="() => _form.Instructions" />
                 @if (_markdownWarnings.Count > 0)
                 {
@@ -169,6 +169,14 @@ else
             </MudItem>
         </MudGrid>
 
+        @if (_unchangedWarning)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mt-4">
+                No definition changes were made compared with the copied version. A different version number or
+                publication reason does not change the definition. Keep editing, or publish and confirm creating an identical version.
+            </MudAlert>
+        }
+
         @if (_serverErrors is { Count: > 0 })
         {
             <MudAlert Severity="Severity.Error" Class="mt-4">
@@ -182,7 +190,9 @@ else
         <MudStack Row="true" Class="mt-4">
             <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary"
                        Disabled="_publishing || _catalogue!.PublicationSupported == false">
-                @(_publishing ? "Publishing…" : _markdownWarnings.Count > 0
+                @(_publishing ? "Publishing…" : _unchangedWarning && _warnedUnchanged
+                    ? _activateAfterPublishing ? "Publish identical version and activate…" : "Publish identical version"
+                    : _markdownWarnings.Count > 0 && _warnedInstructions == _form.Instructions
                     ? _activateAfterPublishing ? "Publish unchanged and activate…" : "Publish unchanged"
                     : _activateAfterPublishing ? "Publish and activate…" : "Publish inactive version")
             </MudButton>

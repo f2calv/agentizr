@@ -76,6 +76,18 @@ it never changes the source. When publishing, an unclosed
 fenced code block is reported as a warning; review the text or select **Publish unchanged** to
 continue. Warnings do not change the instructions or replace the server's validation.
 
+When copying a version, the instructions start with that version's Markdown source. Publishing
+without changing the complete definition first shows a warning; select **Publish identical version**
+to deliberately create an identical copy. The comparison includes agent, provider, tools, realtime,
+discovery and retained metadata settings after applying the editor's normal defaults. A new version
+number, publication reason, JSON indentation or object-property order alone does not count as a
+change. Editing and then reverting a value still warns. New agents and built-in templates have no
+copied-version comparison.
+Warnings refresh when input values change, including when an edit is reverted, without needing
+another publication attempt. Merely displaying a warning does not acknowledge it: publishing an
+identical definition or instructions with Markdown warnings still requires a second submission,
+and subsequent edits reset that confirmation.
+
 The editor's **Make this definition active after publishing** checkbox is off by default. Selecting
 it changes the submit action to **Publish and activate** and requests confirmation before either
 operation. The confirmation offers an optional activation reason, prefilled from the publication
