@@ -80,7 +80,7 @@ public sealed class RealtimeCallService
         var identity = McpCallerIdentity.Create(tenantContext.TenantId, caller);
         return new()
         {
-            Lifecycle = voiceEnabled && !knowledgeToolsEnabled && identity is not null && definition.Realtime is { ProviderMaximumSeconds: not null } reviewed
+            Lifecycle = voiceEnabled && identity is not null && definition.Realtime is { ProviderMaximumSeconds: not null } reviewed
                 ? Preview(reviewed, definition.Version, identity, agentName) : null,
             VoiceEnabled = voiceEnabled,
             KnowledgeToolsEnabled = knowledgeToolsEnabled,
@@ -141,7 +141,7 @@ public sealed class RealtimeCallService
         var negotiated = request.LifecycleVersion.HasValue || request.PolicyRevision is not null;
         var policy = realtime.ProviderMaximumSeconds.HasValue
             ? Preview(realtime, definition.Version, callerId ?? string.Empty, agentName) : null;
-        if (negotiated && (callerId is null || policy is null || HasKnowledgeTools(realtime) || request.LifecycleVersion != policy.Version
+        if (negotiated && (callerId is null || policy is null || request.LifecycleVersion != policy.Version
             || request.PolicyRevision != policy.PolicyRevision))
             return new() { IsConversationUnavailable = true };
         if (request.RetentionLifetime is not null)
@@ -208,13 +208,11 @@ public sealed class RealtimeCallService
             var secret = await azure.CreateClientSecretAsync(
                 realtime.Endpoint,
                 credential,
-                RealtimeSessionConfiguration.Build(definition, tools, includeModel: true, knowledge),
+                RealtimeSessionConfiguration.Build(definition, tools, includeModel: true, knowledge, negotiated),
                 cancellationToken);
             var clock = serviceProvider.GetRequiredService<TimeProvider>();
             var duration = policy is null ? TimeSpan.FromMinutes(realtime.MaximumDurationMinutes)
                 : TimeSpan.FromSeconds(policy.MaximumSeconds);
-            if (knowledge is not null && knowledge.MaximumDuration < duration)
-                duration = knowledge.MaximumDuration;
             var deadline = clock.GetUtcNow() + duration;
             var (sdpAnswer, providerCallId) = await azure.CreateCallAsync(realtime.Endpoint, secret, sdpOffer, cancellationToken);
 
@@ -228,7 +226,7 @@ public sealed class RealtimeCallService
                     Endpoint = realtime.Endpoint,
                     ProviderCallId = providerCallId,
                     Credential = credential,
-                    Session = RealtimeSessionConfiguration.Build(definition, tools, includeModel: false, knowledge),
+                    Session = RealtimeSessionConfiguration.Build(definition, tools, includeModel: false, knowledge, negotiated),
                     MaximumDuration = duration,
                     TimeProvider = clock,
                     DeadlineUtc = policy is not null ? deadline : null,
@@ -318,6 +316,29 @@ public sealed class RealtimeCallService
     {
         var tenant = tenantContext.TenantId;
         return await registry.EndAsync(tenant, agentName, callId, cancellationToken, McpCallerIdentity.Create(tenant, caller));
+    }
+
+    /// <summary>Submits a change for the authenticated owner of a negotiated call.</summary>
+    internal async Task<(int Status, RealtimeLifecycleResponse? Result)> ControlAsync(
+        string agentName, string callId, ClaimsPrincipal caller, RealtimeLifecycleRequest request, CancellationToken cancellationToken)
+    {
+        var tenant = tenantContext.TenantId;
+        if (McpCallerIdentity.Create(tenant, caller) is not { } identity
+            || await registry.GetLifecycleAsync(tenant, agentName, callId, identity, cancellationToken) is not { } record)
+            return (404, null);
+        try
+        {
+            var result = await registry.SubmitAsync(record, request, cancellationToken);
+            return (result is null ? 202 : 200, result);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return (400, null);
+        }
+        catch (RealtimeControlConflictException)
+        {
+            return (409, null);
+        }
     }
 
     /// <summary>Reads the owning caller's final result without requesting termination.</summary>

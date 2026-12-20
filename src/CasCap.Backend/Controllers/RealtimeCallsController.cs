@@ -64,6 +64,20 @@ public sealed class RealtimeCallsController(RealtimeCallService realtimeCallSvc)
             ? TypedResults.Ok(summary)
             : TypedResults.NotFound();
 
+    /// <inheritdoc cref="RealtimeCallService.ControlAsync"/>
+    [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeLifecycle, Name = "SubmitRealtimeLifecycleV1")]
+    [EndpointSummary("Reports an ordered voice call transition without requesting a tutor reply")]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    public async Task<Results<Ok<RealtimeLifecycleResponse>, StatusCodeHttpResult>> ControlAsync(
+        string agentName, string callId, [FromBody] RealtimeLifecycleRequest request, CancellationToken cancellationToken)
+    {
+        var (status, result) = await realtimeCallSvc.ControlAsync(agentName, callId, User, request, cancellationToken);
+        return result is null ? TypedResults.StatusCode(status) : TypedResults.Ok(result);
+    }
+
     /// <inheritdoc cref="RealtimeCallService.GetSummaryAsync"/>
     [HttpGet(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeSummary, Name = "GetRealtimeSummaryV1")]
     [EndpointSummary("Reads a negotiated call's final result without ending it")]

@@ -83,6 +83,98 @@ public sealed class RealtimeCallTests
     }
 
     [Fact]
+    public void Lifecycle_OnlyFreshCommittedSpeechCanStartATurn()
+    {
+        var turns = new RealtimeTurnGate();
+        turns.Start("early");
+        turns.Suspend();
+        turns.Apply(false);
+        Assert.False(turns.Commit("early"));
+        turns.Start("interrupted");
+        turns.Suspend();
+        turns.Apply(true);
+        turns.Start("muted");
+        turns.Apply(false);
+        Assert.False(turns.Commit("interrupted"));
+        Assert.False(turns.Commit("muted"));
+        Assert.False(turns.Commit("replay"));
+        turns.Start("fresh");
+        Assert.True(turns.Commit("fresh"));
+        Assert.False(turns.Commit("fresh"));
+        turns.Suspend();
+        Assert.False(turns.CanContinue);
+    }
+
+    [Fact]
+    public void Lifecycle_LostConfirmationPreservesPendingIdentityAcrossMuteAndReconnect()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var state = new RealtimeLifecycleState("caller", "v1", null, now.AddMinutes(15), "provider");
+        var sequence = 0;
+        foreach (var kind in new[] { "connected", "muted", "disconnected", "reconnected", "unmuted" })
+        {
+            var request = new RealtimeLifecycleRequest
+            {
+                Kind = kind,
+                Sequence = ++sequence,
+                OccurredAtUtc = now.AddSeconds(sequence * 10),
+                ElapsedMs = kind switch { "reconnected" => 10000, "unmuted" => 30000, _ => null },
+            };
+            state = state.Enqueue(request) with { Dispatched = true };
+            Assert.Same(state, state.Enqueue(request));
+            state = state.Acknowledge(request);
+            Assert.Equal(sequence is 2 or 3 or 4, state.Muted);
+            Assert.Same(state, state.Enqueue(request));
+        }
+    }
+
+    [Fact]
+    public async Task Lifecycle_ControlPollAdmitsOneFreshTurnAndOnlyItsOwnToolContinuation()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new InMemoryRealtimeCallStore();
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        using var owner = CreateRegistry(store, services);
+        var now = DateTimeOffset.UtcNow;
+        var record = CreateRecord(owner.OwnerId, now.AddSeconds(20)) with
+        {
+            Lifecycle = new("caller", "v1", null, now.AddMinutes(5), "provider"),
+        };
+        await store.AddAsync(record, token);
+        var connected = owner.SubmitAsync(record, new() { Kind = "connected", Sequence = 1, OccurredAtUtc = now }, token);
+        using var socket = new ScriptedSocket([
+            """{"type":"input_audio_buffer.speech_started","item_id":"fresh"}""",
+            """{"type":"input_audio_buffer.committed","item_id":"fresh"}""",
+            """{"type":"input_audio_buffer.committed","item_id":"fresh"}""",
+            """{"type":"response.created","response":{"id":"turn"}}""",
+            """{"type":"response.done","response":{"id":"old","output":[{"type":"function_call","call_id":"wrong","name":"practice"}]}}""",
+            """{"type":"response.done","response":{"id":"turn","output":[{"type":"function_call","call_id":"right","name":"practice","arguments":"{}"}]}}""",
+        ])
+        {
+            WaitBeforeReceiveAsync = (index, ct) => index == 0 ? connected.WaitAsync(ct) : Task.CompletedTask,
+        };
+        var tool = AIFunctionFactory.Create(() => "ok", "practice");
+        var options = new RealtimeCallSessionOptions
+        {
+            CallId = record.CallId,
+            TenantId = record.TenantId,
+            AgentName = record.AgentName,
+            ProviderName = record.ProviderName,
+            Endpoint = record.Endpoint,
+            ProviderCallId = record.ProviderCallId,
+            Credential = RealtimeProviderCredential.FromApiKey("example-key"),
+            Session = RealtimeSessionConfiguration.Build(CreateDefinition(), [tool], false, negotiated: true),
+            MaximumDuration = TimeSpan.FromMinutes(5),
+            Lifecycle = record.Lifecycle,
+        };
+        var dispatcher = new RealtimeToolDispatcher([tool], TimeSpan.FromSeconds(5), NullLogger.Instance);
+        await using var call = new RealtimeCallSession(options, null!, dispatcher, [], NullLogger.Instance);
+        await call.RunControlledAsync(socket, owner, token);
+        Assert.Equal(["response.create", "conversation.item.create", "response.create"], socket.Sent.Select(item => item["type"]!.GetValue<string>()));
+        Assert.Equal("right", socket.Sent[1]["item"]!["call_id"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task Lifecycle_ReplicaClaimsOnceAndConfirmsWithoutLeaseRenewal()
     {
         var token = TestContext.Current.CancellationToken;
@@ -107,6 +199,50 @@ public sealed class RealtimeCallTests
         Assert.False(await owner.ConfirmControlAsync(claim, token));
         Assert.Equal(1, (await result)!.AppliedSequence);
         Assert.Null(await remote.GetLifecycleAsync(record.TenantId, record.AgentName, record.CallId, "other", token));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Lifecycle_OnlyMatchingPrivateItemAcknowledgesMute(bool retained)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var socket = new ScriptedSocket([
+            """{"type":"conversation.item.added","item":{"role":"system","id":"other"}}""",
+            """{"type":"input_audio_buffer.committed","item_id":"interrupted"}""",
+        ]);
+        var context = new RealtimeConversation { DefinitionVersion = "1" };
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        var options = new RealtimeCallSessionOptions
+        {
+            CallId = "call-1",
+            TenantId = "tenant-a",
+            AgentName = "tutor",
+            ProviderName = "realtime",
+            Endpoint = new("https://realtime.example.com/"),
+            ProviderCallId = "provider-call-a",
+            Credential = RealtimeProviderCredential.FromApiKey("example-key"),
+            Session = RealtimeSessionConfiguration.Build(CreateDefinition(), [], false, negotiated: true),
+            MaximumDuration = TimeSpan.FromMinutes(12),
+            Lifecycle = new("caller", "1", null, socket.Clock.GetUtcNow().AddMinutes(12), "provider"),
+            Conversation = retained ? new(Guid.NewGuid(), "tutor", "session", "key", context, null!,
+                socket.Clock, services.CreateAsyncScope(), services.CreateAsyncScope()) : null,
+        };
+        await using var lease = options.Conversation;
+        var dispatcher = new RealtimeToolDispatcher([], TimeSpan.FromSeconds(5), NullLogger.Instance);
+        await using var call = new RealtimeCallSession(options, null!, dispatcher, [], NullLogger.Instance);
+        Assert.False(options.Session["audio"]!["input"]!["turn_detection"]!["create_response"]!.GetValue<bool>());
+        var pending = call.NotifyAsync(socket, new() { Kind = "muted", Sequence = 2, OccurredAtUtc = socket.Clock.GetUtcNow() }, token);
+        await call.ReceiveAsync(socket, token);
+        Assert.False(pending.IsCompleted);
+        var item = Assert.Single(socket.Sent)["item"]!;
+        Assert.Equal("system", item["role"]!.GetValue<string>());
+        var ack = JsonSerializer.Serialize(new { type = "conversation.item.added", item });
+        using var replies = new ScriptedSocket([ack, ack]);
+        await call.ReceiveAsync(replies, token);
+        Assert.True(await pending.WaitAsync(TimeSpan.FromSeconds(1), token));
+        Assert.Empty(replies.Sent);
+        Assert.Empty(context.Replay());
     }
 
     [Theory]

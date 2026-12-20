@@ -725,8 +725,9 @@ allowlist and its operator-owned knowledge binding must opt in, and call creatio
 requires `agent.knowledge.search`; missing permission returns 403 before any provider call.
 [`RealtimeKnowledgeSession`](Services/RealtimeKnowledgeSession.cs) permits one short-topic retrieval
 attempt per call, with at most three cited passages; failures cannot be replayed under a new tool-call id.
-The call ends at the shorter of the definition duration and the knowledge binding's
-`MaximumRealtimeDurationMinutes` (default 10, range 1-30).
+Document access does not shorten a call. For reviewed definitions, `providerMaximumSeconds`
+and an optional `serviceMaximumSeconds` bound the call including setup. Set `mandatoryLimitsOnly`
+to ignore the definition's minute limit. Access checks and withdrawal still apply.
 The singleton [factory](Services/RealtimeKnowledgeSessionFactory.cs) creates fresh async operation
 scopes with the captured tenant and checks the authoritative active definition and cited sources.
 Evidence stays in this call only, not text-session history or durable call records.

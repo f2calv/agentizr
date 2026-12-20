@@ -15,6 +15,8 @@ internal sealed record RealtimeLifecycleState(
     /// <summary>Gets whether the owner has begun delivery and cannot safely inject again.</summary>
     public bool Dispatched { get; init; }
 
+    public bool Rejected { get; init; }
+
     /// <summary>Gets the last confirmed mute state.</summary>
     public bool Muted { get; init; }
 
@@ -22,7 +24,7 @@ internal sealed record RealtimeLifecycleState(
     public bool Disconnected { get; init; }
 
     /// <summary>Discards outstanding controls but retains the caller binding for summary reads.</summary>
-    public RealtimeLifecycleState Close() => this with { Pending = null, Applied = null, Dispatched = false };
+    public RealtimeLifecycleState Close() => this with { Pending = null, Applied = null, Dispatched = false, Rejected = false };
 
     /// <summary>Queues one legal transition or reuses an identical request.</summary>
     public RealtimeLifecycleState Enqueue(RealtimeLifecycleRequest request)

@@ -60,6 +60,11 @@ public sealed class RealtimeCallProtocolTests : IAsyncLifetime
         var error = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetRealtimeSummaryAsync("tutor", "other", token));
         Assert.Equal(HttpStatusCode.NotFound, error.StatusCode);
         Assert.Null(await client.GetRealtimeSummaryAsync("tutor", "active", token));
+        var skipped = new RealtimeLifecycleRequest { Kind = "muted", Sequence = 2, OccurredAtUtc = now };
+        var conflict = await Assert.ThrowsAsync<HttpRequestException>(() => client.SendRealtimeLifecycleAsync("tutor", "active", skipped, token));
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        var missing = await Assert.ThrowsAsync<HttpRequestException>(() => client.SendRealtimeLifecycleAsync("tutor", "other", skipped, token));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         Assert.Equal(record, await store.GetAsync("default", "tutor", "active", token));
         var result = new RealtimeCallSummaryResponse { EndReason = RealtimeCallEndReason.MaximumDuration, DurationSeconds = 300, Usage = new() };
         await store.CompleteAsync(record.CallId, result, now.AddMinutes(5), token, ownerId: record.OwnerId);

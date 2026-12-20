@@ -17,7 +17,7 @@ internal sealed class RealtimeKnowledgeSessionFactory(
         if (binding is not { RealtimeEnabled: true })
             return null;
         string? retainedCorpusId = null;
-        return new(TimeSpan.FromMinutes(binding.MaximumRealtimeDurationMinutes), SearchAsync,
+        return new(SearchAsync,
             (passages, token) => RevalidateAsync(tenantId, definition, binding, includePrivate, () => retainedCorpusId, passages, token))
         {
             RetentionPolicyId = DocumentPreparationIdentity.Digest(

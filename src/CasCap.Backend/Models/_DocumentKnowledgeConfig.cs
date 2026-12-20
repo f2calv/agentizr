@@ -75,10 +75,6 @@ public sealed record DocumentKnowledgeBindingConfig : IValidatableObject
     /// <summary>Gets whether an explicitly allowlisted realtime call may retrieve document evidence.</summary>
     public bool RealtimeEnabled { get; init; }
 
-    /// <summary>Gets the maximum lifetime of a realtime call carrying retrieved evidence.</summary>
-    [Range(1, 30)]
-    public int MaximumRealtimeDurationMinutes { get; init; } = 10;
-
     /// <inheritdoc/>
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {

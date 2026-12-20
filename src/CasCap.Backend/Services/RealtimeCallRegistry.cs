@@ -78,7 +78,7 @@ internal sealed class RealtimeCallRegistry(
             _calls.TryRemove(call.CallId, out _);
             throw;
         }
-        call.Start();
+        call.Start(this);
         _completions[call.CallId] = CompleteAsync(call);
         return true;
     }
@@ -149,6 +149,7 @@ internal sealed class RealtimeCallRegistry(
         RealtimeCallRecord observed, RealtimeLifecycleRequest request, CancellationToken cancellationToken)
     {
         var record = observed;
+        var retry = observed.Lifecycle?.Rejected == true;
         while (record is { Status: RealtimeCallStatus.Active, Lifecycle: { } state }
             && record.OwnerId == observed.OwnerId && state.CallerId == observed.Lifecycle?.CallerId
             && timeProvider.GetUtcNow() < state.DeadlineUtc)
@@ -157,13 +158,28 @@ internal sealed class RealtimeCallRegistry(
                 throw new ArgumentOutOfRangeException(nameof(request));
             if (state.Applied == request)
                 return new() { AppliedSequence = request.Sequence, Muted = state.Muted };
-            var next = state.Enqueue(request);
+            RealtimeLifecycleState next;
+            try
+            {
+                next = state.Enqueue(request);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new RealtimeControlConflictException(ex.Message);
+            }
+            if (state.Rejected)
+            {
+                if (!retry)
+                    throw new RealtimeControlConflictException("Provider rejected the control.");
+                next = next with { Rejected = false, Dispatched = false };
+            }
+            retry = false;
             if (next != state)
                 await store.TryUpdateLifecycleAsync(record, next, cancellationToken);
             await Task.Delay(TimeSpan.FromMilliseconds(100), timeProvider, cancellationToken);
             record = await store.GetAsync(observed.TenantId, observed.AgentName, observed.CallId, cancellationToken);
         }
-        throw new InvalidOperationException("The call is no longer available for control.");
+        throw new RealtimeControlConflictException("The call is no longer available for control.");
     }
 
     /// <summary>Claims the next control for the sideband owner independently of lease maintenance.</summary>
@@ -179,6 +195,11 @@ internal sealed class RealtimeCallRegistry(
             ? record with { Lifecycle = claimed, LifecycleRevision = record.LifecycleRevision + 1 }
             : null;
     }
+
+    internal Task<bool> RejectControlAsync(RealtimeCallRecord claim, CancellationToken cancellationToken) =>
+        claim.OwnerId == OwnerId && claim.Lifecycle is { Dispatched: true } state
+            ? store.TryUpdateLifecycleAsync(claim, state with { Rejected = true }, cancellationToken)
+            : Task.FromResult(false);
 
     /// <summary>Confirms a dispatched control only if the owner and pending operation still match.</summary>
     internal Task<bool> ConfirmControlAsync(RealtimeCallRecord claim, CancellationToken cancellationToken) =>

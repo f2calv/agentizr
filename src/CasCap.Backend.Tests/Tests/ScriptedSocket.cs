@@ -19,6 +19,8 @@ internal sealed class ScriptedSocket(string[] messages, Action<int>? beforeRecei
     /// <summary>Gets the clock advances keyed by zero-based message index.</summary>
     public Dictionary<int, TimeSpan> Delays { get; } = [];
 
+    public Func<int, CancellationToken, Task>? WaitBeforeReceiveAsync { get; init; }
+
     public override WebSocketCloseStatus? CloseStatus => WebSocketCloseStatus.NormalClosure;
     public override string? CloseStatusDescription => null;
     public override WebSocketState State => WebSocketState.Open;
@@ -30,17 +32,19 @@ internal sealed class ScriptedSocket(string[] messages, Action<int>? beforeRecei
     public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
         Task.CompletedTask;
 
-    public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
+    public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (WaitBeforeReceiveAsync is not null)
+            await WaitBeforeReceiveAsync(_next, cancellationToken);
         beforeReceive?.Invoke(_next);
         if (Delays.TryGetValue(_next, out var delay))
             Clock.Advance(delay);
         cancellationToken.ThrowIfCancellationRequested();
         if (_next == messages.Length)
-            return Task.FromResult(new WebSocketReceiveResult(0, WebSocketMessageType.Close, true));
+            return new WebSocketReceiveResult(0, WebSocketMessageType.Close, true);
         var count = Encoding.UTF8.GetBytes(messages[_next++], buffer.AsSpan());
-        return Task.FromResult(new WebSocketReceiveResult(count, WebSocketMessageType.Text, true));
+        return new WebSocketReceiveResult(count, WebSocketMessageType.Text, true);
     }
 
     public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
