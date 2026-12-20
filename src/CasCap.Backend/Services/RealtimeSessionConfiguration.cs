@@ -44,7 +44,8 @@ internal static class RealtimeSessionConfiguration
             : definition.Agent.Instructions + "\n\n" + RealtimeKnowledgeSession.Instructions;
         if (negotiated)
             session["instructions"] = session["instructions"]!.GetValue<string>()
-                + "\nLifecycle notices are private context, never answers. Keep the exercise. Do not greet, recap, speak, grade or call tools because of them.";
+                + "\nLifecycle notices are private context, never answers. Keep the exercise. Do not greet, recap, speak, grade or call tools because of them."
+                + " After endingSoon, finish the current exercise if possible and start no new exercise. Never announce expiry.";
         session["output_modalities"] = new JsonArray("audio");
         session["audio"] = new JsonObject
         {

@@ -3,6 +3,14 @@ namespace CasCap.AgentRuntime.Contracts.V1;
 /// <summary>Reports configured realtime policy for the active agent, not provider or session health.</summary>
 public sealed record RealtimeCapabilitiesResponse
 {
+    /// <summary>Gets the retention terms that require fresh opt-in.</summary>
+    public const string NoAgeExpiry = "noAgeExpiry";
+
+    /// <summary>Gets whether the checked reference is eligible, absent for ordinary previews.</summary>
+    /// <example>false</example>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ResumeEligible { get; init; }
+
     /// <summary>Gets whether the agent is configured for realtime voice.</summary>
     /// <example>true</example>
     public required bool VoiceEnabled { get; init; }

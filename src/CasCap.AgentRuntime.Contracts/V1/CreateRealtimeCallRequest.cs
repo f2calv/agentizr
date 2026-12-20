@@ -7,7 +7,7 @@ public sealed record CreateRealtimeCallRequest
     [Required, MinLength(1), MaxLength(65_536)]
     public required string SdpOffer { get; init; }
 
-    /// <summary>Gets whether completed voice transcripts may be retained for twenty-four hours for resumption.</summary>
+    /// <summary>Gets whether bounded voice text may be retained under the explicitly accepted lifetime.</summary>
     /// <example>false</example>
     public bool RetainConversation { get; init; }
 

@@ -261,6 +261,7 @@ public sealed class RealtimeCallProtocolTests : IAsyncLifetime
             VoiceEnabled = voice,
             KnowledgeToolsEnabled = knowledge,
             RetentionAllowed = retention,
+            RetentionLifetime = "noAgeExpiry",
         }, result);
         Assert.Equal(before, _factory.Handler.RequestCount);
     }
@@ -272,6 +273,43 @@ public sealed class RealtimeCallProtocolTests : IAsyncLifetime
         using var response = await httpClient.GetAsync(
             "/api/v1/agents/missing-agent/realtime/capabilities", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ResumeCheck_MissingContextDoesNotStartACall()
+    {
+        using var client = _factory.CreateClient();
+        var before = _factory.Handler.RequestCount;
+        using var response = await client.PostAsJsonAsync("/api/v1/agents/tutor/realtime/resume-check",
+            new { conversationId = Guid.NewGuid() }, TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var preview = await response.Content.ReadFromJsonAsync<RealtimeCapabilitiesResponse>(TestContext.Current.CancellationToken);
+        Assert.False(preview!.ResumeEligible);
+        Assert.Equal("noAgeExpiry", preview.RetentionLifetime);
+        Assert.Equal(before, _factory.Handler.RequestCount);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("24h", null)]
+    [InlineData("noAgeExpiry", "stale")]
+    public async Task RetainedCall_RequiresCurrentTermsAndPolicy(string? lifetime, string? revision)
+    {
+        using var configured = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options => options.Filters.Add(new DelegatedLogin()))));
+        using var http = configured.CreateClient();
+        var before = _factory.Handler.RequestCount;
+        using var response = await http.PostAsJsonAsync("/api/v1/agents/tutor/realtime/calls",
+            new CreateRealtimeCallRequest
+            {
+                SdpOffer = Offer,
+                RetainConversation = true,
+                RetentionLifetime = lifetime,
+                PolicyRevision = revision,
+            }, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(before, _factory.Handler.RequestCount);
     }
 
     [Fact]

@@ -23,6 +23,17 @@ public sealed class RealtimeCallsController(RealtimeCallService realtimeCallSvc)
             ? TypedResults.Ok(capabilities)
             : TypedResults.NotFound();
 
+    /// <summary>Checks the current caller's eligibility without locking or opening a conversation.</summary>
+    [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeResumeCheck, Name = "CheckRealtimeResumeV1")]
+    [EndpointSummary("Checks saved conversation eligibility and current voice policy")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<Results<Ok<RealtimeCapabilitiesResponse>, NotFound>> CheckResumeAsync(
+        string agentName, [FromBody] RealtimeResumeCheckRequest request, CancellationToken cancellationToken) =>
+        await realtimeCallSvc.GetCapabilitiesAsync(agentName, cancellationToken, User, request.ConversationId) is { } preview
+            ? TypedResults.Ok(preview)
+            : TypedResults.NotFound();
+
     /// <summary>Exchanges a WebRTC SDP offer for an answer; the runtime controls the call until it ends.</summary>
     [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeCalls, Name = "CreateRealtimeCallV1")]
     [EndpointSummary("Starts a brokered realtime voice call from an SDP offer")]

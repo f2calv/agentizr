@@ -20,11 +20,35 @@ internal sealed class RealtimeConversationLease(
     /// <summary>Gets the retained bounded text context.</summary>
     public RealtimeConversation Conversation { get; } = conversation;
 
+    private readonly DateTimeOffset? _previous = conversation.LastSpeechUtc ?? conversation.PreviousEndUtc;
+    private DateTimeOffset? _speech;
+    private readonly Dictionary<string, DateTimeOffset> _inputStops = [];
+    internal bool Resuming { get; init; }
+    internal long? GapMilliseconds(DateTimeOffset connected) => RealtimeConversation.GapMilliseconds(connected, _previous);
+
+    internal void InputStopped(string id)
+    {
+        if (_inputStops.Count >= 40)
+            _inputStops.Remove(_inputStops.Keys.First());
+        _inputStops.TryAdd(id, timeProvider.GetUtcNow());
+    }
+
+    internal void PlaybackEnded() => _speech = timeProvider.GetUtcNow();
+
+    internal async Task FinishAsync(DateTimeOffset ended, CancellationToken token)
+    {
+        Conversation.PreviousEndUtc = ended;
+        Conversation.LastSpeechUtc = _speech;
+        await stateStore.WriteAsync(agentName, sessionId, key, Conversation, token);
+    }
+
     /// <summary>Persists one completed transcript while still owning the exact connection-bound lock.</summary>
     public async Task RecordAsync(string itemId, string role, string text, CancellationToken cancellationToken)
     {
         Conversation.Record(itemId, role, text);
-        Conversation.ExpiresAt = timeProvider.GetUtcNow() + RealtimeConversationStore.Retention;
+        if (role == "user" && _inputStops.Remove(itemId, out var stop) && !string.IsNullOrWhiteSpace(text)
+            && (_speech is null || stop > _speech))
+            _speech = stop;
         await stateStore.WriteAsync(agentName, sessionId, key, Conversation, cancellationToken);
     }
 
@@ -32,7 +56,6 @@ internal sealed class RealtimeConversationLease(
     public async Task TruncateAsync(string itemId, CancellationToken cancellationToken)
     {
         Conversation.Truncate(itemId);
-        Conversation.ExpiresAt = timeProvider.GetUtcNow() + RealtimeConversationStore.Retention;
         await stateStore.WriteAsync(agentName, sessionId, key, Conversation, cancellationToken);
     }
 

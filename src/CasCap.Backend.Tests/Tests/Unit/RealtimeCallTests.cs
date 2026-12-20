@@ -33,6 +33,7 @@ public sealed class RealtimeCallTests
             TimeProvider = socket.Clock,
             MaximumDuration = TimeSpan.FromMinutes(1),
             DeadlineUtc = origin.AddMinutes(1),
+            Lifecycle = new("caller", "1", null, origin.AddMinutes(1), "provider"),
         };
         var dispatcher = new RealtimeToolDispatcher([], TimeSpan.FromSeconds(5), NullLogger.Instance);
         await using var call = new RealtimeCallSession(options, null!, dispatcher, [], NullLogger.Instance);
@@ -40,8 +41,13 @@ public sealed class RealtimeCallTests
         call.ArmDeadline();
         await call.ReceiveAsync(socket, TestContext.Current.CancellationToken);
         Assert.Equal(origin.AddSeconds(20), call.DeadlineUtc);
+        await call.WarnIfDueAsync(socket, TestContext.Current.CancellationToken);
+        await call.WarnIfDueAsync(socket, TestContext.Current.CancellationToken);
+        var notice = Assert.Single(socket.Sent);
+        Assert.Equal("system", notice["item"]!["role"]!.GetValue<string>());
+        Assert.Contains("endingSoon", notice.ToJsonString());
         socket.Clock.Advance(TimeSpan.FromSeconds(15));
-        call.RequestEnd(RealtimeCallEndReason.ClientRequested);
+        call.RequestEnd(RealtimeCallEndReason.Inactivity);
         socket.Clock.Advance(TimeSpan.FromMinutes(1));
         var summary = call.CreateSummary();
         Assert.Equal(RealtimeCallEndReason.MaximumDuration, summary.EndReason);

@@ -42,6 +42,9 @@ public static class AgentRuntimeRoutes
     /// <summary>Gets the route for inspecting the active agent's realtime capabilities.</summary>
     public const string RealtimeCapabilities = "/realtime/capabilities";
 
+    /// <summary>Checks a caller-scoped conversation without opening media.</summary>
+    public const string RealtimeResumeCheck = "/realtime/resume-check";
+
     /// <summary>Gets the route for ending one realtime voice call.</summary>
     public const string RealtimeCall = "/realtime/calls/{callId}";
 

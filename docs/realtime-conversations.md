@@ -35,9 +35,14 @@ definition changes can affect offset-based listings.
 `POST /api/v1/agents/{agentName}/realtime/calls` accepts the existing `sdpOffer`, an opt-in
 `retainConversation` boolean (default false) and an optional `conversationId` GUID from an earlier
 response. A retained new call returns a new conversation reference; Resume submits that reference
-with retention enabled. Call IDs remain distinct and continue to identify hang-up requests.
+with retention enabled. Both require fresh opt-in to `retentionLifetime: "noAgeExpiry"`.
+Call IDs remain distinct and continue to identify hang-up requests.
 
-The endpoint returns an explicit 409 for unavailable retention, missing/expired/foreign history,
+`POST /api/v1/agents/{agentName}/realtime/resume-check` takes only `conversationId` in
+the JSON body. It returns the current capabilities with `resumeEligible`, without locking
+or updating the conversation. Creation checks access again and takes the exclusive lock.
+
+Call creation returns an explicit 409 for stale terms, unavailable retention, missing/foreign history,
 definition changes, overlapping use or a conversation reference submitted without retention.
 Ordinary calls retain their existing contract, including 403 for a private knowledge call without
 its additional search grant. Retention requires PostgreSQL plus authenticated issuer and user claims;
@@ -47,8 +52,8 @@ Retained setup waits up to twenty seconds for `session.updated` and acknowledgem
 replayed item before returning SDP. Provider rejection, control loss or a readiness timeout ends
 the new call and reports failure, never success with silently missing history.
 
-The typed client's `CreateRealtimeCallAsync` has optional `conversationId` and
-`retainConversation` arguments after its existing cancellation token. Real SDP offers must come
+Use the typed client's `CreateRealtimeCallRequest` overload to supply the accepted terms.
+Older requests without them can still start non-retained calls. Real SDP offers must come
 from the client's media engine; a standalone REST-client example is intentionally deferred rather
 than documenting a synthetic offer as a successful call.
 
@@ -83,7 +88,7 @@ version, never the text-session codec, snapshots or text history.
 - A call-owned scope captures the tenant before the HTTP setup request ends.
 - Replay is refused after a definition version change; current instructions and allowlists cannot
   accidentally inherit incompatible previous context.
-- Voice reads bypass Redis, so expiry does not leave a cached transcript projection behind.
+- Voice reads bypass Redis and check the durable projection directly.
 
 Conversation text uses the existing state schema. The document-policy migration adds only
 access/retention fields to document metadata. Existing call records continue to store usage and
@@ -103,11 +108,11 @@ assistant messages; functions, tool results and credentials are never replayed o
 GA assistant text uses `output_text`, as specified by the
 [Azure migration guide](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/realtime-audio-preview-api-migration-guide).
 
-Expiry is 24 hours from the last retained utterance or interruption; merely reopening a conversation
-does not extend it. Expired history is immediately unusable. The existing call-maintenance service
-checks live storage once per minute and deletes expired voice rows in batches of at most 100,
-skipping rows held by an active owner. A stopped service, database outage or backlog delays physical
-deletion, not the resume expiry check. Backups follow the operator's separate backup retention.
+Retained text has no age-based expiry. The previous speech end and call end let a negotiated
+Resume convey time away privately, falling back to call end when speech timing is unavailable.
+Neither private lifecycle notices nor local prompts are replayed. The final-minute notice asks
+the tutor to wrap up silently without delaying the hard stop. Call leases and ended-summary
+cleanup remain independent. Backups follow the operator's separate backup retention.
 Do not treat this feature as an unlimited transcript archive.
 
 ## Knowledge Boundary
@@ -137,8 +142,8 @@ history from being replayed and ends a retained call at the next checked event b
 retention does not resurrect old conversations. These checks cannot recall text already sent to
 the voice provider.
 
-Policy changes do not immediately delete stored text; the existing 24-hour expiry and cleanup
-remain in force. Conversations created under the previous collection-only retention identity
+Policy changes can prevent replay but do not delete stored text.
+Conversations created under the previous collection-only retention identity
 cannot be resumed. Existing indexed documents remain usable through the protected search path.
 
 ## Verification
@@ -146,7 +151,7 @@ cannot be resumed. Existing indexed documents remain usable through the protecte
 - `RealtimeConversationTests`: offline order, deduplication, bounded context, interruption removal,
   serialization and authenticated-caller key separation.
 - `RealtimeConversationStoreTests`: isolated PostgreSQL persistence across scopes, tenant/agent/
-  user isolation, connection-bound overlap refusal, definition mismatch, exact expiry and cleanup;
+  user isolation, connection-bound overlap refusal, definition mismatch and resumption after seven days;
   a scripted WebSocket verifies provider acknowledgement and history rejection.
 - `RealtimeCallProtocolTests`: HTTP 409 before provider contact for unavailable retention, plus
   existing ordinary-call and knowledge-permission behaviour.

@@ -40,7 +40,7 @@ public sealed class RealtimeConversationStoreTests(PostgreSqlFixture postgres) :
     }
 
     [Fact]
-    public async Task Resume_ExpiresAtExactlyTwentyFourHoursAndPurgeDeletesOnlyExpiredVoiceState()
+    public async Task Resume_PreservesBoundedTextAndTimingAcrossDaysWithoutTakingAPreviewLock()
     {
         var clock = new VoiceClock();
         await using var services = CreateServices(clock);
@@ -58,13 +58,47 @@ public sealed class RealtimeConversationStoreTests(PostgreSqlFixture postgres) :
         await using (var resumed = await store.OpenAsync(tenant, "tutor", "v1", caller, id, Token))
             Assert.NotNull(resumed);
         clock.Advance(TimeSpan.FromTicks(1));
-        Assert.Null(await store.OpenAsync(tenant, "tutor", "v1", caller, id, Token));
-
-        await using var fresh = await store.OpenAsync(tenant, "tutor", "v1", caller, null, Token);
-        Assert.NotNull(fresh);
-        await store.PurgeAsync(Token);
+        await using (var resumed = await store.OpenAsync(tenant, "tutor", "v1", caller, id, Token))
+        {
+            Assert.NotNull(resumed);
+            Assert.True(await store.CanResumeAsync(tenant, "tutor", "v1", caller, id, null, Token));
+            Assert.False(await store.CanResumeAsync(tenant, "tutor", "v1", Caller("other"), id, null, Token));
+            Assert.False(await store.CanResumeAsync(tenant, "tutor", "v2", caller, id, null, Token));
+            await resumed.FinishAsync(clock.GetUtcNow(), Token);
+        }
+        clock.Advance(TimeSpan.FromDays(7));
+        await using var later = await CreateStore(services, clock).OpenAsync(tenant, "tutor", "v1", caller, id, Token);
+        Assert.NotNull(later);
+        Assert.Single(later.Conversation.Replay());
+        Assert.Equal(604800000L, later.GapMilliseconds(clock.GetUtcNow()));
         await using var db = await postgres.DbContextFactory.CreateDbContextAsync(Token);
         Assert.Equal(1, await db.AgentStates.CountAsync(state => state.TenantId == tenant, Token));
+    }
+
+    [Fact]
+    public async Task Resume_UsesConfirmedSpeechNotNoiseOrLateTranscription()
+    {
+        var clock = new VoiceClock();
+        await using var services = CreateServices(clock);
+        var store = CreateStore(services, clock);
+        var tenant = Guid.NewGuid().ToString("N");
+        var caller = Caller("synthetic-owner");
+        Guid id;
+        await using (var first = await store.OpenAsync(tenant, "tutor", "v1", caller, null, Token))
+        {
+            Assert.NotNull(first);
+            id = first.Id;
+            first.InputStopped("answer");
+            clock.Advance(TimeSpan.FromSeconds(60));
+            first.InputStopped("noise");
+            await first.RecordAsync("answer", "user", "Synthetic answer", Token);
+            clock.Advance(TimeSpan.FromSeconds(30));
+            await first.FinishAsync(clock.GetUtcNow(), Token);
+        }
+        clock.Advance(TimeSpan.FromSeconds(210));
+        await using var resumed = await store.OpenAsync(tenant, "tutor", "v1", caller, id, Token);
+        Assert.NotNull(resumed);
+        Assert.Equal(300000L, resumed.GapMilliseconds(clock.GetUtcNow()));
     }
 
     [Fact]
@@ -106,6 +140,8 @@ public sealed class RealtimeConversationStoreTests(PostgreSqlFixture postgres) :
         }
 
         Assert.Null(await store.OpenAsync(tenant, "tutor", "v1", caller, id, Token, "reference-policy-v2"));
+        Assert.False(await store.CanResumeAsync(tenant, "tutor", "v1", caller, id, "reference-policy-v2", Token));
+        Assert.True(await store.CanResumeAsync(tenant, "tutor", "v1", caller, id, policy, Token));
         Assert.Null(await store.OpenAsync(tenant, "tutor", "v1", caller, id, Token));
         await using var resumed = await store.OpenAsync(tenant, "tutor", "v1", caller, id, Token, policy);
         Assert.NotNull(resumed);

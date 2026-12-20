@@ -68,7 +68,7 @@ public sealed class RealtimeCallService
 
     /// <summary>Reads realtime policy for the active tenant-scoped agent without starting a call.</summary>
     public async ValueTask<RealtimeCapabilitiesResponse?> GetCapabilitiesAsync(
-        string agentName, CancellationToken cancellationToken, ClaimsPrincipal? caller = null)
+        string agentName, CancellationToken cancellationToken, ClaimsPrincipal? caller = null, Guid? conversationId = null)
     {
         var definition = await definitionStore.GetAsync(agentName, cancellationToken);
         if (definition is null)
@@ -78,16 +78,29 @@ public sealed class RealtimeCallService
         var knowledgeToolsEnabled = voiceEnabled && definition.Realtime is { } realtime && HasKnowledgeTools(realtime);
         var knowledge = knowledgeToolsEnabled ? CreateKnowledgeSession(definition, caller) : null;
         var identity = McpCallerIdentity.Create(tenantContext.TenantId, caller);
+        var corpus = knowledge?.CaptureRetentionCorpusAsync is { } capture ? await capture(cancellationToken) : null;
+        var allowed = voiceEnabled && (!knowledgeToolsEnabled || corpus is not null);
+        bool? eligible = null;
+        if (conversationId is { } id)
+            eligible = allowed && identity is not null && (!knowledgeToolsEnabled || knowledge is not null
+                && await CanUseKnowledgeAsync(caller!, knowledge, cancellationToken) && await knowledge.IsCurrentAsync(cancellationToken))
+                && await serviceProvider.GetRequiredService<RealtimeConversationStore>().CanResumeAsync(
+                    tenantContext.TenantId, agentName, definition.Version, caller, id, RetentionIdentity(knowledge, corpus), cancellationToken);
         return new()
         {
+            ResumeEligible = eligible,
+            RetentionLifetime = RealtimeCapabilitiesResponse.NoAgeExpiry,
             Lifecycle = voiceEnabled && identity is not null && definition.Realtime is { ProviderMaximumSeconds: not null } reviewed
                 ? Preview(reviewed, definition.Version, identity, agentName) : null,
             VoiceEnabled = voiceEnabled,
             KnowledgeToolsEnabled = knowledgeToolsEnabled,
-            RetentionAllowed = voiceEnabled && (!knowledgeToolsEnabled
-                || knowledge?.CaptureRetentionCorpusAsync is { } capture && await capture(cancellationToken) is not null),
+            RetentionAllowed = allowed,
         };
     }
+
+    private static string? RetentionIdentity(RealtimeKnowledgeSession? knowledge, string? corpus) =>
+        corpus is null ? knowledge?.RetentionPolicyId
+            : DocumentPreparationIdentity.Digest("voice-reference-corpus-v1", knowledge?.RetentionPolicyId, corpus);
 
     private static bool HasKnowledgeTools(AgentRealtimeConfig realtime) =>
         realtime.Tools.Contains(RealtimeKnowledgeSession.ToolName, StringComparer.Ordinal);
@@ -144,7 +157,9 @@ public sealed class RealtimeCallService
         if (negotiated && (callerId is null || policy is null || request.LifecycleVersion != policy.Version
             || request.PolicyRevision != policy.PolicyRevision))
             return new() { IsConversationUnavailable = true };
-        if (request.RetentionLifetime is not null)
+        if (retainConversation
+            ? callerId is null || request.RetentionLifetime != RealtimeCapabilitiesResponse.NoAgeExpiry
+            : request.RetentionLifetime is not null)
             return new() { IsConversationUnavailable = true };
         if (policy is null && (realtime.MandatoryLimitsOnly || realtime.ServiceMaximumSeconds.HasValue))
             return new() { IsProviderUnavailable = true };
@@ -192,16 +207,15 @@ public sealed class RealtimeCallService
             RealtimeConversationLease? conversation = null;
             if (retainConversation)
             {
-                var retentionIdentity = knowledge?.RetentionPolicyId;
-                if (retentionCorpus is not null)
-                    retentionIdentity = DocumentPreparationIdentity.Digest("voice-reference-corpus-v1",
-                        retentionIdentity, retentionCorpus);
+                var retentionIdentity = RetentionIdentity(knowledge, retentionCorpus);
                 conversation = await serviceProvider.GetRequiredService<RealtimeConversationStore>().OpenAsync(
                     tenantContext.TenantId, agentName, definition.Version, caller, conversationId, cancellationToken,
                     retentionIdentity);
                 if (conversation is null)
                     return new() { IsConversationUnavailable = true };
                 toolLeases.Add(conversation);
+                if (conversation.Resuming && !conversation.Conversation.Replay().Any())
+                    return new() { IsConversationUnavailable = true };
             }
             var tools = await LoadToolsAsync(definition, realtime, toolLeases, logger, cancellationToken, knowledge,
                 callerId);
@@ -287,6 +301,10 @@ public sealed class RealtimeCallService
                     ToolActivityEnabled = activity is not null,
                 },
             };
+        }
+        catch (CasCap.Exceptions.AgentSessionConflictException)
+        {
+            return new() { IsConversationUnavailable = true };
         }
         catch (HttpRequestException ex)
         {

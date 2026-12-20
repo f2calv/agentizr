@@ -6,6 +6,10 @@ public interface IAgentRuntimeClient
     /// <summary>Gets the caller's current voice policy, or null for an unavailable agent.</summary>
     public Task<RealtimeCapabilitiesResponse?> GetRealtimeCapabilitiesAsync(string agentName, CancellationToken cancellationToken);
 
+    /// <summary>Checks a retained reference and returns the current call policy.</summary>
+    public Task<RealtimeCapabilitiesResponse?> CheckRealtimeResumeAsync(
+        string agentName, Guid conversationId, CancellationToken cancellationToken);
+
     /// <summary>Starts a call with the reviewed policy revision and optional retention consent.</summary>
     public Task<RealtimeCallResponse?> CreateRealtimeCallAsync(
         string agentName, CreateRealtimeCallRequest request, CancellationToken cancellationToken);
