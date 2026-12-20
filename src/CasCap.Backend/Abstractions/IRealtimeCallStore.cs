@@ -32,7 +32,8 @@ internal interface IRealtimeCallStore
     /// Marks an active call owned by the tenant and agent as ending and returns its record, or <see langword="null"/>
     /// for an unknown or foreign call.
     /// </summary>
-    public Task<RealtimeCallRecord?> RequestEndAsync(string tenantId, string agentName, string callId, CancellationToken cancellationToken);
+    public Task<RealtimeCallRecord?> RequestEndAsync(
+        string tenantId, string agentName, string callId, CancellationToken cancellationToken, RealtimeLifecycleState? ending = null);
 
     /// <summary>Gets a call owned by the tenant and agent, or <see langword="null"/>.</summary>
     public Task<RealtimeCallRecord?> GetAsync(string tenantId, string agentName, string callId, CancellationToken cancellationToken);

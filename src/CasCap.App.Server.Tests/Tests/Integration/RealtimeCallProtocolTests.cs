@@ -28,6 +28,56 @@ public sealed class RealtimeCallProtocolTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task End_OnlyNegotiatedOwnerCanRequestInactivityAndRepeatedDeletesReturnSettlement()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new InMemoryRealtimeCallStore();
+        using var configured = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IRealtimeCallStore>(store);
+            services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options => options.Filters.Add(new DelegatedLogin()));
+        }));
+        using var http = configured.CreateClient();
+        var now = DateTimeOffset.UtcNow;
+        var record = new RealtimeCallRecord
+        {
+            CallId = "quiet",
+            TenantId = "default",
+            AgentName = "tutor",
+            OwnerId = "remote",
+            ProviderName = "realtime",
+            Endpoint = new("https://example.com"),
+            ProviderCallId = "provider",
+            StartedAt = now.AddMinutes(-2),
+            LeaseExpiresAt = now.AddMinutes(1),
+            Status = RealtimeCallStatus.Active,
+            Lifecycle = new(McpCallerIdentity.Create("default", DelegatedLogin.Login)!, "v1", null, now.AddMinutes(5), "provider"),
+        };
+        await store.AddAsync(record, token);
+        await store.AddAsync(record with { CallId = "legacy", Lifecycle = null }, token);
+        await store.AddAsync(record with { CallId = "foreign", Lifecycle = record.Lifecycle with { CallerId = "other" } }, token);
+        const string path = "/api/v1/agents/tutor/realtime/calls/";
+        using var invalid = await http.DeleteAsync(path + "quiet?reason=MaximumDuration", token);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var legacy = await http.DeleteAsync(path + "legacy?reason=Inactivity", token);
+        Assert.Equal(HttpStatusCode.Conflict, legacy.StatusCode);
+        using var foreign = await http.DeleteAsync(path + "foreign?reason=Inactivity", token);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        using var pending = await http.DeleteAsync(path + "quiet?reason=Inactivity", token);
+        Assert.Equal(HttpStatusCode.Accepted, pending.StatusCode);
+        using var duplicate = await http.DeleteAsync(path + "quiet", token);
+        Assert.Equal(HttpStatusCode.Accepted, duplicate.StatusCode);
+        var ending = await store.GetAsync("default", "tutor", "quiet", token);
+        Assert.Equal(RealtimeCallEndReason.Inactivity, ending!.ResolveEnd(now));
+        Assert.Equal(RealtimeCallEndReason.MaximumDuration, ending.ResolveEnd(now.AddMinutes(5)));
+        var summary = new RealtimeCallSummaryResponse { EndReason = RealtimeCallEndReason.Inactivity, DurationSeconds = 120, Usage = new() };
+        await store.CompleteAsync("quiet", summary, now, token, ownerId: "remote");
+        var client = new AgentRuntimeClient(http);
+        Assert.Equal(summary, await client.EndInactiveRealtimeCallAsync("tutor", "quiet", token));
+        Assert.Equal(summary, await client.EndRealtimeCallAsync("tutor", "quiet", token));
+    }
+
+    [Fact]
     public async Task Lifecycle_SummaryPollDoesNotEndCallOrExposeOtherLogins()
     {
         var token = TestContext.Current.CancellationToken;

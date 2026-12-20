@@ -311,11 +311,24 @@ public sealed class RealtimeCallService
     /// Ends an active call owned by the tenant and agent, or reports how a recently ended one ended; returns
     /// <see langword="null"/> for an unknown or expired call.
     /// </summary>
-    public async Task<RealtimeCallSummaryResponse?> EndAsync(
-        string agentName, string callId, CancellationToken cancellationToken, ClaimsPrincipal? caller = null)
+    internal async Task<(int Status, RealtimeCallSummaryResponse? Summary)> EndAsync(
+        string agentName, string callId, CancellationToken cancellationToken, ClaimsPrincipal caller, string? reason)
     {
+        if (reason is not (null or nameof(RealtimeCallEndReason.Inactivity)))
+            return (400, null);
         var tenant = tenantContext.TenantId;
-        return await registry.EndAsync(tenant, agentName, callId, cancellationToken, McpCallerIdentity.Create(tenant, caller));
+        try
+        {
+            if (await registry.EndAsync(tenant, agentName, callId, cancellationToken,
+                McpCallerIdentity.Create(tenant, caller), reason is not null) is { } summary)
+                return (200, summary);
+        }
+        catch (RealtimeControlConflictException)
+        {
+            return (409, null);
+        }
+        var result = await GetSummaryAsync(agentName, callId, caller, cancellationToken);
+        return (result.Found ? result.Summary is null ? 202 : 200 : 404, result.Summary);
     }
 
     /// <summary>Submits a change for the authenticated owner of a negotiated call.</summary>

@@ -94,12 +94,14 @@ internal sealed class PostgresRealtimeCallStore(IDbContextFactory<AgentRuntimeDb
 
     /// <inheritdoc/>
     public async Task<RealtimeCallRecord?> RequestEndAsync(
-        string tenantId, string agentName, string callId, CancellationToken cancellationToken)
+        string tenantId, string agentName, string callId, CancellationToken cancellationToken, RealtimeLifecycleState? ending = null)
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        var json = ending is null ? null : JsonSerializer.Serialize(ending, JsonOptions);
         await context.RealtimeCalls
             .Where(call => call.Id == callId && call.TenantId == tenantId && call.AgentName == agentName && call.Status == Active)
-            .ExecuteUpdateAsync(set => set.SetProperty(call => call.Status, Ending), cancellationToken);
+            .ExecuteUpdateAsync(set => set.SetProperty(call => call.Status, Ending)
+                .SetProperty(call => call.LifecycleJson, call => json ?? call.LifecycleJson), cancellationToken);
         return await FindAsync(context, tenantId, agentName, callId, cancellationToken);
     }
 
@@ -126,7 +128,7 @@ internal sealed class PostgresRealtimeCallStore(IDbContextFactory<AgentRuntimeDb
             // Fenced on the observed owner and lease, so a concurrent claim or renewal wins and this one is skipped.
             var updated = await context.RealtimeCalls
                 .Where(call => call.Id == candidate.Id && call.OwnerId == candidate.OwnerId
-                    && call.LeaseExpiresAtUtc == candidate.LeaseExpiresAtUtc && call.Status != Ended)
+                    && call.LeaseExpiresAtUtc == candidate.LeaseExpiresAtUtc && call.Status == candidate.Status)
                 .ExecuteUpdateAsync(set => set
                     .SetProperty(call => call.OwnerId, claimantId)
                     .SetProperty(call => call.LeaseExpiresAtUtc, claimExpiresAt), cancellationToken);

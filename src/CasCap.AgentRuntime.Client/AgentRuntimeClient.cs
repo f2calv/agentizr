@@ -254,17 +254,30 @@ public sealed class AgentRuntimeClient(HttpClient httpClient) : IAgentRuntimeCli
     }
 
     /// <inheritdoc/>
-    public async Task<RealtimeCallSummaryResponse?> EndRealtimeCallAsync(
+    public Task<RealtimeCallSummaryResponse?> EndInactiveRealtimeCallAsync(
+        string agentName, string callId, CancellationToken cancellationToken) =>
+        EndCallAsync(agentName, callId, true, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<RealtimeCallSummaryResponse?> EndRealtimeCallAsync(
         string agentName,
         string callId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) => EndCallAsync(agentName, callId, false, cancellationToken);
+
+    private async Task<RealtimeCallSummaryResponse?> EndCallAsync(
+        string agentName, string callId, bool inactivity, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(callId);
         using var request = new HttpRequestMessage(
             HttpMethod.Delete,
             BuildPath(agentName, AgentRuntimeRoutes.RealtimeCall)
-                .Replace("{callId}", Uri.EscapeDataString(callId), StringComparison.Ordinal));
+                .Replace("{callId}", Uri.EscapeDataString(callId), StringComparison.Ordinal)
+                + (inactivity ? "?reason=Inactivity" : string.Empty));
         using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.Accepted)
+            return null;
+        if (inactivity)
+            response.EnsureSuccessStatusCode();
         return await ReadResponseAsync<RealtimeCallSummaryResponse>(response, cancellationToken).ConfigureAwait(false);
     }
 

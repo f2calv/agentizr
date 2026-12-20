@@ -58,11 +58,16 @@ public sealed class RealtimeCallsController(RealtimeCallService realtimeCallSvc)
     /// </summary>
     [HttpDelete(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeCall, Name = "EndRealtimeCallV1")]
     [EndpointSummary("Ends a realtime voice call and returns its summary")]
-    public async Task<Results<Ok<RealtimeCallSummaryResponse>, NotFound>> EndAsync(
-        string agentName, string callId, CancellationToken cancellationToken) =>
-        await realtimeCallSvc.EndAsync(agentName, callId, cancellationToken, User) is { } summary
-            ? TypedResults.Ok(summary)
-            : TypedResults.NotFound();
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<Results<Ok<RealtimeCallSummaryResponse>, StatusCodeHttpResult>> EndAsync(
+        string agentName, string callId, [FromQuery] string? reason, CancellationToken cancellationToken)
+    {
+        var (status, summary) = await realtimeCallSvc.EndAsync(agentName, callId, cancellationToken, User, reason);
+        return summary is null ? TypedResults.StatusCode(status) : TypedResults.Ok(summary);
+    }
 
     /// <inheritdoc cref="RealtimeCallService.ControlAsync"/>
     [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeLifecycle, Name = "SubmitRealtimeLifecycleV1")]

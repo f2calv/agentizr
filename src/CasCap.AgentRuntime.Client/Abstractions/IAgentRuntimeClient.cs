@@ -116,8 +116,12 @@ public interface IAgentRuntimeClient
     public Task<RealtimeToolActivityResponse?> GetRealtimeToolActivityAsync(
         string agentName, string callId, CancellationToken cancellationToken);
 
+    /// <summary>Ends an unattended negotiated call. Null indicates pending settlement; poll the summary.</summary>
+    public Task<RealtimeCallSummaryResponse?> EndInactiveRealtimeCallAsync(
+        string agentName, string callId, CancellationToken cancellationToken);
+
     /// <summary>
-    /// Ends a realtime voice call and returns why it ended and what it used, or <see langword="null" /> when the call
+    /// Ends a realtime voice call and returns why it ended and what it used, or <see langword="null" /> when pending or the call
     /// is unknown or its summary has expired. A call the runtime already ended reports its retained summary.
     /// </summary>
     public Task<RealtimeCallSummaryResponse?> EndRealtimeCallAsync(

@@ -711,6 +711,11 @@ summary is kept for ten minutes, so the client's clean-up `DELETE` after media d
 foreign or expired calls return `404`. The end-of-call Information log carries the same token breakdown and
 estimate, which is the durable per-call record; it contains counts only, never transcripts or tool content.
 
+On negotiated calls only, `DELETE` accepts `?reason=Inactivity` after uninterrupted quiet.
+Omit the reason for learner End. A `202` means the owner has not settled the result yet:
+poll `GET /calls/{callId}/summary` within the original hang-up timeout. The first accepted
+request wins unless the mandatory deadline is already due when the owner settles the call.
+
 | Setting | Purpose |
 | --- | --- |
 | `provider` | Tenant provider name in `EntraIdProviders` or `Providers` that authenticates to the realtime resource |

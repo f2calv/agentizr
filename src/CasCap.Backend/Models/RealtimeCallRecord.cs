@@ -62,4 +62,13 @@ internal sealed record RealtimeCallRecord
 
     /// <summary>Gets the shared control revision for conditional updates.</summary>
     public long LifecycleRevision { get; init; }
+
+    internal RealtimeCallEndReason ResolveEnd(DateTimeOffset now)
+    {
+        if (Lifecycle?.DeadlineUtc <= now)
+            return RealtimeCallEndReason.MaximumDuration;
+        if (Status != RealtimeCallStatus.Ending)
+            return RealtimeCallEndReason.ControlLost;
+        return Lifecycle?.Inactivity == true ? RealtimeCallEndReason.Inactivity : RealtimeCallEndReason.ClientRequested;
+    }
 }

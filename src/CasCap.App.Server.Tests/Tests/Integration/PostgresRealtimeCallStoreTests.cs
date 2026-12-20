@@ -56,6 +56,23 @@ public sealed class PostgresRealtimeCallStoreTests(PostgreSqlFixture fixture) : 
     }
 
     [Fact]
+    public async Task Inactivity_FirstEndSurvivesAnotherReplicaAndLeaseClaim()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new PostgresRealtimeCallStore(fixture.DbContextFactory);
+        var now = DateTimeOffset.UtcNow;
+        var record = CreateRecord("owner", now.AddSeconds(-1)) with
+        {
+            Lifecycle = new("caller", "v1", null, now.AddMinutes(5), "provider"),
+        };
+        await store.AddAsync(record, token);
+        await store.RequestEndAsync(record.TenantId, record.AgentName, record.CallId, token, record.Lifecycle with { Inactivity = true });
+        await store.RequestEndAsync(record.TenantId, record.AgentName, record.CallId, token);
+        var claimed = await store.ClaimExpiredAsync("next", now, now.AddSeconds(20), token);
+        Assert.Equal(RealtimeCallEndReason.Inactivity, Assert.Single(claimed, c => c.CallId == record.CallId).ResolveEnd(now));
+    }
+
+    [Fact]
     public async Task ToolActivity_RoundTripsAcrossRegistriesAndFencesLateRenewals()
     {
         var token = TestContext.Current.CancellationToken;

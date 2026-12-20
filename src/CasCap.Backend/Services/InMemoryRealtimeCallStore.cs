@@ -53,11 +53,11 @@ internal sealed class InMemoryRealtimeCallStore : IRealtimeCallStore
 
     /// <inheritdoc/>
     public Task<RealtimeCallRecord?> RequestEndAsync(
-        string tenantId, string agentName, string callId, CancellationToken cancellationToken)
+        string tenantId, string agentName, string callId, CancellationToken cancellationToken, RealtimeLifecycleState? ending = null)
     {
         Update(callId,
             call => IsOwner(call, tenantId, agentName) && call.Status == RealtimeCallStatus.Active,
-            call => call with { Status = RealtimeCallStatus.Ending });
+            call => call with { Status = RealtimeCallStatus.Ending, Lifecycle = ending ?? call.Lifecycle });
         return GetAsync(tenantId, agentName, callId, cancellationToken);
     }
 

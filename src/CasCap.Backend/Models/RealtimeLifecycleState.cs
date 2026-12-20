@@ -17,6 +17,9 @@ internal sealed record RealtimeLifecycleState(
 
     public bool Rejected { get; init; }
 
+    /// <summary>Gets whether the first accepted End was for uninterrupted quiet.</summary>
+    public bool Inactivity { get; init; }
+
     /// <summary>Gets the last confirmed mute state.</summary>
     public bool Muted { get; init; }
 
