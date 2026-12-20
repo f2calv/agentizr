@@ -11,6 +11,49 @@ namespace CasCap.Tests.Unit;
 [Trait("Category", "Realtime")]
 public sealed class RealtimeCallTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReceiveAsync_ProviderEventsDoNotRepeatToolContinuation(bool acknowledge)
+    {
+        const string toolTurn = """
+            {"type":"response.done","response":{"output":[{"type":"function_call","call_id":"tool-1","name":"practice","arguments":"{}"}]}}
+            """;
+        List<string> events =
+        [
+            """{"type":"session.updated"}""",
+            """{"type":"input_audio_buffer.speech_started"}""",
+            """{"type":"input_audio_buffer.speech_stopped"}""",
+            toolTurn,
+            """{"type":"output_audio_buffer.started"}""",
+            """{"type":"output_audio_buffer.stopped"}""",
+        ];
+        if (acknowledge)
+            events.Add("""{"type":"conversation.item.created","item":{"id":"notice-1","role":"system"}}""");
+        events.Add(toolTurn);
+        using var socket = new ScriptedSocket([.. events]) { Delays = { [6] = TimeSpan.FromSeconds(6) } };
+        var tool = AIFunctionFactory.Create(() => "ok", "practice");
+        var dispatcher = new RealtimeToolDispatcher([tool], TimeSpan.FromSeconds(5), NullLogger.Instance, timeProvider: socket.Clock);
+        var options = new RealtimeCallSessionOptions
+        {
+            CallId = "call-1",
+            TenantId = "tenant-a",
+            AgentName = "tutor",
+            ProviderName = "realtime",
+            Endpoint = new("https://realtime.example.com/"),
+            ProviderCallId = "provider-call-a",
+            Credential = RealtimeProviderCredential.FromApiKey("example-key"),
+            Session = RealtimeSessionConfiguration.Build(CreateDefinition(), [tool], false),
+            MaximumDuration = TimeSpan.FromMinutes(12),
+        };
+        await using var call = new RealtimeCallSession(options, null!, dispatcher, [], NullLogger.Instance);
+
+        await call.ReceiveAsync(socket, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["conversation.item.create", "response.create"], socket.Sent.Select(item => item["type"]!.GetValue<string>()));
+        Assert.Equal("tool-1", socket.Sent[0]["item"]!["call_id"]!.GetValue<string>());
+    }
+
     [Fact]
     public void Build_ClientSecretSessionCarriesDefinitionInstructionsModelAndTools()
     {

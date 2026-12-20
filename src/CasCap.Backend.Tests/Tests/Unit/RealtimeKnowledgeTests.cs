@@ -2,9 +2,7 @@ using CasCap.AgentRuntime.Contracts.V1;
 using CasCap.Constants;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
-using System.Net.WebSockets;
 using System.Security.Claims;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -399,34 +397,4 @@ public sealed class RealtimeKnowledgeTests
         public IDisposable? OnChange(Action<DocumentKnowledgeConfig, string?> listener) => null;
     }
 
-    private sealed class ScriptedSocket(string[] messages, Action<int> beforeReceive) : WebSocket
-    {
-        private int _next;
-        public List<JsonObject> Sent { get; } = [];
-        public override WebSocketCloseStatus? CloseStatus => WebSocketCloseStatus.NormalClosure;
-        public override string? CloseStatusDescription => null;
-        public override WebSocketState State => WebSocketState.Open;
-        public override string? SubProtocol => null;
-        public override void Abort() { }
-        public override void Dispose() { }
-        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
-        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
-        public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
-        {
-            beforeReceive(_next);
-            if (_next == messages.Length)
-                return Task.FromResult(new WebSocketReceiveResult(0, WebSocketMessageType.Close, true));
-            var bytes = Encoding.UTF8.GetBytes(messages[_next++]);
-            bytes.CopyTo(buffer.AsSpan());
-            return Task.FromResult(new WebSocketReceiveResult(bytes.Length, WebSocketMessageType.Text, true));
-        }
-
-        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
-        {
-            Sent.Add(JsonNode.Parse(Encoding.UTF8.GetString(buffer.AsSpan()))!.AsObject());
-            return Task.CompletedTask;
-        }
-    }
 }
