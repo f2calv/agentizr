@@ -34,9 +34,7 @@ public sealed class RealtimeCallsController(RealtimeCallService realtimeCallSvc)
     public async Task<Results<Created<RealtimeCallResponse>, NotFound, StatusCodeHttpResult>> CreateAsync(
         string agentName, [FromBody] CreateRealtimeCallRequest request, CancellationToken cancellationToken)
     {
-        var outcome = await realtimeCallSvc.CreateAsync(
-            agentName, request.SdpOffer, cancellationToken, User, request.ConversationId, request.RetainConversation,
-            request.ToolActivityEnabled);
+        var outcome = await realtimeCallSvc.CreateAsync(agentName, request, cancellationToken, User);
         if (outcome is null)
             return TypedResults.NotFound();
         if (outcome.IsAtCapacity)
@@ -62,9 +60,22 @@ public sealed class RealtimeCallsController(RealtimeCallService realtimeCallSvc)
     [EndpointSummary("Ends a realtime voice call and returns its summary")]
     public async Task<Results<Ok<RealtimeCallSummaryResponse>, NotFound>> EndAsync(
         string agentName, string callId, CancellationToken cancellationToken) =>
-        await realtimeCallSvc.EndAsync(agentName, callId, cancellationToken) is { } summary
+        await realtimeCallSvc.EndAsync(agentName, callId, cancellationToken, User) is { } summary
             ? TypedResults.Ok(summary)
             : TypedResults.NotFound();
+
+    /// <inheritdoc cref="RealtimeCallService.GetSummaryAsync"/>
+    [HttpGet(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeSummary, Name = "GetRealtimeSummaryV1")]
+    [EndpointSummary("Reads a negotiated call's final result without ending it")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<Results<Ok<RealtimeCallSummaryResponse>, Accepted, NotFound>> GetSummaryAsync(
+        string agentName, string callId, CancellationToken cancellationToken) =>
+        await realtimeCallSvc.GetSummaryAsync(agentName, callId, User, cancellationToken) switch
+        {
+            (false, _) => TypedResults.NotFound(),
+            (_, { } summary) => TypedResults.Ok(summary),
+            _ => TypedResults.Accepted((string?)null),
+        };
 
     /// <inheritdoc cref="RealtimeCallService.GetToolActivityAsync"/>
     [HttpGet(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeToolActivity, Name = "GetRealtimeToolActivityV1")]

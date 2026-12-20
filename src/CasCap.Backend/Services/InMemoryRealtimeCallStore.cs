@@ -17,6 +17,15 @@ internal sealed class InMemoryRealtimeCallStore : IRealtimeCallStore
     }
 
     /// <inheritdoc/>
+    public Task<bool> TryUpdateLifecycleAsync(
+        RealtimeCallRecord observed, RealtimeLifecycleState next, CancellationToken cancellationToken) =>
+        Task.FromResult(Update(observed.CallId,
+            call => IsOwner(call, observed.TenantId, observed.AgentName) && call.OwnerId == observed.OwnerId
+                && call.Status == RealtimeCallStatus.Active && call.Lifecycle?.CallerId == next.CallerId
+                && call.LifecycleRevision == observed.LifecycleRevision,
+            call => call with { Lifecycle = next, LifecycleRevision = call.LifecycleRevision + 1 }));
+
+    /// <inheritdoc/>
     public Task<bool> RenewAsync(
         string callId, string ownerId, DateTimeOffset leaseExpiresAt, RealtimeCallUsage usage, CancellationToken cancellationToken,
         RealtimeToolActivitySnapshot? activity = null) =>
@@ -27,13 +36,14 @@ internal sealed class InMemoryRealtimeCallStore : IRealtimeCallStore
     /// <inheritdoc/>
     public Task CompleteAsync(
         string callId, RealtimeCallSummaryResponse summary, DateTimeOffset endedAt, CancellationToken cancellationToken,
-        RealtimeToolActivitySnapshot? activity = null)
+        RealtimeToolActivitySnapshot? activity = null, string? ownerId = null)
     {
         Update(callId,
-            call => call.Status != RealtimeCallStatus.Ended,
+            call => call.Status != RealtimeCallStatus.Ended && (ownerId == call.OwnerId || ownerId is null && call.Lifecycle is null),
             call => call with
             {
                 Status = RealtimeCallStatus.Ended,
+                Lifecycle = call.Lifecycle?.Close(),
                 Summary = summary,
                 LeaseExpiresAt = endedAt,
                 ToolActivity = activity ?? call.ToolActivity,

@@ -14,4 +14,14 @@ public sealed record RealtimeCapabilitiesResponse
     /// <summary>Gets whether configured voice and collection policy allow opt-in text retention.</summary>
     /// <example>false</example>
     public required bool RetentionAllowed { get; init; }
+
+    /// <summary>Gets the offered retention terms, separately from eligibility.</summary>
+    /// <example>noAgeExpiry</example>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RetentionLifetime { get; init; }
+
+    /// <summary>Gets the reviewed policy preview when negotiation is supported.</summary>
+    /// <example>{"version":1,"policyRevision":"revision-1","maximumSeconds":3600,"limitReason":"provider"}</example>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RealtimeLifecyclePolicy? Lifecycle { get; init; }
 }

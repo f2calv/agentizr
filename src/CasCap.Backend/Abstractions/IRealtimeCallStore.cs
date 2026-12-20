@@ -11,6 +11,10 @@ internal interface IRealtimeCallStore
     /// <summary>Records a call this instance has started controlling.</summary>
     public Task AddAsync(RealtimeCallRecord record, CancellationToken cancellationToken);
 
+    /// <summary>Replaces the control slot only for the observed active owner and revision.</summary>
+    public Task<bool> TryUpdateLifecycleAsync(
+        RealtimeCallRecord observed, RealtimeLifecycleState next, CancellationToken cancellationToken);
+
     /// <summary>
     /// Extends the owner's lease and records its latest usage; returns <see langword="false"/> when an end was
     /// requested elsewhere or the owner no longer holds the call.
@@ -22,7 +26,7 @@ internal interface IRealtimeCallStore
     /// <summary>Marks a call ended with its summary.</summary>
     public Task CompleteAsync(
         string callId, RealtimeCallSummaryResponse summary, DateTimeOffset endedAt, CancellationToken cancellationToken,
-        RealtimeToolActivitySnapshot? activity = null);
+        RealtimeToolActivitySnapshot? activity = null, string? ownerId = null);
 
     /// <summary>
     /// Marks an active call owned by the tenant and agent as ending and returns its record, or <see langword="null"/>

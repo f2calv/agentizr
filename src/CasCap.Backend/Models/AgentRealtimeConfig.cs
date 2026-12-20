@@ -42,6 +42,17 @@ public sealed record AgentRealtimeConfig : IValidatableObject
     [Range(1, 120)]
     public int MaximumDurationMinutes { get; init; } = 30;
 
+    /// <summary>Gets whether the reviewed definition excludes the optional agent cutoff.</summary>
+    public bool MandatoryLimitsOnly { get; init; }
+
+    /// <summary>Gets the verified provider ceiling for lifecycle calls, absent for legacy definitions.</summary>
+    [Range(1, 3600)]
+    public int? ProviderMaximumSeconds { get; init; }
+
+    /// <summary>Gets an additional mandatory service limit, if applicable.</summary>
+    [Range(1, int.MaxValue)]
+    public int? ServiceMaximumSeconds { get; init; }
+
     /// <summary>Gets learner voice access: enabled, disabled, or legacy name-only access when unspecified.</summary>
     public bool? LearnerVoiceEnabled { get; init; }
 
@@ -51,6 +62,8 @@ public sealed record AgentRealtimeConfig : IValidatableObject
     /// <inheritdoc/>
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
+        if ((MandatoryLimitsOnly || ServiceMaximumSeconds.HasValue) && ProviderMaximumSeconds is null)
+            yield return new("A verified provider ceiling is required.", [nameof(ProviderMaximumSeconds)]);
         if (!TurnDetectionTypes.Contains(TurnDetection, StringComparer.Ordinal))
             yield return new ValidationResult(
                 $"{nameof(TurnDetection)} must be one of: {string.Join(", ", TurnDetectionTypes)}.", [nameof(TurnDetection)]);

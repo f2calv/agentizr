@@ -29,9 +29,28 @@ internal sealed class PostgresRealtimeCallStore(IDbContextFactory<AgentRuntimeDb
             ProviderCallId = record.ProviderCallId,
             StartedAtUtc = record.StartedAt,
             LeaseExpiresAtUtc = record.LeaseExpiresAt,
+            LifecycleJson = record.Lifecycle is null ? null : JsonSerializer.Serialize(record.Lifecycle, JsonOptions),
+            LifecycleRevision = record.LifecycleRevision,
             ToolActivityJson = record.ToolActivity is null ? null : JsonSerializer.Serialize(record.ToolActivity, JsonOptions),
         });
         await context.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> TryUpdateLifecycleAsync(
+        RealtimeCallRecord observed, RealtimeLifecycleState next, CancellationToken cancellationToken)
+    {
+        if (observed.Lifecycle?.CallerId != next.CallerId)
+            return false;
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        var json = JsonSerializer.Serialize(next, JsonOptions);
+        return await context.RealtimeCalls
+            .Where(call => call.Id == observed.CallId && call.TenantId == observed.TenantId
+                && call.AgentName == observed.AgentName && call.OwnerId == observed.OwnerId
+                && call.Status == Active && call.LifecycleJson != null && call.LifecycleRevision == observed.LifecycleRevision)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(call => call.LifecycleJson, json)
+                .SetProperty(call => call.LifecycleRevision, call => call.LifecycleRevision + 1), cancellationToken) == 1;
     }
 
     /// <inheritdoc/>
@@ -53,17 +72,23 @@ internal sealed class PostgresRealtimeCallStore(IDbContextFactory<AgentRuntimeDb
     /// <inheritdoc/>
     public async Task CompleteAsync(
         string callId, RealtimeCallSummaryResponse summary, DateTimeOffset endedAt, CancellationToken cancellationToken,
-        RealtimeToolActivitySnapshot? activity = null)
+        RealtimeToolActivitySnapshot? activity = null, string? ownerId = null)
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
         var summaryJson = JsonSerializer.Serialize(summary, JsonOptions);
+        var lifecycleJson = await context.RealtimeCalls.Where(call => call.Id == callId)
+            .Select(call => call.LifecycleJson).SingleOrDefaultAsync(cancellationToken);
+        var closed = lifecycleJson is null ? null
+            : JsonSerializer.Serialize(JsonSerializer.Deserialize<RealtimeLifecycleState>(lifecycleJson, JsonOptions)!.Close(), JsonOptions);
         var activityJson = activity is null ? null : JsonSerializer.Serialize(activity, JsonOptions);
         await context.RealtimeCalls
-            .Where(call => call.Id == callId && call.Status != Ended)
+            .Where(call => call.Id == callId && call.Status != Ended
+                && (call.OwnerId == ownerId || ownerId == null && call.LifecycleJson == null))
             .ExecuteUpdateAsync(set => set
                 .SetProperty(call => call.Status, Ended)
                 .SetProperty(call => call.EndedAtUtc, endedAt)
                 .SetProperty(call => call.SummaryJson, summaryJson)
+                .SetProperty(call => call.LifecycleJson, closed)
                 .SetProperty(call => call.ToolActivityJson, call => activityJson ?? call.ToolActivityJson), cancellationToken);
     }
 
@@ -140,6 +165,8 @@ internal sealed class PostgresRealtimeCallStore(IDbContextFactory<AgentRuntimeDb
         ProviderCallId = entity.ProviderCallId,
         StartedAt = entity.StartedAtUtc,
         LeaseExpiresAt = entity.LeaseExpiresAtUtc,
+        LifecycleRevision = entity.LifecycleRevision,
+        Lifecycle = entity.LifecycleJson is null ? null : JsonSerializer.Deserialize<RealtimeLifecycleState>(entity.LifecycleJson, JsonOptions),
         Usage = entity.UsageJson is null ? null : JsonSerializer.Deserialize<RealtimeCallUsage>(entity.UsageJson, JsonOptions),
         Summary = entity.SummaryJson is null ? null : JsonSerializer.Deserialize<RealtimeCallSummaryResponse>(entity.SummaryJson, JsonOptions),
         ToolActivity = entity.ToolActivityJson is null ? null

@@ -11,6 +11,51 @@ namespace CasCap.AgentRuntime.Client;
 public sealed class AgentRuntimeClient(HttpClient httpClient) : IAgentRuntimeClient
 {
     /// <inheritdoc/>
+    public Task<RealtimeCapabilitiesResponse?> GetRealtimeCapabilitiesAsync(string agentName, CancellationToken cancellationToken) =>
+        GetAsync<RealtimeCapabilitiesResponse>(BuildPath(agentName, AgentRuntimeRoutes.RealtimeCapabilities), cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<RealtimeCallResponse?> CreateRealtimeCallAsync(
+        string agentName, CreateRealtimeCallRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.SdpOffer);
+        return SendJsonAsync<CreateRealtimeCallRequest, RealtimeCallResponse>(
+            HttpMethod.Post, BuildPath(agentName, AgentRuntimeRoutes.RealtimeCalls), request, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public Task<RealtimeLifecycleResponse?> SendRealtimeLifecycleAsync(
+        string agentName, string callId, RealtimeLifecycleRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return SendControlAsync<RealtimeLifecycleResponse>(
+            agentName, callId, AgentRuntimeRoutes.RealtimeLifecycle, request, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public Task<RealtimeCallSummaryResponse?> GetRealtimeSummaryAsync(
+        string agentName, string callId, CancellationToken cancellationToken) =>
+        SendControlAsync<RealtimeCallSummaryResponse>(
+            agentName, callId, AgentRuntimeRoutes.RealtimeSummary, null, cancellationToken);
+
+    private async Task<T?> SendControlAsync<T>(
+        string agentName, string callId, string route, RealtimeLifecycleRequest? control, CancellationToken cancellationToken)
+        where T : class
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(callId);
+        var path = BuildPath(agentName, route).Replace("{callId}", Uri.EscapeDataString(callId), StringComparison.Ordinal);
+        using var message = new HttpRequestMessage(control is null ? HttpMethod.Get : HttpMethod.Post, path);
+        if (control is not null)
+            message.Content = JsonContent.Create(control);
+        using var response = await httpClient.SendAsync(message, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.Accepted)
+            return null;
+        response.EnsureSuccessStatusCode();
+        return await ReadResponseAsync<T>(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
     public async Task<AgentDiscoveryPageResponse> GetAgentsAsync(int offset, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(offset);
@@ -187,10 +232,7 @@ public sealed class AgentRuntimeClient(HttpClient httpClient) : IAgentRuntimeCli
         bool retainConversation = false,
         bool toolActivityEnabled = false)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sdpOffer);
-        return SendJsonAsync<CreateRealtimeCallRequest, RealtimeCallResponse>(
-            HttpMethod.Post,
-            BuildPath(agentName, AgentRuntimeRoutes.RealtimeCalls),
+        return CreateRealtimeCallAsync(agentName,
             new CreateRealtimeCallRequest
             {
                 SdpOffer = sdpOffer,

@@ -11,6 +11,104 @@ namespace CasCap.Tests.Unit;
 [Trait("Category", "Realtime")]
 public sealed class RealtimeCallTests
 {
+    [Fact]
+    public async Task Lifecycle_ProviderCanShortenButNeverExtendDeadline()
+    {
+        using var socket = new ScriptedSocket([
+            """{"type":"session.created","session":{"expires_at":946684820}}""",
+            """{"type":"session.updated","session":{"expires_at":946684850}}""",
+        ]);
+        var origin = DateTimeOffset.FromUnixTimeSeconds(946684800);
+        socket.Clock.SetUtcNow(origin);
+        var options = new RealtimeCallSessionOptions
+        {
+            CallId = "call-1",
+            TenantId = "tenant-a",
+            AgentName = "tutor",
+            ProviderName = "realtime",
+            Endpoint = new("https://realtime.example.com/"),
+            ProviderCallId = "provider-call-a",
+            Credential = RealtimeProviderCredential.FromApiKey("example-key"),
+            Session = RealtimeSessionConfiguration.Build(CreateDefinition(), [], false),
+            TimeProvider = socket.Clock,
+            MaximumDuration = TimeSpan.FromMinutes(1),
+            DeadlineUtc = origin.AddMinutes(1),
+        };
+        var dispatcher = new RealtimeToolDispatcher([], TimeSpan.FromSeconds(5), NullLogger.Instance);
+        await using var call = new RealtimeCallSession(options, null!, dispatcher, [], NullLogger.Instance);
+        socket.Clock.Advance(TimeSpan.FromSeconds(5));
+        call.ArmDeadline();
+        await call.ReceiveAsync(socket, TestContext.Current.CancellationToken);
+        Assert.Equal(origin.AddSeconds(20), call.DeadlineUtc);
+        socket.Clock.Advance(TimeSpan.FromSeconds(15));
+        call.RequestEnd(RealtimeCallEndReason.ClientRequested);
+        socket.Clock.Advance(TimeSpan.FromMinutes(1));
+        var summary = call.CreateSummary();
+        Assert.Equal(RealtimeCallEndReason.MaximumDuration, summary.EndReason);
+        Assert.Equal(15, summary.DurationSeconds);
+    }
+
+    [Fact]
+    public async Task LifecycleClient_PendingSummaryUsesOnlyReadOnlyRoute()
+    {
+        using var http = new HttpClient(new StubHandler(request =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("/api/v1/agents/tutor/realtime/calls/call-1/summary", request.RequestUri!.AbsolutePath);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Accepted));
+        }));
+        http.BaseAddress = new("https://runtime.example.com/");
+        Assert.Null(await new AgentRuntimeClient(http).GetRealtimeSummaryAsync("tutor", "call-1", TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(true, null, 3600, "provider")]
+    [InlineData(true, 900, 900, "service")]
+    [InlineData(false, null, 1800, "agent")]
+    public void LifecyclePolicy_UsesEarliestMandatoryLimit(bool mandatoryOnly, int? service, int seconds, string reason)
+    {
+        var config = CreateDefinition().Realtime! with
+        {
+            MandatoryLimitsOnly = mandatoryOnly,
+            ProviderMaximumSeconds = 3600,
+            ServiceMaximumSeconds = service,
+        };
+        var preview = RealtimeCallService.Preview(config, "v1", "caller", "tutor");
+        Assert.Equal(seconds, preview.MaximumSeconds);
+        Assert.Equal(reason, preview.LimitReason);
+        Assert.NotEqual(preview.PolicyRevision, RealtimeCallService.Preview(config, "v2", "caller", "tutor").PolicyRevision);
+        Assert.NotEqual(preview.PolicyRevision, RealtimeCallService.Preview(config, "v1", "other", "tutor").PolicyRevision);
+        Assert.Throws<InvalidOperationException>(() =>
+            RealtimeCallService.Preview(config with { ProviderMaximumSeconds = null }, "v1", "caller", "tutor"));
+    }
+
+    [Fact]
+    public async Task Lifecycle_ReplicaClaimsOnceAndConfirmsWithoutLeaseRenewal()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new InMemoryRealtimeCallStore();
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        using var owner = CreateRegistry(store, services);
+        using var remote = CreateRegistry(store, services);
+        var now = DateTimeOffset.UtcNow;
+        var record = CreateRecord(owner.OwnerId, now.AddSeconds(20)) with
+        {
+            Lifecycle = new("caller", "v1", null, now.AddMinutes(5), "provider"),
+        };
+        await store.AddAsync(record, token);
+        Assert.Null(await remote.EndAsync(record.TenantId, record.AgentName, record.CallId, token, "other"));
+        var change = new RealtimeLifecycleRequest { Kind = "connected", Sequence = 1, OccurredAtUtc = now };
+        var result = remote.SubmitAsync(record, change, token);
+        Assert.Null(await remote.ClaimControlAsync(record.TenantId, record.AgentName, record.CallId, token));
+        var claim = await owner.ClaimControlAsync(record.TenantId, record.AgentName, record.CallId, token);
+        Assert.NotNull(claim);
+        Assert.Null(await owner.ClaimControlAsync(record.TenantId, record.AgentName, record.CallId, token));
+        Assert.True(await owner.ConfirmControlAsync(claim, token));
+        Assert.False(await owner.ConfirmControlAsync(claim, token));
+        Assert.Equal(1, (await result)!.AppliedSequence);
+        Assert.Null(await remote.GetLifecycleAsync(record.TenantId, record.AgentName, record.CallId, "other", token));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

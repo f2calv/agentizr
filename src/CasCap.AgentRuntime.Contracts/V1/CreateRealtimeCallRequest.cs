@@ -18,4 +18,19 @@ public sealed record CreateRealtimeCallRequest
     /// <summary>Gets a previously issued conversation reference to resume, never a text-session identifier.</summary>
     /// <example>00000000-0000-0000-0000-000000000001</example>
     public Guid? ConversationId { get; init; }
+
+    /// <summary>Gets the lifecycle protocol selected from the current preview.</summary>
+    /// <example>1</example>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? LifecycleVersion { get; init; }
+
+    /// <summary>Gets the revision the caller confirmed before connecting.</summary>
+    /// <example>revision-1</example>
+    [MaxLength(128), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PolicyRevision { get; init; }
+
+    /// <summary>Gets the disclosed lifetime under which the caller opted into text retention.</summary>
+    /// <example>noAgeExpiry</example>
+    [MaxLength(32), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RetentionLifetime { get; init; }
 }

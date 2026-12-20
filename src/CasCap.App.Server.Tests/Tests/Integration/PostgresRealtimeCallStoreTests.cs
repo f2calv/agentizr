@@ -12,6 +12,49 @@ namespace CasCap.Tests.Integration;
 [Trait("Category", "Integration")]
 public sealed class PostgresRealtimeCallStoreTests(PostgreSqlFixture fixture) : IClassFixture<PostgreSqlFixture>
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Lifecycle_OnlyOwnerCanClaimAndSettleOneControl(bool postgres)
+    {
+        var token = TestContext.Current.CancellationToken;
+        IRealtimeCallStore store = postgres
+            ? new PostgresRealtimeCallStore(fixture.DbContextFactory)
+            : new InMemoryRealtimeCallStore();
+        var now = DateTimeOffset.UtcNow;
+        var record = CreateRecord("owner", now.AddSeconds(20)) with
+        {
+            Lifecycle = new("caller", "v1", null, now.AddMinutes(10), "provider"),
+        };
+        await store.AddAsync(record, token);
+        var control = new RealtimeLifecycleRequest { Kind = "connected", Sequence = 1, OccurredAtUtc = now };
+        var pending = record.Lifecycle.Enqueue(control);
+        var concurrent = await Task.WhenAll(store.TryUpdateLifecycleAsync(record, pending, token),
+            store.TryUpdateLifecycleAsync(record, pending, token));
+        Assert.Single(concurrent, applied => applied);
+        var current = await store.GetAsync(record.TenantId, record.AgentName, record.CallId, token);
+        Assert.Equal(pending, current!.Lifecycle);
+        Assert.Same(pending, pending.Enqueue(control));
+        Assert.Throws<InvalidOperationException>(() => pending.Enqueue(control with { Sequence = 2, Kind = "muted" }));
+        var dispatched = pending with { Dispatched = true };
+        Assert.False(await store.TryUpdateLifecycleAsync(current with { OwnerId = "other" }, dispatched, token));
+        Assert.True(await store.TryUpdateLifecycleAsync(current, dispatched, token));
+        current = (await store.GetAsync(record.TenantId, record.AgentName, record.CallId, token))!;
+        var applied = dispatched.Acknowledge(control);
+        Assert.True(await store.TryUpdateLifecycleAsync(current, applied, token));
+        Assert.Same(applied, applied.Enqueue(control));
+        var end = await store.RequestEndAsync(record.TenantId, record.AgentName, record.CallId, token);
+        Assert.Equal(applied, end!.Lifecycle);
+        Assert.False(await store.TryUpdateLifecycleAsync(end, applied.Enqueue(control with { Sequence = 2, Kind = "muted" }), token));
+        var result = new RealtimeCallSummaryResponse { EndReason = RealtimeCallEndReason.ClientRequested, DurationSeconds = 2, Usage = new() };
+        await store.CompleteAsync(record.CallId, result, now, token, ownerId: "other");
+        Assert.Null((await store.GetAsync(record.TenantId, record.AgentName, record.CallId, token))!.Summary);
+        await store.CompleteAsync(record.CallId, result, now, token, ownerId: record.OwnerId);
+        var settled = await store.GetAsync(record.TenantId, record.AgentName, record.CallId, token);
+        Assert.Equal(result, settled!.Summary);
+        Assert.Equal(applied.Close(), settled.Lifecycle);
+    }
+
     [Fact]
     public async Task ToolActivity_RoundTripsAcrossRegistriesAndFencesLateRenewals()
     {
