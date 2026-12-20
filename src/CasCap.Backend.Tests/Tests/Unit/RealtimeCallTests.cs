@@ -198,6 +198,19 @@ public sealed class RealtimeCallTests
         Assert.True(await owner.ConfirmControlAsync(claim, token));
         Assert.False(await owner.ConfirmControlAsync(claim, token));
         Assert.Equal(1, (await result)!.AppliedSequence);
+        var current = await remote.GetLifecycleAsync(record.TenantId, record.AgentName, record.CallId, "caller", token);
+        var mute = change with { Sequence = 2, Kind = "muted" };
+        var delivery = remote.SubmitAsync(current!, mute, token);
+        var pending = await owner.ClaimControlAsync(record.TenantId, record.AgentName, record.CallId, token);
+        Assert.True(await owner.RejectControlAsync(pending!, token));
+        var rejection = await Assert.ThrowsAsync<RealtimeControlConflictException>(() => delivery);
+        Assert.True(rejection.Rejected);
+        var rejected = await remote.GetLifecycleAsync(record.TenantId, record.AgentName, record.CallId, "caller", token);
+        var retry = remote.SubmitAsync(rejected!, mute, token);
+        var next = await owner.ClaimControlAsync(record.TenantId, record.AgentName, record.CallId, token);
+        Assert.Equal(mute, next!.Lifecycle!.Pending);
+        Assert.True(await owner.ConfirmControlAsync(next, token));
+        Assert.True((await retry)!.Muted);
         Assert.Null(await remote.GetLifecycleAsync(record.TenantId, record.AgentName, record.CallId, "other", token));
     }
 

@@ -335,9 +335,9 @@ public sealed class RealtimeCallService
         {
             return (400, null);
         }
-        catch (RealtimeControlConflictException)
+        catch (RealtimeControlConflictException ex)
         {
-            return (409, null);
+            return (ex.Rejected ? 422 : 409, null);
         }
     }
 

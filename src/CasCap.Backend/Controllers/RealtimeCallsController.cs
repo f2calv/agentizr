@@ -71,6 +71,7 @@ public sealed class RealtimeCallsController(RealtimeCallService realtimeCallSvc)
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<Results<Ok<RealtimeLifecycleResponse>, StatusCodeHttpResult>> ControlAsync(
         string agentName, string callId, [FromBody] RealtimeLifecycleRequest request, CancellationToken cancellationToken)
     {

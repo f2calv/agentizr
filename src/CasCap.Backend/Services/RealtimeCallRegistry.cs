@@ -170,7 +170,7 @@ internal sealed class RealtimeCallRegistry(
             if (state.Rejected)
             {
                 if (!retry)
-                    throw new RealtimeControlConflictException("Provider rejected the control.");
+                    throw new RealtimeControlConflictException("Provider rejected the control.", rejected: true);
                 next = next with { Rejected = false, Dispatched = false };
             }
             retry = false;
