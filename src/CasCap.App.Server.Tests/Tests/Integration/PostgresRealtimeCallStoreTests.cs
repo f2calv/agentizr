@@ -1,5 +1,6 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using CasCap.AgentRuntime.Contracts.V1.Constants;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CasCap.Tests.Integration;
 
@@ -12,6 +13,37 @@ namespace CasCap.Tests.Integration;
 [Trait("Category", "Integration")]
 public sealed class PostgresRealtimeCallStoreTests(PostgreSqlFixture fixture) : IClassFixture<PostgreSqlFixture>
 {
+    [Fact]
+    public async Task LifecycleMigration_PreservesActiveCallsAndAcceptsOlderWriters()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var database = new PostgreSqlFixture { InitialMigration = "20261127150623_RealtimeToolActivity" };
+        await database.InitializeAsync();
+        await using var db = await database.DbContextFactory.CreateDbContextAsync(token);
+        Task InsertLegacyAsync(string id) => db.Database.ExecuteSqlAsync($"""
+            INSERT INTO agent_runtime.realtime_calls
+                (id, tenant_id, agent_name, owner_id, status, provider_name, endpoint, provider_call_id,
+                 started_at_utc, lease_expires_at_utc)
+            VALUES ({id}, 'tenant-a', 'tutor', 'original', 'Active', 'realtime', 'https://example.com/',
+                    {id}, now(), now() + interval '1 minute')
+            """, token);
+
+        await InsertLegacyAsync("before");
+        await db.Database.MigrateAsync(token);
+        await InsertLegacyAsync("after");
+        var store = new PostgresRealtimeCallStore(database.DbContextFactory);
+        foreach (var id in new[] { "before", "after" })
+        {
+            var record = await store.GetAsync("tenant-a", "tutor", id, token);
+            Assert.NotNull(record);
+            Assert.Equal("original", record.OwnerId);
+            Assert.Equal(RealtimeCallStatus.Active, record.Status);
+            Assert.Null(record.Lifecycle);
+            Assert.Equal(0, record.LifecycleRevision);
+            Assert.NotNull(await store.RequestEndAsync("tenant-a", "tutor", id, token));
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -126,6 +126,47 @@ public sealed class RealtimeCallProtocolTests : IAsyncLifetime
     public ValueTask DisposeAsync() => _factory.DisposeAsync();
 
     [Fact]
+    public async Task Lifecycle_RollbackRejectsPreviouslyValidPreviewButAllowsLegacyCalls()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var configured = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options => options.Filters.Add(new DelegatedLogin()))));
+        using var enabled = configured.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["CasCap:AgentRuntimeConfig:Tenants:default:Realtime:tutor:ProviderMaximumSeconds"] = "1800",
+            })));
+        using var first = enabled.CreateClient();
+        var client = new AgentRuntimeClient(first);
+        var preview = (await client.GetRealtimeCapabilitiesAsync("tutor", token))!.Lifecycle;
+        Assert.NotNull(preview);
+        var before = _factory.Handler.RequestCount;
+        var request = new CreateRealtimeCallRequest
+        {
+            SdpOffer = Offer,
+            LifecycleVersion = preview.Version,
+            PolicyRevision = preview.PolicyRevision,
+        };
+        const string path = "/api/v1/agents/tutor/realtime/calls";
+        using var staleConsent = await first.PostAsJsonAsync(path,
+            request with { RetainConversation = true, RetentionLifetime = "24h" }, token);
+        Assert.Equal(HttpStatusCode.Conflict, staleConsent.StatusCode);
+        using var restored = configured.CreateClient();
+        var previous = new AgentRuntimeClient(restored);
+        Assert.Null((await previous.GetRealtimeCapabilitiesAsync("tutor", token))!.Lifecycle);
+        using var rejected = await restored.PostAsJsonAsync(path, request, token);
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+        Assert.Equal(before, _factory.Handler.RequestCount);
+        foreach (var runtime in new[] { client, previous })
+        {
+            var legacy = await runtime.CreateRealtimeCallAsync("tutor", Offer, token);
+            Assert.NotNull(legacy);
+            Assert.Null(legacy.LifecycleVersion);
+            Assert.Null(legacy.ConversationId);
+        }
+    }
+
+    [Fact]
     public async Task Lifecycle_StalePreviewCannotSilentlyStartLegacyCall()
     {
         using var http = _factory.CreateClient();
