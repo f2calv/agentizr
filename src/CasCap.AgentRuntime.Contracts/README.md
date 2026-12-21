@@ -91,6 +91,13 @@ Discovery DTOs report active, explicitly discoverable agents and caller-specific
 capabilities. Realtime capabilities report voice, knowledge tools and retention availability.
 Opt-in realtime tool-activity DTOs contain bounded names, status and timing, never arguments or results.
 
+## Migrating from 1.8
+
+Version **1.9.0** adds optional lifecycle negotiation, deadline and interruption fields.
+Retained calls require fresh consent to `retentionLifetime: "noAgeExpiry"`. Do not reuse
+time-limited consent. Refresh the policy and request a new choice after a stale preview.
+See the [voice protocol](https://github.com/f2calv/agentizr/blob/main/docs/realtime-conversations.md#negotiated-call-lifecycle).
+
 ## Migrating from 1.7
 
 Version **1.8.0** uses minor numbering by an explicit, release-specific decision despite these

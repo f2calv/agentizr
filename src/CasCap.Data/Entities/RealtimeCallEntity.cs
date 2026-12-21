@@ -44,4 +44,10 @@ public sealed class RealtimeCallEntity
 
     /// <summary>Gets or sets the opt-in caller-qualified, payload-free tool activity projection.</summary>
     public string? ToolActivityJson { get; set; }
+
+    /// <summary>Gets or sets the bounded control slot for a negotiated call.</summary>
+    public string? LifecycleJson { get; set; }
+
+    /// <summary>Gets or sets the optimistic control revision, independent of lease renewal.</summary>
+    public long LifecycleRevision { get; set; }
 }

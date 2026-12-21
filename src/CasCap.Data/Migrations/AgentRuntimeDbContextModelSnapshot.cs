@@ -16,13 +16,13 @@ partial class AgentRuntimeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261127150623_RealtimeToolActivity";
+    public override string LastMigrationId => "20261220082038_RealtimeLifecycleControls";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1263,6 +1263,16 @@ partial class AgentRuntimeDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("LeaseExpiresAtUtc")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("lease_expires_at_utc");
+
+                b.Property<string>("LifecycleJson")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("lifecycle_json");
+
+                b.Property<long>("LifecycleRevision")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(0L)
+                    .HasColumnName("lifecycle_revision");
 
                 b.Property<string>("OwnerId")
                     .IsRequired()

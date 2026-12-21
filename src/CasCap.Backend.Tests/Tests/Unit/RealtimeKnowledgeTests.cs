@@ -2,9 +2,7 @@ using CasCap.AgentRuntime.Contracts.V1;
 using CasCap.Constants;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
-using System.Net.WebSockets;
 using System.Security.Claims;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -20,7 +18,7 @@ public sealed class RealtimeKnowledgeTests
     public async Task Tool_ExposesOnlyTopicAndKeepsFiltersServerOwnedWithOneAttemptAcrossDistinctCallIds()
     {
         var submissions = 0;
-        var session = new RealtimeKnowledgeSession(TimeSpan.FromMinutes(10), (request, _) =>
+        var session = new RealtimeKnowledgeSession((request, _) =>
         {
             submissions++;
             Assert.Empty(request.MetadataFilters);
@@ -50,7 +48,7 @@ public sealed class RealtimeKnowledgeTests
     public async Task Tool_DistinguishesEmptyEvidenceFromFailureWithoutRetry(string variation, string status)
     {
         var calls = 0;
-        var session = new RealtimeKnowledgeSession(TimeSpan.FromMinutes(10), (_, _) =>
+        var session = new RealtimeKnowledgeSession((_, _) =>
         {
             calls++;
             return Task.FromResult(variation switch
@@ -75,7 +73,7 @@ public sealed class RealtimeKnowledgeTests
     {
         var current = revokeAfterSearch;
         var calls = 0;
-        var session = new RealtimeKnowledgeSession(TimeSpan.FromMinutes(10), (_, _) =>
+        var session = new RealtimeKnowledgeSession((_, _) =>
         {
             calls++;
             current = false;
@@ -96,7 +94,7 @@ public sealed class RealtimeKnowledgeTests
         var searches = 0;
         var citationChecks = 0;
         var current = true;
-        var session = new RealtimeKnowledgeSession(TimeSpan.FromMinutes(10), (_, _) =>
+        var session = new RealtimeKnowledgeSession((_, _) =>
         {
             searches++;
             return Task.FromResult(new DocumentKnowledgeOutcome { Response = Response() });
@@ -124,7 +122,7 @@ public sealed class RealtimeKnowledgeTests
     public async Task Tool_RejectsInvalidTopicsWithoutConsumingTheAllowance(string topic)
     {
         var searches = 0;
-        var session = new RealtimeKnowledgeSession(TimeSpan.FromMinutes(10), (_, _) =>
+        var session = new RealtimeKnowledgeSession((_, _) =>
         {
             searches++;
             return Task.FromResult(new DocumentKnowledgeOutcome { Response = Response() });
@@ -142,7 +140,7 @@ public sealed class RealtimeKnowledgeTests
     public async Task Tool_ConcurrentCallsShareOneNonReplayableAllowance()
     {
         var searches = 0;
-        var session = new RealtimeKnowledgeSession(TimeSpan.FromMinutes(10), async (_, token) =>
+        var session = new RealtimeKnowledgeSession(async (_, token) =>
         {
             Interlocked.Increment(ref searches);
             await Task.Yield();
@@ -212,7 +210,7 @@ public sealed class RealtimeKnowledgeTests
     public void Configuration_AddsEvidenceInstructionsOnlyForAnOptedInCall()
     {
         var definition = Definition();
-        var session = new RealtimeKnowledgeSession(TimeSpan.FromMinutes(10), (_, _) =>
+        var session = new RealtimeKnowledgeSession((_, _) =>
             Task.FromResult(new DocumentKnowledgeOutcome()), (_, _) => Task.FromResult(true));
         var enabled = RealtimeSessionConfiguration.Build(definition, [session.CreateTool()], true, session);
         var disabled = RealtimeSessionConfiguration.Build(definition, [], true);
@@ -238,7 +236,6 @@ public sealed class RealtimeKnowledgeTests
             CollectionId = "collection-a",
             MaximumCefrLevel = variation == "level" ? "A2" : "A1",
             RealtimeEnabled = variation != "not-opted-in",
-            MaximumRealtimeDurationMinutes = 7,
         };
         var monitor = new KnowledgeOptionsMonitor(new() { Enabled = variation != "disabled", Bindings = [binding] });
         await using var container = new ServiceCollection().BuildServiceProvider();
@@ -248,7 +245,6 @@ public sealed class RealtimeKnowledgeTests
         Assert.Equal(available, session is not null);
         if (session is not null)
         {
-            Assert.Equal(TimeSpan.FromMinutes(7), session.MaximumDuration);
             monitor.Value = monitor.Value with { Enabled = false };
             Assert.False(await session.IsCurrentAsync(Token));
         }
@@ -277,7 +273,7 @@ public sealed class RealtimeKnowledgeTests
         Assert.Null(await session.CaptureRetentionCorpusAsync!(Token));
         Assert.False(await session.HasPublicReferenceAsync!(Token));
         Assert.Equal(session.RetentionPolicyId, factory.Create(binding.TenantId, definition)?.RetentionPolicyId);
-        monitor.Value = monitor.Value with { Bindings = [binding with { MaximumRealtimeDurationMinutes = 6 }] };
+        monitor.Value = monitor.Value with { Bindings = [binding with { MaximumQueryTokens = 64 }] };
         Assert.NotEqual(session.RetentionPolicyId, factory.Create(binding.TenantId, definition)?.RetentionPolicyId);
         monitor.Value = monitor.Value with { Bindings = [binding with { CollectionId = "replacement" }] };
         Assert.False(await session.IsCurrentAsync(Token));
@@ -292,7 +288,7 @@ public sealed class RealtimeKnowledgeTests
     {
         var searches = 0;
         var current = true;
-        var knowledge = new RealtimeKnowledgeSession(TimeSpan.FromMinutes(10), (_, _) =>
+        var knowledge = new RealtimeKnowledgeSession((_, _) =>
         {
             searches++;
             return Task.FromResult(new DocumentKnowledgeOutcome { Response = Response() });
@@ -374,6 +370,17 @@ public sealed class RealtimeKnowledgeTests
         }],
     };
 
+    [Theory]
+    [InlineData("first", 3600)]
+    [InlineData("second", 900)]
+    public void VoicePolicy_DocumentGrantDoesNotShortenTheCall(string name, int seconds)
+    {
+        var config = Definition().Realtime! with { MandatoryLimitsOnly = true, ProviderMaximumSeconds = 3600, ServiceMaximumSeconds = seconds };
+        var reviewed = RealtimeCallService.Preview(config, "v1", "caller", name);
+        Assert.Equal(seconds, reviewed.MaximumSeconds);
+        Assert.Equal(reviewed, RealtimeCallService.Preview(config with { Tools = [] }, "v1", "caller", name));
+    }
+
     private static AgentDefinition Definition() => DocumentHybridPreparationTestData.Plan.Definition with
     {
         Realtime = new()
@@ -399,34 +406,4 @@ public sealed class RealtimeKnowledgeTests
         public IDisposable? OnChange(Action<DocumentKnowledgeConfig, string?> listener) => null;
     }
 
-    private sealed class ScriptedSocket(string[] messages, Action<int> beforeReceive) : WebSocket
-    {
-        private int _next;
-        public List<JsonObject> Sent { get; } = [];
-        public override WebSocketCloseStatus? CloseStatus => WebSocketCloseStatus.NormalClosure;
-        public override string? CloseStatusDescription => null;
-        public override WebSocketState State => WebSocketState.Open;
-        public override string? SubProtocol => null;
-        public override void Abort() { }
-        public override void Dispose() { }
-        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
-        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
-        public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
-        {
-            beforeReceive(_next);
-            if (_next == messages.Length)
-                return Task.FromResult(new WebSocketReceiveResult(0, WebSocketMessageType.Close, true));
-            var bytes = Encoding.UTF8.GetBytes(messages[_next++]);
-            bytes.CopyTo(buffer.AsSpan());
-            return Task.FromResult(new WebSocketReceiveResult(bytes.Length, WebSocketMessageType.Text, true));
-        }
-
-        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
-        {
-            Sent.Add(JsonNode.Parse(Encoding.UTF8.GetString(buffer.AsSpan()))!.AsObject());
-            return Task.CompletedTask;
-        }
-    }
 }

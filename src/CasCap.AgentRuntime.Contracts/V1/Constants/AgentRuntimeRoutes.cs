@@ -42,8 +42,17 @@ public static class AgentRuntimeRoutes
     /// <summary>Gets the route for inspecting the active agent's realtime capabilities.</summary>
     public const string RealtimeCapabilities = "/realtime/capabilities";
 
+    /// <summary>Checks a caller-scoped conversation without opening media.</summary>
+    public const string RealtimeResumeCheck = "/realtime/resume-check";
+
     /// <summary>Gets the route for ending one realtime voice call.</summary>
     public const string RealtimeCall = "/realtime/calls/{callId}";
+
+    /// <summary>Gets the ordered control route for a negotiated call.</summary>
+    public const string RealtimeLifecycle = RealtimeCall + "/lifecycle";
+
+    /// <summary>Gets the read-only call settlement route.</summary>
+    public const string RealtimeSummary = RealtimeCall + "/summary";
 
     /// <summary>Gets the route for bounded semantic search of the agent's authorized document collection.</summary>
     public const string KnowledgeSearch = "/knowledge/search";

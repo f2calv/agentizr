@@ -164,6 +164,18 @@ Pass `toolActivityEnabled: true` only for an authenticated delegated login, then
 `GetRealtimeToolActivityAsync` to poll bounded tool names, statuses and timing. Arguments, results
 and provider identifiers are excluded; only the login that opted in can read the activity.
 
+### Migrating from 1.8
+
+Version **1.9.0** uses minor numbering despite a breaking interface addition. Upgrade both
+packages together. Implementations and test doubles of `IAgentRuntimeClient` must add
+`GetRealtimeCapabilitiesAsync`, `CheckRealtimeResumeAsync`, the request-based
+`CreateRealtimeCallAsync` overload, `SendRealtimeLifecycleAsync`, `GetRealtimeSummaryAsync`
+and `EndInactiveRealtimeCallAsync`.
+
+Preview the current policy before starting a negotiated call. Obtain fresh consent before
+retaining text. Read the summary without ending the call when settlement is pending.
+See the [lifecycle protocol](https://github.com/f2calv/agentizr/blob/main/docs/realtime-conversations.md#negotiated-call-lifecycle).
+
 ## Documentation
 
 - [Runtime source and project catalogue](https://github.com/f2calv/agentizr)

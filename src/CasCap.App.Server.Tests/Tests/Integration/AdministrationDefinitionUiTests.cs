@@ -1,7 +1,11 @@
 using CasCap.Client.Constants;
+using CasCap.Client.Components;
 using CasCap.Client.Models;
 using CasCap.Client.Pages;
 using CasCap.Client.Services;
+using Microsoft.AspNetCore.Components.Forms;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using static CasCap.Tests.Integration.AdministrationComponentTestRenderer;
 
 namespace CasCap.Tests.Integration;
@@ -72,6 +76,224 @@ public sealed class AdministrationDefinitionUiTests
     }
 
     [Fact]
+    public async Task Editor_CopiesInstructionsIntoNestedMarkdownInput()
+    {
+        using var handler = new DefinitionHandler("v1");
+        var expected = handler.Definition.GetProperty("agent").GetProperty("instructions").GetString();
+        await RenderAsync<DefinitionEditor>(handler, new Dictionary<string, object?>
+        {
+            [nameof(DefinitionEditor.AppId)] = AppId,
+            [nameof(DefinitionEditor.AgentName)] = AgentName,
+        }, "?from=v1", (root, components) =>
+        {
+            Assert.Equal(expected, Assert.Single(components.OfType<InstructionMarkdownEditor>()).Value);
+            Assert.Equal(expected, Assert.Single(components.OfType<BlazorMarkdownEditor.MarkdownEditor>()).Value);
+            Assert.Matches($"<textarea[^>]*>{HtmlEncoder.Default.Encode(expected!)}</textarea>", root.ToHtmlString());
+            return Task.CompletedTask;
+        });
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("publication-metadata")]
+    [InlineData("reverted")]
+    [InlineData("json-formatting")]
+    public async Task Editor_ConfirmsIdenticalDefinitionBeforePublishing(string edit)
+    {
+        using var handler = new DefinitionHandler("v1");
+        await RenderAsync<DefinitionEditor>(handler, new Dictionary<string, object?>
+        {
+            [nameof(DefinitionEditor.AppId)] = AppId,
+            [nameof(DefinitionEditor.AgentName)] = AgentName,
+        }, "?from=v1", async (root, components) =>
+        {
+            var form = Assert.Single(components.OfType<EditForm>());
+            var model = Assert.IsType<DefinitionForm>(form.EditContext!.Model);
+            switch (edit)
+            {
+                case "publication-metadata":
+                    model.DefinitionVersion = "another-version";
+                    model.ChangeReason = "Intentional duplicate";
+                    form.EditContext.NotifyFieldChanged(new FieldIdentifier(model, nameof(model.ChangeReason)));
+                    break;
+                case "reverted":
+                    var editor = Assert.Single(components.OfType<InstructionMarkdownEditor>());
+                    var original = model.Instructions;
+                    await editor.ValueChanged.InvokeAsync(original + " Changed.");
+                    await editor.ValueChanged.InvokeAsync(original);
+                    break;
+                case "json-formatting":
+                    model.ToolsJson = "[ \n ]";
+                    model.RealtimeJson = """{ "deployment":"example-deployment", "provider":"example-voice" }""";
+                    form.EditContext.NotifyFieldChanged(new FieldIdentifier(model, nameof(model.RealtimeJson)));
+                    break;
+            }
+
+            await form.OnValidSubmit.InvokeAsync(form.EditContext);
+            Assert.Contains("No definition changes were made", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Contains("Publish identical version", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.DoesNotContain(handler.Requests, request => request.StartsWith("POST ", StringComparison.Ordinal));
+
+            await form.OnValidSubmit.InvokeAsync(form.EditContext);
+            Assert.Equal(model.Instructions, handler.PublishedInstructions);
+            Assert.Single(handler.Requests, request => request.StartsWith("POST ", StringComparison.Ordinal));
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Editor_RefreshesUnchangedWarningOnEditAndRevert(bool publishFirst)
+    {
+        using var handler = new DefinitionHandler("v1");
+        await RenderAsync<DefinitionEditor>(handler, new Dictionary<string, object?>
+        {
+            [nameof(DefinitionEditor.AppId)] = AppId,
+            [nameof(DefinitionEditor.AgentName)] = AgentName,
+        }, "?from=v1", async (root, components) =>
+        {
+            var editor = Assert.Single(components.OfType<InstructionMarkdownEditor>());
+            var form = Assert.Single(components.OfType<EditForm>());
+            var original = editor.Value;
+            if (publishFirst)
+            {
+                await form.OnValidSubmit.InvokeAsync(form.EditContext);
+                Assert.Contains("No definition changes were made", root.ToHtmlString(), StringComparison.Ordinal);
+            }
+
+            await editor.ValueChanged.InvokeAsync(original + "x");
+            Assert.DoesNotContain("No definition changes were made", root.ToHtmlString(), StringComparison.Ordinal);
+            await editor.ValueChanged.InvokeAsync(original);
+            Assert.Contains("No definition changes were made", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Contains("Publish inactive version", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Null(handler.PublishedInstructions);
+
+            await form.OnValidSubmit.InvokeAsync(form.EditContext);
+            Assert.Null(handler.PublishedInstructions);
+            Assert.Contains("Publish identical version", root.ToHtmlString(), StringComparison.Ordinal);
+            await form.OnValidSubmit.InvokeAsync(form.EditContext);
+            Assert.Equal(original, handler.PublishedInstructions);
+        });
+    }
+
+    [Fact]
+    public async Task Editor_RefreshesMarkdownWarningsOnEditAndRevert()
+    {
+        const string instructions = "```text\nunfinished";
+        using var handler = new DefinitionHandler("v1");
+        await RenderAsync<DefinitionEditor>(handler, new Dictionary<string, object?>
+        {
+            [nameof(DefinitionEditor.AppId)] = AppId,
+            [nameof(DefinitionEditor.AgentName)] = AgentName,
+        }, "?from=v1", async (root, components) =>
+        {
+            var editor = Assert.Single(components.OfType<InstructionMarkdownEditor>());
+            var form = Assert.Single(components.OfType<EditForm>());
+            await editor.ValueChanged.InvokeAsync(instructions);
+            Assert.Contains("code fence is not closed", root.ToHtmlString(), StringComparison.Ordinal);
+            await editor.ValueChanged.InvokeAsync(instructions + "\n```");
+            Assert.DoesNotContain("code fence is not closed", root.ToHtmlString(), StringComparison.Ordinal);
+            await editor.ValueChanged.InvokeAsync(instructions);
+            Assert.Contains("code fence is not closed", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Null(handler.PublishedInstructions);
+
+            await form.OnValidSubmit.InvokeAsync(form.EditContext);
+            Assert.Null(handler.PublishedInstructions);
+            await form.OnValidSubmit.InvokeAsync(form.EditContext);
+            Assert.Equal(instructions, handler.PublishedInstructions);
+        });
+    }
+
+    [Theory]
+    [InlineData(nameof(DefinitionForm.Instructions))]
+    [InlineData(nameof(DefinitionForm.Prompt))]
+    [InlineData(nameof(DefinitionForm.ModelName))]
+    [InlineData(nameof(DefinitionForm.ToolsJson))]
+    [InlineData(nameof(DefinitionForm.RealtimeJson))]
+    [InlineData(nameof(DefinitionForm.IsDiscoverable))]
+    [InlineData(nameof(DefinitionForm.LearnerVoiceAccess))]
+    public async Task Editor_RecognizesDefinitionChangesAfterIdenticalWarning(string field)
+    {
+        using var handler = new DefinitionHandler("v1");
+        await RenderAsync<DefinitionEditor>(handler, new Dictionary<string, object?>
+        {
+            [nameof(DefinitionEditor.AppId)] = AppId,
+            [nameof(DefinitionEditor.AgentName)] = AgentName,
+        }, "?from=v1", async (root, components) =>
+        {
+            var form = Assert.Single(components.OfType<EditForm>());
+            var model = Assert.IsType<DefinitionForm>(form.EditContext!.Model);
+            await form.OnValidSubmit.InvokeAsync(form.EditContext);
+            Assert.Contains("No definition changes were made", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Null(handler.PublishedInstructions);
+
+            switch (field)
+            {
+                case nameof(DefinitionForm.Instructions): model.Instructions += " Changed."; break;
+                case nameof(DefinitionForm.Prompt): model.Prompt += " Changed."; break;
+                case nameof(DefinitionForm.ModelName): model.ModelName = "another-model"; break;
+                case nameof(DefinitionForm.ToolsJson): model.ToolsJson = """[{"type":"service","name":"example"}]"""; break;
+                case nameof(DefinitionForm.RealtimeJson): model.RealtimeJson = string.Empty; break;
+                case nameof(DefinitionForm.IsDiscoverable): model.IsDiscoverable = !model.IsDiscoverable; break;
+                case nameof(DefinitionForm.LearnerVoiceAccess): model.LearnerVoiceAccess = "enabled"; break;
+                default: throw new ArgumentOutOfRangeException(nameof(field));
+            }
+            form.EditContext.NotifyFieldChanged(new FieldIdentifier(model, field));
+
+            await form.OnValidSubmit.InvokeAsync(form.EditContext);
+            Assert.DoesNotContain("No definition changes were made", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Equal(model.Instructions, handler.PublishedInstructions);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Editor_WarnsBeforePublishingInstructions(bool fixFence)
+    {
+        const string instructions = "# Instructions\n\n```text\nunfinished";
+        using var handler = new DefinitionHandler("v1");
+        await RenderAsync<DefinitionEditor>(handler, new Dictionary<string, object?>
+        {
+            [nameof(DefinitionEditor.AppId)] = AppId,
+            [nameof(DefinitionEditor.AgentName)] = AgentName,
+        }, "?from=v1", async (root, components) =>
+        {
+            var editor = Assert.Single(components.OfType<InstructionMarkdownEditor>());
+            var form = Assert.Single(components.OfType<EditForm>());
+            await editor.ValueChanged.InvokeAsync(instructions);
+            Assert.True(form.EditContext!.IsModified());
+
+            await form.OnValidSubmit.InvokeAsync(form.EditContext);
+            Assert.Contains("code fence is not closed", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Null(handler.PublishedInstructions);
+
+            if (fixFence)
+            {
+                await editor.ValueChanged.InvokeAsync(instructions + "\n```");
+                Assert.DoesNotContain("code fence is not closed", root.ToHtmlString(), StringComparison.Ordinal);
+            }
+            await form.OnValidSubmit.InvokeAsync(form.EditContext);
+            Assert.Equal(fixFence ? instructions + "\n```" : instructions, handler.PublishedInstructions);
+        });
+    }
+
+    [Fact]
+    public async Task MarkdownPreview_DoesNotRenderExecutableHtml()
+    {
+        using var handler = new DefinitionHandler(null);
+        var html = await RenderAsync<BlazorMarkdownEditor.MarkdownEditor>(handler, new Dictionary<string, object?>
+        {
+            [nameof(BlazorMarkdownEditor.MarkdownEditor.Readonly)] = true,
+            [nameof(BlazorMarkdownEditor.MarkdownEditor.Value)] = "<img src=x onerror=alert(1)>\n\n[link](javascript:alert(1))",
+        }, string.Empty);
+
+        Assert.DoesNotContain("<img", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("href=\"javascript:", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("&lt;img", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task SuggestionChecksSnapshotsOutsideHistory()
     {
         using var handler = new DefinitionHandler("v1") { HiddenSuggestionCount = 2 };
@@ -112,13 +334,31 @@ public sealed class AdministrationDefinitionUiTests
 
         public int SuggestionChecks { get; private set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        public string? PublishedInstructions { get; private set; }
+
+        public JsonElement Definition { get; } = JsonSerializer.SerializeToElement(new
+        {
+            agent = AgentDefinitionTestData.CreateAgent(),
+            provider = AgentDefinitionTestData.CreateProvider(),
+            realtime = new { provider = "example-voice", deployment = "example-deployment" },
+            metadataFilters = new { topic = new[] { "language" } },
+        }, JsonSerializerOptions.Web);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var path = request.RequestUri!.AbsolutePath;
             Requests.Add($"{request.Method} {path}");
+            if (request.Method == HttpMethod.Post)
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                PublishedInstructions = body.RootElement.GetProperty("definition").GetProperty("agent").GetProperty("instructions").GetString();
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }
             var response = path switch
             {
+                var value when value == "/" + AdministrationRoutes.Session.TrimStart('/') =>
+                    Json(new AdministrationSessionResponse { AntiforgeryToken = "example-antiforgery" }),
                 var value when value == AdministrationRoutes.Format(AdministrationRoutes.Providers, AppId) =>
                     Json(new ProviderCatalogueResponse
                     {
@@ -152,7 +392,7 @@ public sealed class AdministrationDefinitionUiTests
                 var value when value.EndsWith("/v2", StringComparison.Ordinal) => Json(Snapshot("v2")),
                 _ => LookupSuggestion(),
             };
-            return Task.FromResult(response);
+            return response;
         }
 
         private HttpResponseMessage LookupSuggestion()
@@ -167,12 +407,12 @@ public sealed class AdministrationDefinitionUiTests
 
         private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
 
-        private static AgentDefinitionSnapshotResponse Snapshot(string version) => new()
+        private AgentDefinitionSnapshotResponse Snapshot(string version) => new()
         {
             AgentName = AgentName,
             DefinitionVersion = version,
             SchemaVersion = 1,
-            Definition = AgentDefinitionTestData.CreatePublishRequest(version).Definition,
+            Definition = Definition,
         };
     }
 

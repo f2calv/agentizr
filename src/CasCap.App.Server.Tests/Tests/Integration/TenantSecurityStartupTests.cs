@@ -116,13 +116,16 @@ public sealed class TenantSecurityStartupTests
             ["CreateRealtimeCallV1"] = AgentRuntimePolicies.Realtime,
             ["EndRealtimeCallV1"] = AgentRuntimePolicies.Realtime,
             ["GetRealtimeCapabilitiesV1"] = AgentRuntimePolicies.Realtime,
+            ["CheckRealtimeResumeV1"] = AgentRuntimePolicies.Realtime,
+            ["SubmitRealtimeLifecycleV1"] = AgentRuntimePolicies.Realtime,
+            ["GetRealtimeSummaryV1"] = AgentRuntimePolicies.Realtime,
             ["GetAgentsV1"] = AgentRuntimePolicies.Discovery,
             ["GetRealtimeToolActivityV1"] = AgentRuntimePolicies.Realtime,
             ["SearchAgentKnowledgeV1"] = AgentRuntimePolicies.KnowledgeSearch,
             ["GetAgentKnowledgePassageV1"] = AgentRuntimePolicies.KnowledgeSearch,
         };
 
-        Assert.Equal(26, protectedEndpoints.Count(endpoint => !AdministrationAccessService.IsAdministrationEndpoint(endpoint.Metadata)));
+        Assert.Equal(29, protectedEndpoints.Count(endpoint => !AdministrationAccessService.IsAdministrationEndpoint(endpoint.Metadata)));
         Assert.Equal(26, protectedEndpoints.Count(endpoint => AdministrationAccessService.IsAdministrationEndpoint(endpoint.Metadata)));
         // Session description, sign-in and sign-out must be reachable before an administrator signs in.
         Assert.Equal(3, sessionEndpoints.Length);

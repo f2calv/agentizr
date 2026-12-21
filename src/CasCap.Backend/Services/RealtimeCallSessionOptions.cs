@@ -32,6 +32,15 @@ internal sealed record RealtimeCallSessionOptions
     /// <summary>Gets the hard ceiling on call length, counted from call start.</summary>
     public required TimeSpan MaximumDuration { get; init; }
 
+    /// <summary>Gets the negotiated call state when the selected definition supports it.</summary>
+    public RealtimeLifecycleState? Lifecycle { get; init; }
+
+    /// <summary>Gets the clock used for elapsed time and mandatory termination.</summary>
+    public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+
+    /// <summary>Gets the mandatory stop measured from before the provider call exchange.</summary>
+    public DateTimeOffset? DeadlineUtc { get; init; }
+
     /// <summary>Gets call-owned evidence and reauthorization checks, never persisted with call records.</summary>
     public RealtimeKnowledgeSession? Knowledge { get; init; }
 

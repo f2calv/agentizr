@@ -3,6 +3,25 @@ namespace CasCap.AgentRuntime.Client.Abstractions;
 /// <summary>Runs versioned agent turns through the remote Agent Runtime.</summary>
 public interface IAgentRuntimeClient
 {
+    /// <summary>Gets the caller's current voice policy, or null for an unavailable agent.</summary>
+    public Task<RealtimeCapabilitiesResponse?> GetRealtimeCapabilitiesAsync(string agentName, CancellationToken cancellationToken);
+
+    /// <summary>Checks a retained reference and returns the current call policy.</summary>
+    public Task<RealtimeCapabilitiesResponse?> CheckRealtimeResumeAsync(
+        string agentName, Guid conversationId, CancellationToken cancellationToken);
+
+    /// <summary>Starts a call with the reviewed policy revision and optional retention consent.</summary>
+    public Task<RealtimeCallResponse?> CreateRealtimeCallAsync(
+        string agentName, CreateRealtimeCallRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Submits a control once. Null indicates pending confirmation; other non-success statuses throw.</summary>
+    public Task<RealtimeLifecycleResponse?> SendRealtimeLifecycleAsync(
+        string agentName, string callId, RealtimeLifecycleRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Reads a summary without ending the call. Null indicates pending; an unavailable call returns an HTTP error.</summary>
+    public Task<RealtimeCallSummaryResponse?> GetRealtimeSummaryAsync(
+        string agentName, string callId, CancellationToken cancellationToken);
+
     /// <summary>Gets one page of discoverable agents with caller-specific interaction capabilities.</summary>
     public Task<AgentDiscoveryPageResponse> GetAgentsAsync(int offset, CancellationToken cancellationToken);
 
@@ -101,8 +120,12 @@ public interface IAgentRuntimeClient
     public Task<RealtimeToolActivityResponse?> GetRealtimeToolActivityAsync(
         string agentName, string callId, CancellationToken cancellationToken);
 
+    /// <summary>Ends an unattended negotiated call. Null indicates pending settlement; poll the summary.</summary>
+    public Task<RealtimeCallSummaryResponse?> EndInactiveRealtimeCallAsync(
+        string agentName, string callId, CancellationToken cancellationToken);
+
     /// <summary>
-    /// Ends a realtime voice call and returns why it ended and what it used, or <see langword="null" /> when the call
+    /// Ends a realtime voice call and returns why it ended and what it used, or <see langword="null" /> when pending or the call
     /// is unknown or its summary has expired. A call the runtime already ended reports its retained summary.
     /// </summary>
     public Task<RealtimeCallSummaryResponse?> EndRealtimeCallAsync(

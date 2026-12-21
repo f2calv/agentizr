@@ -64,15 +64,20 @@ else
                 <MudTextField @bind-Value="_form.Prompt" For="() => _form.Prompt" Label="Default prompt" Lines="2" />
             </MudItem>
             <MudItem xs="12">
-                @* TODO: Replace this plain multi-line field with a Blazor Markdown authoring component (editing with a
-                   rendered preview) so instructions can be written and reviewed as Markdown. Optionally validate the
-                   Markdown against a schema, for example required headings checked on a parsed document (Markdig) or
-                   a JSON Schema over extracted front matter; no instructions schema exists yet, so decide its shape
-                   first. Deferred because v1 publishes instructions as plain text and MudBlazor has no Markdown
-                   editor, so this needs a third-party component or JavaScript interop. Server validation stays
-                   authoritative either way. *@
-                <MudTextField @bind-Value="_form.Instructions" For="() => _form.Instructions" Label="Instructions"
-                              Lines="14" Variant="Variant.Outlined" />
+                <MudText Typo="Typo.subtitle1" HtmlTag="h2">Instructions</MudText>
+                <MudText Typo="Typo.caption">Write Markdown using the toolbar. Preview supports a subset of Markdown and flattens nested lists; the source stays unchanged.</MudText>
+                <InstructionMarkdownEditor @key="_form" Value="@_form.Instructions" ValueChanged="InstructionsChanged"
+                                           ValueExpression="() => _form.Instructions" />
+                @if (_markdownWarnings.Count > 0)
+                {
+                    <MudAlert Severity="Severity.Warning" Class="mt-2">
+                        <div>Possible Markdown formatting problems. Review the instructions or publish them unchanged.</div>
+                        @foreach (var warning in _markdownWarnings)
+                        {
+                            <div>@warning</div>
+                        }
+                    </MudAlert>
+                }
             </MudItem>
             <MudItem xs="12" md="4">
                 <MudSelect T="string" Value="_form.ProviderName" ValueChanged="ProviderChanged" For="() => _form.ProviderName"
@@ -164,6 +169,14 @@ else
             </MudItem>
         </MudGrid>
 
+        @if (_unchangedWarning)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mt-4">
+                No definition changes were made compared with the copied version. A different version number or
+                publication reason does not change the definition. Keep editing, or publish and confirm creating an identical version.
+            </MudAlert>
+        }
+
         @if (_serverErrors is { Count: > 0 })
         {
             <MudAlert Severity="Severity.Error" Class="mt-4">
@@ -177,7 +190,11 @@ else
         <MudStack Row="true" Class="mt-4">
             <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary"
                        Disabled="_publishing || _catalogue!.PublicationSupported == false">
-                @(_publishing ? "Publishing…" : _activateAfterPublishing ? "Publish and activate…" : "Publish inactive version")
+                @(_publishing ? "Publishing…" : _unchangedWarning && _warnedUnchanged
+                    ? _activateAfterPublishing ? "Publish identical version and activate…" : "Publish identical version"
+                    : _markdownWarnings.Count > 0 && _warnedInstructions == _form.Instructions
+                    ? _activateAfterPublishing ? "Publish unchanged and activate…" : "Publish unchanged"
+                    : _activateAfterPublishing ? "Publish and activate…" : "Publish inactive version")
             </MudButton>
             <MudButton Href="@CancelPath" Variant="Variant.Text">Cancel</MudButton>
         </MudStack>

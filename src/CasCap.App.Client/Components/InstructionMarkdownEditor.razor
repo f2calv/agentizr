@@ -1,0 +1,9 @@
+@implements IAsyncDisposable
+
+<div @ref="_container">
+    <BlazorMarkdownEditor.MarkdownEditor Value="@Value" ValueChanged="ValueChanged" ValueExpression="ValueExpression" Rows="20" />
+</div>
+@if (_labelFailed)
+{
+    <MudAlert Severity="Severity.Error">The editor's accessible input label could not be initialized. Reload the page before editing.</MudAlert>
+}

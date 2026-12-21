@@ -1,5 +1,6 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using CasCap.AgentRuntime.Contracts.V1.Constants;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CasCap.Tests.Integration;
 
@@ -12,6 +13,97 @@ namespace CasCap.Tests.Integration;
 [Trait("Category", "Integration")]
 public sealed class PostgresRealtimeCallStoreTests(PostgreSqlFixture fixture) : IClassFixture<PostgreSqlFixture>
 {
+    [Fact]
+    public async Task LifecycleMigration_PreservesActiveCallsAndAcceptsOlderWriters()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var database = new PostgreSqlFixture { InitialMigration = "20261127150623_RealtimeToolActivity" };
+        await database.InitializeAsync();
+        await using var db = await database.DbContextFactory.CreateDbContextAsync(token);
+        Task InsertLegacyAsync(string id) => db.Database.ExecuteSqlAsync($"""
+            INSERT INTO agent_runtime.realtime_calls
+                (id, tenant_id, agent_name, owner_id, status, provider_name, endpoint, provider_call_id,
+                 started_at_utc, lease_expires_at_utc)
+            VALUES ({id}, 'tenant-a', 'tutor', 'original', 'Active', 'realtime', 'https://example.com/',
+                    {id}, now(), now() + interval '1 minute')
+            """, token);
+
+        await InsertLegacyAsync("before");
+        await db.Database.MigrateAsync(token);
+        await InsertLegacyAsync("after");
+        var store = new PostgresRealtimeCallStore(database.DbContextFactory);
+        foreach (var id in new[] { "before", "after" })
+        {
+            var record = await store.GetAsync("tenant-a", "tutor", id, token);
+            Assert.NotNull(record);
+            Assert.Equal("original", record.OwnerId);
+            Assert.Equal(RealtimeCallStatus.Active, record.Status);
+            Assert.Null(record.Lifecycle);
+            Assert.Equal(0, record.LifecycleRevision);
+            Assert.NotNull(await store.RequestEndAsync("tenant-a", "tutor", id, token));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Lifecycle_OnlyOwnerCanClaimAndSettleOneControl(bool postgres)
+    {
+        var token = TestContext.Current.CancellationToken;
+        IRealtimeCallStore store = postgres
+            ? new PostgresRealtimeCallStore(fixture.DbContextFactory)
+            : new InMemoryRealtimeCallStore();
+        var now = DateTimeOffset.UtcNow;
+        var record = CreateRecord("owner", now.AddSeconds(20)) with
+        {
+            Lifecycle = new("caller", "v1", null, now.AddMinutes(10), "provider"),
+        };
+        await store.AddAsync(record, token);
+        var control = new RealtimeLifecycleRequest { Kind = "connected", Sequence = 1, OccurredAtUtc = now };
+        var pending = record.Lifecycle.Enqueue(control);
+        var concurrent = await Task.WhenAll(store.TryUpdateLifecycleAsync(record, pending, token),
+            store.TryUpdateLifecycleAsync(record, pending, token));
+        Assert.Single(concurrent, applied => applied);
+        var current = await store.GetAsync(record.TenantId, record.AgentName, record.CallId, token);
+        Assert.Equal(pending, current!.Lifecycle);
+        Assert.Same(pending, pending.Enqueue(control));
+        Assert.Throws<InvalidOperationException>(() => pending.Enqueue(control with { Sequence = 2, Kind = "muted" }));
+        var dispatched = pending with { Dispatched = true };
+        Assert.False(await store.TryUpdateLifecycleAsync(current with { OwnerId = "other" }, dispatched, token));
+        Assert.True(await store.TryUpdateLifecycleAsync(current, dispatched, token));
+        current = (await store.GetAsync(record.TenantId, record.AgentName, record.CallId, token))!;
+        var applied = dispatched.Acknowledge(control);
+        Assert.True(await store.TryUpdateLifecycleAsync(current, applied, token));
+        Assert.Same(applied, applied.Enqueue(control));
+        var end = await store.RequestEndAsync(record.TenantId, record.AgentName, record.CallId, token);
+        Assert.Equal(applied, end!.Lifecycle);
+        Assert.False(await store.TryUpdateLifecycleAsync(end, applied.Enqueue(control with { Sequence = 2, Kind = "muted" }), token));
+        var result = new RealtimeCallSummaryResponse { EndReason = RealtimeCallEndReason.ClientRequested, DurationSeconds = 2, Usage = new() };
+        await store.CompleteAsync(record.CallId, result, now, token, ownerId: "other");
+        Assert.Null((await store.GetAsync(record.TenantId, record.AgentName, record.CallId, token))!.Summary);
+        await store.CompleteAsync(record.CallId, result, now, token, ownerId: record.OwnerId);
+        var settled = await store.GetAsync(record.TenantId, record.AgentName, record.CallId, token);
+        Assert.Equal(result, settled!.Summary);
+        Assert.Equal(applied.Close(), settled.Lifecycle);
+    }
+
+    [Fact]
+    public async Task Inactivity_FirstEndSurvivesAnotherReplicaAndLeaseClaim()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new PostgresRealtimeCallStore(fixture.DbContextFactory);
+        var now = DateTimeOffset.UtcNow;
+        var record = CreateRecord("owner", now.AddSeconds(-1)) with
+        {
+            Lifecycle = new("caller", "v1", null, now.AddMinutes(5), "provider"),
+        };
+        await store.AddAsync(record, token);
+        await store.RequestEndAsync(record.TenantId, record.AgentName, record.CallId, token, record.Lifecycle with { Inactivity = true });
+        await store.RequestEndAsync(record.TenantId, record.AgentName, record.CallId, token);
+        var claimed = await store.ClaimExpiredAsync("next", now, now.AddSeconds(20), token);
+        Assert.Equal(RealtimeCallEndReason.Inactivity, Assert.Single(claimed, c => c.CallId == record.CallId).ResolveEnd(now));
+    }
+
     [Fact]
     public async Task ToolActivity_RoundTripsAcrossRegistriesAndFencesLateRenewals()
     {

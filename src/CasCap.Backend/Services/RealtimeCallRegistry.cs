@@ -34,7 +34,6 @@ internal sealed class RealtimeCallRegistry(
     private readonly ConcurrentDictionary<string, RealtimeCallSession> _calls = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Task> _completions = new(StringComparer.Ordinal);
     private readonly Lock _admission = new();
-    private DateTimeOffset _nextConversationSweep;
 
     /// <summary>Gets this instance's identity in call records.</summary>
     public string OwnerId { get; } = $"{Environment.MachineName}:{Guid.NewGuid():N}";
@@ -68,6 +67,7 @@ internal sealed class RealtimeCallRegistry(
                 Endpoint = options.Endpoint,
                 ProviderCallId = options.ProviderCallId,
                 StartedAt = now,
+                Lifecycle = options.Lifecycle,
                 LeaseExpiresAt = now + LeaseDuration,
                 ToolActivity = options.ToolActivity?.Snapshot(completed: false),
             }, cancellationToken);
@@ -77,7 +77,7 @@ internal sealed class RealtimeCallRegistry(
             _calls.TryRemove(call.CallId, out _);
             throw;
         }
-        call.Start();
+        call.Start(this);
         _completions[call.CallId] = CompleteAsync(call);
         return true;
     }
@@ -87,8 +87,23 @@ internal sealed class RealtimeCallRegistry(
     /// that already ended; returns <see langword="null"/> for an unknown, foreign or expired call.
     /// </summary>
     public async Task<RealtimeCallSummaryResponse?> EndAsync(
-        string tenantId, string agentName, string callId, CancellationToken cancellationToken)
+        string tenantId, string agentName, string callId, CancellationToken cancellationToken, string? callerId = null,
+        bool inactivity = false)
     {
+        var existing = await store.GetAsync(tenantId, agentName, callId, cancellationToken);
+        if (existing is null || (existing.Lifecycle is { } remote && remote.CallerId != callerId))
+            return null;
+        if (existing.Lifecycle is { } lifecycle)
+        {
+            var ending = await store.RequestEndAsync(tenantId, agentName, callId, cancellationToken,
+                lifecycle.Close() with { Inactivity = inactivity });
+            if (ending is { Status: RealtimeCallStatus.Ending } && ending.OwnerId == OwnerId
+                && _calls.TryGetValue(callId, out var owner))
+                owner.RequestEnd(ending.ResolveEnd(timeProvider.GetUtcNow()));
+            return ending?.Summary;
+        }
+        if (inactivity)
+            throw new RealtimeControlConflictException("Inactivity requires a negotiated call.");
         if (_calls.TryGetValue(callId, out var call) && IsOwner(call, tenantId, agentName))
         {
             var summary = await call.EndAsync(RealtimeCallEndReason.ClientRequested);
@@ -109,10 +124,97 @@ internal sealed class RealtimeCallRegistry(
         {
             null => null,
             { Summary: { } summary } => summary,
+            { Lifecycle: not null } => null,
             // The end is recorded and the owner or a sweeper hangs up; report what is known so far.
             _ => CreateSummary(record, RealtimeCallEndReason.ClientRequested, timeProvider.GetUtcNow()),
         };
     }
+
+    /// <summary>Reads negotiated state only for its original delegated caller.</summary>
+    internal async Task<RealtimeCallRecord?> GetLifecycleAsync(
+        string tenantId, string agentName, string callId, string callerId, CancellationToken cancellationToken)
+    {
+        var record = await store.GetAsync(tenantId, agentName, callId, cancellationToken);
+        return record?.Lifecycle is { } state && state.CallerId == callerId ? record : null;
+    }
+
+    /// <summary>Routes a single validated control through the owner's shared slot, including on a local call.</summary>
+    internal async Task<RealtimeLifecycleResponse?> SubmitAsync(
+        RealtimeCallRecord observed, RealtimeLifecycleRequest request, CancellationToken cancellationToken)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5), timeProvider);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
+        try
+        {
+            return await SubmitCoreAsync(observed, request, linked.Token);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private async Task<RealtimeLifecycleResponse> SubmitCoreAsync(
+        RealtimeCallRecord observed, RealtimeLifecycleRequest request, CancellationToken cancellationToken)
+    {
+        var record = observed;
+        var retry = observed.Lifecycle?.Rejected == true;
+        while (record is { Status: RealtimeCallStatus.Active, Lifecycle: { } state }
+            && record.OwnerId == observed.OwnerId && state.CallerId == observed.Lifecycle?.CallerId
+            && timeProvider.GetUtcNow() < state.DeadlineUtc)
+        {
+            if (request.ElapsedMs > (timeProvider.GetUtcNow() - record.StartedAt).TotalMilliseconds)
+                throw new ArgumentOutOfRangeException(nameof(request));
+            if (state.Applied == request)
+                return new() { AppliedSequence = request.Sequence, Muted = state.Muted };
+            RealtimeLifecycleState next;
+            try
+            {
+                next = state.Enqueue(request);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new RealtimeControlConflictException(ex.Message);
+            }
+            if (state.Rejected)
+            {
+                if (!retry)
+                    throw new RealtimeControlConflictException("Provider rejected the control.", rejected: true);
+                next = next with { Rejected = false, Dispatched = false };
+            }
+            retry = false;
+            if (next != state)
+                await store.TryUpdateLifecycleAsync(record, next, cancellationToken);
+            await Task.Delay(TimeSpan.FromMilliseconds(100), timeProvider, cancellationToken);
+            record = await store.GetAsync(observed.TenantId, observed.AgentName, observed.CallId, cancellationToken);
+        }
+        throw new RealtimeControlConflictException("The call is no longer available for control.");
+    }
+
+    /// <summary>Claims the next control for the sideband owner independently of lease maintenance.</summary>
+    internal async Task<RealtimeCallRecord?> ClaimControlAsync(
+        string tenantId, string agentName, string callId, CancellationToken cancellationToken)
+    {
+        var record = await store.GetAsync(tenantId, agentName, callId, cancellationToken);
+        if (record is not { Status: RealtimeCallStatus.Active, Lifecycle: { Pending: not null, Dispatched: false } state }
+            || record.OwnerId != OwnerId || timeProvider.GetUtcNow() >= state.DeadlineUtc)
+            return null;
+        var claimed = state with { Dispatched = true };
+        return await store.TryUpdateLifecycleAsync(record, claimed, cancellationToken)
+            ? record with { Lifecycle = claimed, LifecycleRevision = record.LifecycleRevision + 1 }
+            : null;
+    }
+
+    internal Task<bool> RejectControlAsync(RealtimeCallRecord claim, CancellationToken cancellationToken) =>
+        claim.OwnerId == OwnerId && claim.Lifecycle is { Dispatched: true } state
+            ? store.TryUpdateLifecycleAsync(claim, state with { Rejected = true }, cancellationToken)
+            : Task.FromResult(false);
+
+    /// <summary>Confirms a dispatched control only if the owner and pending operation still match.</summary>
+    internal Task<bool> ConfirmControlAsync(RealtimeCallRecord claim, CancellationToken cancellationToken) =>
+        claim.OwnerId == OwnerId && claim.Lifecycle is { Pending: { } request } state
+            ? store.TryUpdateLifecycleAsync(claim, state.Acknowledge(request), cancellationToken)
+            : Task.FromResult(false);
 
     /// <summary>Reads payload-free activity only for the delegated login that opted in at call creation.</summary>
     public async Task<RealtimeToolActivityResponse?> GetToolActivityAsync(
@@ -177,9 +279,7 @@ internal sealed class RealtimeCallRegistry(
                 continue;
             // Either another replica asked to end the call or this instance lost it to a sweeper.
             var record = await store.GetAsync(call.TenantId, call.AgentName, call.CallId, cancellationToken);
-            call.RequestEnd(record?.Status == RealtimeCallStatus.Ending
-                ? RealtimeCallEndReason.ClientRequested
-                : RealtimeCallEndReason.ControlLost);
+            call.RequestEnd(record?.ResolveEnd(now) ?? RealtimeCallEndReason.ControlLost);
         }
 
         foreach (var record in await store.ClaimExpiredAsync(OwnerId, now, now + LeaseDuration, cancellationToken))
@@ -190,13 +290,6 @@ internal sealed class RealtimeCallRegistry(
         }
 
         await store.DeleteEndedBeforeAsync(now - EndedRetention, cancellationToken);
-        if (now >= _nextConversationSweep)
-        {
-            using var scope = scopeFactory.CreateScope();
-            if (scope.ServiceProvider.GetService<RealtimeConversationStore>() is { } conversations)
-                await conversations.PurgeAsync(cancellationToken);
-            _nextConversationSweep = now + TimeSpan.FromMinutes(1);
-        }
     }
 
     private async Task CompleteAsync(RealtimeCallSession call)
@@ -208,11 +301,11 @@ internal sealed class RealtimeCallRegistry(
             var summary = call.Summary!;
             // The client usually tears down media before its DELETE reaches the owning replica.
             if (summary.EndReason == RealtimeCallEndReason.ProviderClosed
-                && (await store.GetAsync(call.TenantId, call.AgentName, call.CallId, CancellationToken.None))?.Status
-                    == RealtimeCallStatus.Ending)
-                summary = summary with { EndReason = RealtimeCallEndReason.ClientRequested };
+                && await store.GetAsync(call.TenantId, call.AgentName, call.CallId, CancellationToken.None)
+                    is { Status: RealtimeCallStatus.Ending } ending)
+                summary = summary with { EndReason = ending.ResolveEnd(timeProvider.GetUtcNow()) };
             await store.CompleteAsync(call.CallId, summary, timeProvider.GetUtcNow(), CancellationToken.None,
-                call.Options.ToolActivity?.Snapshot(completed: true));
+                call.Options.ToolActivity?.Snapshot(completed: true), OwnerId);
         }
         catch (Exception ex) when (ex is DbException or DbUpdateException or InvalidOperationException or TimeoutException)
         {
@@ -250,10 +343,8 @@ internal sealed class RealtimeCallRegistry(
                         nameof(RealtimeCallRegistry));
             }
         }
-        var reason = record.Status == RealtimeCallStatus.Ending
-            ? RealtimeCallEndReason.ClientRequested
-            : RealtimeCallEndReason.ControlLost;
-        await store.CompleteAsync(record.CallId, CreateSummary(record, reason, now), now, cancellationToken);
+        var reason = record.ResolveEnd(now);
+        await store.CompleteAsync(record.CallId, CreateSummary(record, reason, now), now, cancellationToken, ownerId: OwnerId);
         if (logger.IsEnabled(LogLevel.Information))
             logger.LogInformation(
                 "{ClassName} swept a realtime call whose owner's lease expired; end reason {EndReason}, provider hang-up accepted {Accepted}",

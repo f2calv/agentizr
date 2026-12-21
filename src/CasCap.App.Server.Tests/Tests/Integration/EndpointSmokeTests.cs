@@ -86,6 +86,7 @@ public sealed class EndpointSmokeTests(AgentizrWebApplicationFactory factory)
             "GetActiveAgentDefinitionV1", "GetAgentDefinitionVersionV1", "EvaluateAgentDefinitionV1",
             "ActivateAgentDefinitionV1", "GetAgentDefinitionActivationHistoryV1", "DeactivateAgentDefinitionV1",
             "CreateRealtimeCallV1", "EndRealtimeCallV1", "GetRealtimeCapabilitiesV1", "GetRealtimeToolActivityV1",
+            "CheckRealtimeResumeV1", "SubmitRealtimeLifecycleV1", "GetRealtimeSummaryV1",
             "SearchAgentKnowledgeV1", "GetAgentKnowledgePassageV1",
         ];
 
@@ -137,6 +138,9 @@ public sealed class EndpointSmokeTests(AgentizrWebApplicationFactory factory)
             ("EndRealtimeCallV1", 200, typeof(RealtimeCallSummaryResponse)),
             ("GetRealtimeCapabilitiesV1", 200, typeof(RealtimeCapabilitiesResponse)),
             ("GetRealtimeToolActivityV1", 200, typeof(RealtimeToolActivityResponse)),
+            ("CheckRealtimeResumeV1", 200, typeof(RealtimeCapabilitiesResponse)),
+            ("SubmitRealtimeLifecycleV1", 200, typeof(RealtimeLifecycleResponse)),
+            ("GetRealtimeSummaryV1", 200, typeof(RealtimeCallSummaryResponse)),
             ("SearchAgentKnowledgeV1", 200, typeof(SearchKnowledgeResponse)),
             ("GetAgentKnowledgePassageV1", 200, typeof(KnowledgePassageResponse)),
         ];
@@ -156,11 +160,12 @@ public sealed class EndpointSmokeTests(AgentizrWebApplicationFactory factory)
             var action = Assert.IsType<ControllerActionDescriptor>(descriptions[name].ActionDescriptor);
             if (action.ControllerName == "RealtimeCalls")
             {
-                // Realtime calls neither take a session lock nor report conflicts.
                 Assert.Contains(responses, response => response.StatusCode == 404);
-                if (name == "CreateRealtimeCallV1")
+                if (name is "CreateRealtimeCallV1" or "CheckRealtimeResumeV1")
                     Assert.Equal(typeof(ValidationProblemDetails),
                         Assert.Single(responses, response => response.StatusCode == 400).Type);
+                if (name is "SubmitRealtimeLifecycleV1" or "GetRealtimeSummaryV1" or "EndRealtimeCallV1")
+                    Assert.Contains(responses, response => response.StatusCode == 202);
                 continue;
             }
 

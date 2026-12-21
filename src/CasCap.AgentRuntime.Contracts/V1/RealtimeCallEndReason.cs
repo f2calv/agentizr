@@ -17,4 +17,7 @@ public enum RealtimeCallEndReason
 
     /// <summary>The runtime instance controlling the call shut down.</summary>
     HostShutdown,
+
+    /// <summary>The negotiated client ended an unattended call after uninterrupted quiet.</summary>
+    Inactivity,
 }

@@ -8,7 +8,6 @@ namespace CasCap.Services;
 
 /// <summary>Owns one non-replayable lesson retrieval and its evidence for the lifetime of a voice call.</summary>
 internal sealed class RealtimeKnowledgeSession(
-    TimeSpan maximumDuration,
     Func<SearchKnowledgeRequest, CancellationToken, Task<DocumentKnowledgeOutcome>> search,
     Func<IReadOnlyList<KnowledgePassageResponse>, CancellationToken, Task<bool>> revalidate)
 {
@@ -28,8 +27,6 @@ internal sealed class RealtimeKnowledgeSession(
 
     private IReadOnlyList<KnowledgePassageResponse> _passages = [];
     private int _attempted;
-
-    public TimeSpan MaximumDuration => maximumDuration;
 
     public AIFunction CreateTool() => AIFunctionFactory.Create(
         (Func<string, CancellationToken, Task<JsonObject>>)SearchAsync,

@@ -23,6 +23,17 @@ public sealed class RealtimeCallsController(RealtimeCallService realtimeCallSvc)
             ? TypedResults.Ok(capabilities)
             : TypedResults.NotFound();
 
+    /// <summary>Checks the current caller's eligibility without locking or opening a conversation.</summary>
+    [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeResumeCheck, Name = "CheckRealtimeResumeV1")]
+    [EndpointSummary("Checks saved conversation eligibility and current voice policy")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<Results<Ok<RealtimeCapabilitiesResponse>, NotFound>> CheckResumeAsync(
+        string agentName, [FromBody] RealtimeResumeCheckRequest request, CancellationToken cancellationToken) =>
+        await realtimeCallSvc.GetCapabilitiesAsync(agentName, cancellationToken, User, request.ConversationId) is { } preview
+            ? TypedResults.Ok(preview)
+            : TypedResults.NotFound();
+
     /// <summary>Exchanges a WebRTC SDP offer for an answer; the runtime controls the call until it ends.</summary>
     [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeCalls, Name = "CreateRealtimeCallV1")]
     [EndpointSummary("Starts a brokered realtime voice call from an SDP offer")]
@@ -34,9 +45,7 @@ public sealed class RealtimeCallsController(RealtimeCallService realtimeCallSvc)
     public async Task<Results<Created<RealtimeCallResponse>, NotFound, StatusCodeHttpResult>> CreateAsync(
         string agentName, [FromBody] CreateRealtimeCallRequest request, CancellationToken cancellationToken)
     {
-        var outcome = await realtimeCallSvc.CreateAsync(
-            agentName, request.SdpOffer, cancellationToken, User, request.ConversationId, request.RetainConversation,
-            request.ToolActivityEnabled);
+        var outcome = await realtimeCallSvc.CreateAsync(agentName, request, cancellationToken, User);
         if (outcome is null)
             return TypedResults.NotFound();
         if (outcome.IsAtCapacity)
@@ -60,11 +69,44 @@ public sealed class RealtimeCallsController(RealtimeCallService realtimeCallSvc)
     /// </summary>
     [HttpDelete(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeCall, Name = "EndRealtimeCallV1")]
     [EndpointSummary("Ends a realtime voice call and returns its summary")]
-    public async Task<Results<Ok<RealtimeCallSummaryResponse>, NotFound>> EndAsync(
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<Results<Ok<RealtimeCallSummaryResponse>, StatusCodeHttpResult>> EndAsync(
+        string agentName, string callId, [FromQuery] string? reason, CancellationToken cancellationToken)
+    {
+        var (status, summary) = await realtimeCallSvc.EndAsync(agentName, callId, cancellationToken, User, reason);
+        return summary is null ? TypedResults.StatusCode(status) : TypedResults.Ok(summary);
+    }
+
+    /// <inheritdoc cref="RealtimeCallService.ControlAsync"/>
+    [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeLifecycle, Name = "SubmitRealtimeLifecycleV1")]
+    [EndpointSummary("Reports an ordered voice call transition without requesting a tutor reply")]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<Results<Ok<RealtimeLifecycleResponse>, StatusCodeHttpResult>> ControlAsync(
+        string agentName, string callId, [FromBody] RealtimeLifecycleRequest request, CancellationToken cancellationToken)
+    {
+        var (status, result) = await realtimeCallSvc.ControlAsync(agentName, callId, User, request, cancellationToken);
+        return result is null ? TypedResults.StatusCode(status) : TypedResults.Ok(result);
+    }
+
+    /// <inheritdoc cref="RealtimeCallService.GetSummaryAsync"/>
+    [HttpGet(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeSummary, Name = "GetRealtimeSummaryV1")]
+    [EndpointSummary("Reads a negotiated call's final result without ending it")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<Results<Ok<RealtimeCallSummaryResponse>, Accepted, NotFound>> GetSummaryAsync(
         string agentName, string callId, CancellationToken cancellationToken) =>
-        await realtimeCallSvc.EndAsync(agentName, callId, cancellationToken) is { } summary
-            ? TypedResults.Ok(summary)
-            : TypedResults.NotFound();
+        await realtimeCallSvc.GetSummaryAsync(agentName, callId, User, cancellationToken) switch
+        {
+            (false, _) => TypedResults.NotFound(),
+            (_, { } summary) => TypedResults.Ok(summary),
+            _ => TypedResults.Accepted((string?)null),
+        };
 
     /// <inheritdoc cref="RealtimeCallService.GetToolActivityAsync"/>
     [HttpGet(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.RealtimeToolActivity, Name = "GetRealtimeToolActivityV1")]

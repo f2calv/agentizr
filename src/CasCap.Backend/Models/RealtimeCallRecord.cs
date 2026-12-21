@@ -56,4 +56,19 @@ internal sealed record RealtimeCallRecord
 
     /// <summary>Gets opt-in metadata, removed with the short-lived call record.</summary>
     public RealtimeToolActivitySnapshot? ToolActivity { get; init; }
+
+    /// <summary>Gets the caller-bound state, absent on legacy calls.</summary>
+    public RealtimeLifecycleState? Lifecycle { get; init; }
+
+    /// <summary>Gets the shared control revision for conditional updates.</summary>
+    public long LifecycleRevision { get; init; }
+
+    internal RealtimeCallEndReason ResolveEnd(DateTimeOffset now)
+    {
+        if (Lifecycle?.DeadlineUtc <= now)
+            return RealtimeCallEndReason.MaximumDuration;
+        if (Status != RealtimeCallStatus.Ending)
+            return RealtimeCallEndReason.ControlLost;
+        return Lifecycle?.Inactivity == true ? RealtimeCallEndReason.Inactivity : RealtimeCallEndReason.ClientRequested;
+    }
 }

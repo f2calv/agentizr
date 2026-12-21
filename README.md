@@ -13,6 +13,10 @@ execution, conversation state and controlled definition publication.
 | [CasCap.AgentRuntime.Client](src/CasCap.AgentRuntime.Client/README.md) | Typed execution and definition-administration clients | [![NuGet version](https://img.shields.io/nuget/v/CasCap.AgentRuntime.Client)](https://www.nuget.org/packages/CasCap.AgentRuntime.Client) |
 | [CasCap.AgentRuntime.Contracts](src/CasCap.AgentRuntime.Contracts/README.md) | Versioned request and response DTOs | [![NuGet version](https://img.shields.io/nuget/v/CasCap.AgentRuntime.Contracts)](https://www.nuget.org/packages/CasCap.AgentRuntime.Contracts) |
 
+Version **1.9.0** adds [negotiated voice controls](docs/realtime-conversations.md#negotiated-call-lifecycle).
+Despite the minor version, custom [client implementations](src/CasCap.AgentRuntime.Client/README.md#migrating-from-18)
+must implement new methods. Retained calls require fresh consent to text storage without automatic expiry.
+
 Version **1.8.0** deliberately uses minor numbering despite breaking DTO, client binary and HTTP
 JSON/filtering compatibility with 1.7. This release-specific versioning exception does not make
 the changes nonbreaking. Upgrade consumers together and follow the

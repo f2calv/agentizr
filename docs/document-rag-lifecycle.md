@@ -171,9 +171,12 @@ Different tool-call identifiers cannot authorize retries. Reuse the evidence acr
 
 The operator must enable `DocumentKnowledgeConfig` and set `RealtimeEnabled: true` on the existing
 tenant/agent binding. The shared tool is generic: the pilot's A1 restriction belongs in its active
-definition, not a runtime constant. Legacy ceilings are converted once by the finite migrator.
-`MaximumRealtimeDurationMinutes` defaults to 10 (range 1-30), and the smaller of this
-limit and the definition's duration ends the call. The immutable active definition must separately
+definition, not a runtime constant. Remove `MaximumRealtimeDurationMinutes` from document
+bindings and their environment overrides. Do not copy the former document limit into the
+agent definition: document access adds no deadline. Enabling or withdrawing a document still
+affects authorization and [retained context](realtime-conversations.md#knowledge-boundary).
+Follow the [voice rollout sequence](realtime-conversations.md#rollout-and-rollback) before
+accepting new retention terms. The immutable active definition must separately
 include `search_document_knowledge` in `realtime.tools`, preserving its other intended tool names.
 The authenticated caller needs `agent.realtime`. Private documents also require
 `agent.knowledge.search`; callers without it can retrieve only documents saved as public references.
@@ -198,8 +201,7 @@ These are illustrative merge fragments, not authorization to enable either featu
           "AgentName": "example-tutor",
           "CollectionId": "example-vocabulary",
           "MaximumQueryTokens": 128,
-          "RealtimeEnabled": true,
-          "MaximumRealtimeDurationMinutes": 10
+          "RealtimeEnabled": true
         }
       ]
     }
@@ -258,8 +260,7 @@ authenticated live voice call, model obedience, citation relevance, injection re
 - Config-only enablement kept the same Debug image. The deployment controller reported
   Healthy/Synced with a successful operation and both replicas healthy/ready.
   The original 65 published vectors remain unchanged; no re-embedding occurred.
-- The authorized A1 binding is enabled with a 128-token query ceiling and a ten-minute
-  realtime cap, still bounded by the smaller definition duration.
+- The authorized A1 binding is enabled with a 128-token query ceiling.
 - Scope registration and delegated consent converged. One real delegated retrieval verified
   both required permissions in memory: anonymous HTTP 401, authenticated search HTTP 200,
   three A1 passages and three exact-match protected source previews. The request reported

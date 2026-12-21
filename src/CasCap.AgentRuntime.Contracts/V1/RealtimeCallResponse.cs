@@ -17,4 +17,24 @@ public sealed record RealtimeCallResponse
     /// <summary>Gets the caller-bound resumable conversation reference, or null for a non-retained call.</summary>
     /// <example>00000000-0000-0000-0000-000000000001</example>
     public Guid? ConversationId { get; init; }
+
+    /// <summary>Gets the confirmed lifecycle protocol, absent for legacy calls.</summary>
+    /// <example>1</example>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? LifecycleVersion { get; init; }
+
+    /// <summary>Gets the runtime time at issuance of the answer.</summary>
+    /// <example>2026-01-01T10:00:00Z</example>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ServerNowUtc { get; init; }
+
+    /// <summary>Gets the absolute mandatory stop.</summary>
+    /// <example>2026-01-01T11:00:00Z</example>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? DeadlineUtc { get; init; }
+
+    /// <summary>Gets the source of the earliest limit.</summary>
+    /// <example>provider</example>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LimitReason { get; init; }
 }

@@ -15,8 +15,12 @@ internal sealed class RealtimeConversation
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RetentionPolicyId { get; init; }
 
-    /// <summary>Gets or sets the absolute expiry, extended by a completed utterance only.</summary>
-    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? PreviousEndUtc { get; set; }
+    public DateTimeOffset? LastSpeechUtc { get; set; }
+
+    internal static long? GapMilliseconds(DateTimeOffset connected, DateTimeOffset? prior) =>
+        prior is { } previous && previous <= connected
+            ? (connected - previous).Ticks / TimeSpan.TicksPerMillisecond : null;
 
     /// <summary>Gets the ordered completed message projections.</summary>
     public JsonArray Messages { get; init; } = [];

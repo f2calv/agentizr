@@ -11,8 +11,10 @@ internal static class RealtimeSessionConfiguration
     /// <param name="tools">The allowlisted tools the call may execute.</param>
     /// <param name="includeModel">Whether to include the deployment, which only a client secret may set.</param>
     /// <param name="knowledge">The explicitly granted call-owned evidence boundary, or null for unchanged calls.</param>
+    /// <param name="negotiated">Whether the runtime owns turn creation.</param>
     public static JsonObject Build(
-        AgentDefinition definition, IReadOnlyCollection<AIFunction> tools, bool includeModel, RealtimeKnowledgeSession? knowledge = null)
+        AgentDefinition definition, IReadOnlyCollection<AIFunction> tools, bool includeModel,
+        RealtimeKnowledgeSession? knowledge = null, bool negotiated = false)
     {
         var realtime = definition.Realtime
             ?? throw new InvalidOperationException($"Agent '{definition.Name}' has no realtime configuration.");
@@ -20,11 +22,13 @@ internal static class RealtimeSessionConfiguration
         var turnDetection = new JsonObject
         {
             ["type"] = realtime.TurnDetection,
-            ["create_response"] = true,
+            ["create_response"] = !negotiated,
             ["interrupt_response"] = true,
         };
         if (realtime.TurnDetection == "semantic_vad")
             turnDetection["eagerness"] = realtime.Eagerness;
+        else if (realtime.SilenceDurationMs is { } silenceDurationMs)
+            turnDetection["silence_duration_ms"] = silenceDurationMs;
 
         var input = new JsonObject { ["turn_detection"] = turnDetection };
         if (!string.IsNullOrWhiteSpace(realtime.TranscriptionModel))
@@ -40,6 +44,10 @@ internal static class RealtimeSessionConfiguration
             session["model"] = realtime.Deployment;
         session["instructions"] = knowledge is null ? definition.Agent.Instructions
             : definition.Agent.Instructions + "\n\n" + RealtimeKnowledgeSession.Instructions;
+        if (negotiated)
+            session["instructions"] = session["instructions"]!.GetValue<string>()
+                + "\nLifecycle notices are private context, never answers. Keep the exercise. Do not greet, recap, speak, grade or call tools because of them."
+                + " After endingSoon, finish the current exercise if possible and start no new exercise. Never announce expiry.";
         session["output_modalities"] = new JsonArray("audio");
         session["audio"] = new JsonObject
         {

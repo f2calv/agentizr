@@ -1,6 +1,5 @@
 using CasCap.AgentRuntime.Contracts.V1;
 using System.Buffers;
-using System.Diagnostics;
 using System.Data.Common;
 using System.Net.WebSockets;
 using System.Text.Json;
@@ -26,7 +25,10 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly RealtimeCallUsageMeter _meter = new();
-    private CancellationTokenSource? _deadline;
+    private ITimer? _deadline;
+    private readonly Lock _terminal = new();
+    private TimeSpan _allowance;
+    private int _durationSeconds;
     private Task _run = Task.CompletedTask;
     private long _startedAt;
     private int _endReason = NoReason;
@@ -34,6 +36,13 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly HashSet<string> _pendingReplay = [];
     private bool _sessionApplied;
+    private readonly RealtimeTurnGate _turns = new();
+    private RealtimeCallRegistry? _owner;
+    private string? _responseId;
+    private sealed record Notice(string Id, string EventId, TaskCompletionSource<bool> Completion);
+    private volatile Notice? _notice;
+    private Notice? _warning;
+    private string? _playing;
 
     /// <summary>Initializes a call that has been answered by the provider but is not yet controlled.</summary>
     public RealtimeCallSession(
@@ -48,7 +57,15 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
         _dispatcher = dispatcher;
         _toolLeases = toolLeases;
         _logger = logger;
+        DeadlineUtc = options.DeadlineUtc ?? options.TimeProvider.GetUtcNow() + options.MaximumDuration;
+        LimitReason = options.Lifecycle?.LimitReason ?? "agent";
     }
+
+    /// <summary>Gets the earliest known provider or runtime stop.</summary>
+    internal DateTimeOffset DeadlineUtc { get; private set; }
+
+    /// <summary>Gets the current limiting party.</summary>
+    internal string LimitReason { get; private set; }
 
     /// <summary>Gets the opaque runtime call identifier.</summary>
     public string CallId => _options.CallId;
@@ -75,12 +92,48 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
     public RealtimeCallSummaryResponse? Summary { get; private set; }
 
     /// <summary>Starts controlling the call in the background until it ends.</summary>
-    public void Start()
+    public void Start(RealtimeCallRegistry? registry = null)
     {
-        _startedAt = Stopwatch.GetTimestamp();
-        _deadline = new CancellationTokenSource(_options.MaximumDuration);
-        _deadline.Token.Register(() => RequestEnd(RealtimeCallEndReason.MaximumDuration));
-        _run = Task.Run(() => RunAsync(_lifetime.Token), CancellationToken.None);
+        ArmDeadline();
+        _run = Task.Run(() => RunAsync(registry, _lifetime.Token), CancellationToken.None);
+    }
+
+    /// <summary>Arms the call-local clock independently of opening the provider socket.</summary>
+    internal void ArmDeadline()
+    {
+        var clock = _options.TimeProvider;
+        _startedAt = clock.GetTimestamp();
+        if (_options.DeadlineUtc is null)
+            DeadlineUtc = clock.GetUtcNow() + _options.MaximumDuration;
+        _allowance = DeadlineUtc - clock.GetUtcNow();
+        _deadline = clock.CreateTimer(_ => RequestEnd(RealtimeCallEndReason.MaximumDuration), null,
+            Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        if (_allowance <= TimeSpan.Zero)
+            RequestEnd(RealtimeCallEndReason.MaximumDuration);
+        else
+            _deadline.Change(_allowance, Timeout.InfiniteTimeSpan);
+    }
+
+    private void ShortenDeadline(DateTimeOffset expiry)
+    {
+        lock (_terminal)
+        {
+            if (_endReason != NoReason || expiry >= DeadlineUtc || _deadline is null)
+                return;
+            var remaining = expiry - _options.TimeProvider.GetUtcNow();
+            var allowance = _options.TimeProvider.GetElapsedTime(_startedAt) + remaining;
+            if (allowance >= _allowance)
+                return;
+            _allowance = allowance;
+            DeadlineUtc = expiry;
+            LimitReason = "provider";
+            if (remaining > TimeSpan.Zero)
+            {
+                _deadline.Change(remaining, Timeout.InfiniteTimeSpan);
+                return;
+            }
+        }
+        RequestEnd(RealtimeCallEndReason.MaximumDuration);
     }
 
     /// <summary>Ends the call for the given reason, unless it already ended, and returns its summary.</summary>
@@ -100,14 +153,22 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
         _sendLock.Dispose();
     }
 
-    /// <summary>Asks the call to end without waiting; the first reason wins, so a call that ended keeps its reason.</summary>
+    /// <summary>Settles once, giving an already due mandatory deadline priority over concurrent requests.</summary>
     public void RequestEnd(RealtimeCallEndReason reason)
     {
-        Interlocked.CompareExchange(ref _endReason, (int)reason, NoReason);
+        lock (_terminal)
+        {
+            if (_endReason != NoReason)
+                return;
+            var elapsed = _deadline is null ? TimeSpan.Zero : _options.TimeProvider.GetElapsedTime(_startedAt);
+            _durationSeconds = (int)elapsed.TotalSeconds;
+            _endReason = (int)(_deadline is not null && elapsed >= _allowance
+                ? RealtimeCallEndReason.MaximumDuration : reason);
+        }
         _lifetime.Cancel();
     }
 
-    private async Task RunAsync(CancellationToken cancellationToken)
+    private async Task RunAsync(RealtimeCallRegistry? registry, CancellationToken cancellationToken)
     {
         try
         {
@@ -118,9 +179,12 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
             await InitializeAsync(socket, cancellationToken);
             if (_logger.IsEnabled(LogLevel.Information))
                 _logger.LogInformation("{ClassName} controls a realtime call", nameof(RealtimeCallSession));
-            await ReceiveAsync(socket, cancellationToken);
+            if (_options.Lifecycle is not null && registry is not null)
+                await RunControlledAsync(socket, registry, cancellationToken);
+            else
+                await ReceiveAsync(socket, cancellationToken);
             _providerClosed = true;
-            Interlocked.CompareExchange(ref _endReason, (int)RealtimeCallEndReason.ProviderClosed, NoReason);
+            RequestEnd(RealtimeCallEndReason.ProviderClosed);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -129,17 +193,30 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
         catch (Exception ex) when (ex is WebSocketException or HttpRequestException or InvalidOperationException
             or JsonException or DbException)
         {
-            Interlocked.CompareExchange(ref _endReason, (int)RealtimeCallEndReason.ControlLost, NoReason);
+            RequestEnd(RealtimeCallEndReason.ControlLost);
             if (_logger.IsEnabled(LogLevel.Warning))
                 _logger.LogWarning(ex, "{ClassName} lost control of a realtime call", nameof(RealtimeCallSession));
         }
         finally
         {
             _ready.TrySetException(new HttpRequestException("The realtime control connection did not become ready."));
+            var ended = _options.TimeProvider.GetUtcNow();
             _deadline?.Dispose();
             // A call the provider already closed does not answer a hang-up; it would only wait out the timeout.
             if (!_providerClosed)
                 await HangUpAsync();
+            if (_options.Conversation is { } retained && _ready.Task.IsCompletedSuccessfully)
+            {
+                using var timeout = new CancellationTokenSource(HangUpTimeout, _options.TimeProvider);
+                try
+                {
+                    await retained.FinishAsync(ended, timeout.Token);
+                }
+                catch (Exception ex) when (ex is DbException or OperationCanceledException or InvalidOperationException)
+                {
+                    _logger.LogWarning(ex, "{ClassName} could not save call timing", nameof(RealtimeCallSession));
+                }
+            }
             foreach (var lease in _toolLeases)
                 await lease.DisposeAsync();
             Summary = CreateSummary();
@@ -155,13 +232,13 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
         }
     }
 
-    private RealtimeCallSummaryResponse CreateSummary()
+    internal RealtimeCallSummaryResponse CreateSummary()
     {
         var reason = Volatile.Read(ref _endReason);
         return new RealtimeCallSummaryResponse
         {
             EndReason = reason == NoReason ? RealtimeCallEndReason.ControlLost : (RealtimeCallEndReason)reason,
-            DurationSeconds = (int)Stopwatch.GetElapsedTime(_startedAt).TotalSeconds,
+            DurationSeconds = _durationSeconds,
             Usage = _meter.ToUsage(),
             EstimatedCost = _meter.EstimateCost(_options.Pricing),
         };
@@ -184,8 +261,125 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
                 _pendingReplay.Add(item["item"]!["id"]!.GetValue<string>());
                 await SendAsync(socket, item, cancellationToken);
             }
-        else
+        else if (_options.Lifecycle is null)
             _ready.TrySetResult();
+    }
+
+    internal async Task RunControlledAsync(WebSocket socket, RealtimeCallRegistry registry, CancellationToken cancellationToken)
+    {
+        _owner = registry;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var receive = ReceiveAsync(socket, stop.Token);
+        var controls = ConsumeAsync(socket, registry, stop.Token);
+        var warning = WatchDeadlineAsync(socket, stop.Token);
+        var first = await Task.WhenAny(receive, controls, warning);
+        await stop.CancelAsync();
+        try
+        {
+            await Task.WhenAll(receive, controls, warning);
+        }
+        catch (OperationCanceledException) when (first.IsCompletedSuccessfully && !cancellationToken.IsCancellationRequested)
+        {
+            // The provider closed normally; the control poll was cancelled by this method.
+        }
+    }
+
+    private async Task WatchDeadlineAsync(WebSocket socket, CancellationToken token)
+    {
+        using var poll = new PeriodicTimer(TimeSpan.FromMilliseconds(200), _options.TimeProvider);
+        do
+        {
+            await WarnIfDueAsync(socket, token);
+        }
+        while (await poll.WaitForNextTickAsync(token));
+    }
+
+    internal async Task WarnIfDueAsync(WebSocket socket, CancellationToken token)
+    {
+        var now = _options.TimeProvider.GetUtcNow();
+        lock (_terminal)
+        {
+            if (_deadline is null || _warning is not null || _endReason != NoReason
+                || DeadlineUtc <= now || DeadlineUtc - now > TimeSpan.FromMinutes(1))
+                return;
+            _warning = new("lifecycle_endingSoon", $"control_{Guid.NewGuid():N}",
+                new(TaskCreationOptions.RunContinuationsAsynchronously));
+        }
+        await SendNoticeAsync(socket, _warning, FormattableString.Invariant($"Lifecycle: endingSoon at {now:O}"), token);
+    }
+
+    private async Task ConsumeAsync(WebSocket socket, RealtimeCallRegistry registry, CancellationToken token)
+    {
+        using var poll = new PeriodicTimer(TimeSpan.FromMilliseconds(200), _options.TimeProvider);
+        while (await poll.WaitForNextTickAsync(token))
+        {
+            var claim = await registry.ClaimControlAsync(TenantId, AgentName, CallId, token);
+            if (claim?.Lifecycle is not { Pending: { } request } state)
+                continue;
+            _turns.Suspend();
+            var update = request;
+            long? gap = null;
+            if (request.Kind == "connected" && _options.Conversation is { Resuming: true } retained)
+            {
+                var now = _options.TimeProvider.GetUtcNow();
+                gap = retained.GapMilliseconds(now);
+                update = request with { Kind = "resumed", OccurredAtUtc = now };
+            }
+            if (update.Kind != "connected" && !await NotifyAsync(socket, update, token, gap))
+            {
+                if (!await registry.RejectControlAsync(claim, token))
+                    throw new InvalidOperationException("Control ownership changed.");
+                continue;
+            }
+            var next = state.Acknowledge(request);
+            _turns.Apply(next.Muted || next.Disconnected);
+            if (!await registry.ConfirmControlAsync(claim, token))
+                throw new InvalidOperationException("Control ownership changed.");
+        }
+    }
+
+    internal async Task<bool> NotifyAsync(WebSocket socket, RealtimeLifecycleRequest request, CancellationToken token, long? resumeGap = null)
+    {
+        var notice = new Notice($"lifecycle_{request.Sequence}", $"control_{Guid.NewGuid():N}",
+            new(TaskCreationOptions.RunContinuationsAsynchronously));
+        _notice = notice;
+        try
+        {
+            var text = FormattableString.Invariant($"Lifecycle: {request.Kind} at {request.OccurredAtUtc:O}");
+            if ((resumeGap ?? request.ElapsedMs) is { } elapsed)
+                text += FormattableString.Invariant($"; elapsed {elapsed} ms");
+            await SendNoticeAsync(socket, notice, text, token);
+            return await notice.Completion.Task.WaitAsync(token);
+        }
+        finally
+        {
+            _notice = null;
+        }
+    }
+
+    private Task SendNoticeAsync(WebSocket socket, Notice notice, string text, CancellationToken token) =>
+        SendAsync(socket, new JsonObject
+        {
+            ["type"] = "conversation.item.create",
+            ["event_id"] = notice.EventId,
+            ["item"] = new JsonObject
+            {
+                ["id"] = notice.Id,
+                ["type"] = "message",
+                ["role"] = "system",
+                ["content"] = new JsonArray(new JsonObject { ["type"] = "input_text", ["text"] = text }),
+            },
+        }, token);
+
+    private async Task<bool> CanRespondAsync(CancellationToken token)
+    {
+        if (_options.Lifecycle is not { } lifecycle)
+            return true;
+        if (!_turns.CanContinue || _owner is null)
+            return false;
+        var record = await _owner.GetLifecycleAsync(TenantId, AgentName, CallId, lifecycle.CallerId, token);
+        return record is { Status: RealtimeCallStatus.Active, Lifecycle: { Pending: null, Muted: false, Disconnected: false } }
+            && record.OwnerId == _owner.OwnerId && _turns.CanContinue;
     }
 
     internal async Task ReceiveAsync(WebSocket socket, CancellationToken cancellationToken)
@@ -207,6 +401,14 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
             using var document = JsonDocument.Parse(buffer.WrittenMemory);
             var root = document.RootElement;
             var eventType = root.GetProperty("type").GetString();
+            if (_options.DeadlineUtc is not null && eventType is "session.created" or "session.updated"
+                && root.TryGetProperty("session", out var session) && session.TryGetProperty("expires_at", out var expiry)
+                && expiry.ValueKind == JsonValueKind.Number && expiry.TryGetInt64(out var seconds))
+            {
+                if (seconds is < 0 or > 253402300799)
+                    throw new JsonException("Invalid provider session expiry.");
+                ShortenDeadline(DateTimeOffset.FromUnixTimeSeconds(seconds));
+            }
             if ((eventType is "input_audio_buffer.speech_started" or "response.created" or "response.done"
                     || (_options.Conversation is not null && eventType is
                         "conversation.item.input_audio_transcription.completed" or "response.output_audio_transcript.done"))
@@ -214,6 +416,39 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
                 throw new InvalidOperationException("Realtime knowledge is no longer current; restart the call.");
             switch (eventType)
             {
+                case "input_audio_buffer.speech_stopped" when _options.Conversation is { } input
+                    && root.TryGetProperty("item_id", out var stopped) && stopped.GetString() is { Length: > 0 } stopId:
+                    input.InputStopped(stopId);
+                    break;
+                case "output_audio_buffer.started" when root.TryGetProperty("response_id", out var playback):
+                    _playing = playback.GetString();
+                    break;
+                case "output_audio_buffer.stopped" or "output_audio_buffer.cleared" when _playing is not null
+                    && root.TryGetProperty("response_id", out var finished) && finished.GetString() == _playing:
+                    _playing = null;
+                    _options.Conversation?.PlaybackEnded();
+                    break;
+                case "input_audio_buffer.speech_started" when _options.Lifecycle is not null:
+                    _responseId = null;
+                    if (root.TryGetProperty("item_id", out var started) && started.GetString() is { Length: > 0 } speech)
+                        _turns.Start(speech);
+                    break;
+                case "input_audio_buffer.committed" when _options.Lifecycle is not null:
+                    if (root.TryGetProperty("item_id", out var committed) && committed.GetString() is { } id
+                        && _turns.Commit(id) && await CanRespondAsync(cancellationToken))
+                        await SendAsync(socket, new JsonObject { ["type"] = "response.create" }, cancellationToken);
+                    break;
+                case "response.created" when _options.Lifecycle is not null && _turns.CanContinue:
+                    _responseId = root.GetProperty("response").GetProperty("id").GetString();
+                    break;
+                case "conversation.item.created" or "conversation.item.added" or "conversation.item.done"
+                    when root.TryGetProperty("item", out var item) && item.TryGetProperty("role", out var itemRole)
+                        && itemRole.GetString() == "system":
+                    if (_notice is { } pending && item.TryGetProperty("id", out var itemId) && itemId.GetString() == pending.Id)
+                        pending.Completion.TrySetResult(true);
+                    if (_warning is { } warning && item.TryGetProperty("id", out var warningId) && warningId.GetString() == warning.Id)
+                        warning.Completion.TrySetResult(true);
+                    break;
                 case "session.updated":
                     _sessionApplied = true;
                     TryCompleteReadiness();
@@ -244,9 +479,31 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
                 case "response.done":
                     var response = root.GetProperty("response");
                     _meter.Add(response);
-                    await ExecuteFunctionCallsAsync(socket, response, cancellationToken);
+                    if (_options.Lifecycle is null || (_responseId is not null && response.TryGetProperty("id", out var responseId)
+                        && responseId.GetString() == _responseId))
+                    {
+                        _responseId = null;
+                        await ExecuteFunctionCallsAsync(socket, response, cancellationToken);
+                    }
                     break;
                 case "error":
+                    if (_warning is { } sent && root.GetProperty("error").TryGetProperty("event_id", out var rejected)
+                        && rejected.GetString() == sent.EventId)
+                    {
+                        sent.Completion.TrySetResult(false);
+                        _logger.LogWarning("{ClassName} final-minute notice rejected", nameof(RealtimeCallSession));
+                        break;
+                    }
+                    if (_notice is { } failed && root.GetProperty("error").TryGetProperty("event_id", out var eventId)
+                        && eventId.GetString() == failed.EventId
+                        && root.GetProperty("error").TryGetProperty("type", out var errorType)
+                        && errorType.GetString() == "invalid_request_error"
+                        && root.GetProperty("error").TryGetProperty("code", out var rejection)
+                        && rejection.GetString() is "invalid_value" or "invalid_type" or "missing_required_parameter")
+                    {
+                        failed.Completion.TrySetResult(false);
+                        break;
+                    }
                     if (!_ready.Task.IsCompleted)
                         throw new InvalidOperationException("The provider rejected the resumed voice context.");
                     var code = root.GetProperty("error").TryGetProperty("code", out var codeElement) ? codeElement.GetString() : null;
@@ -272,7 +529,7 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
         var outputs = 0;
         foreach (var item in output.EnumerateArray())
         {
-            if (item.GetProperty("type").GetString() != "function_call")
+            if (item.GetProperty("type").GetString() != "function_call" || !await CanRespondAsync(cancellationToken))
                 continue;
             var result = await _dispatcher.InvokeAsync(
                 item.GetProperty("call_id").GetString()!,
@@ -293,7 +550,7 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
             }, cancellationToken);
             outputs++;
         }
-        if (outputs > 0)
+        if (outputs > 0 && await CanRespondAsync(cancellationToken))
             await SendAsync(socket, new JsonObject { ["type"] = "response.create" }, cancellationToken);
     }
 
@@ -313,7 +570,7 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
 
     private async Task HangUpAsync()
     {
-        using var timeout = new CancellationTokenSource(HangUpTimeout);
+        using var timeout = new CancellationTokenSource(HangUpTimeout, _options.TimeProvider);
         try
         {
             var accepted = await _azure.HangUpAsync(_options.Endpoint, _options.Credential, _options.ProviderCallId, timeout.Token);

@@ -66,7 +66,7 @@ public sealed class RealtimeConversationTests
         var context = new RealtimeConversation
         {
             DefinitionVersion = "version-1",
-            ExpiresAt = DateTimeOffset.Parse("2026-01-02T00:00:00Z"),
+            PreviousEndUtc = DateTimeOffset.Parse("2026-01-02T10:01:30Z"),
         };
         context.Record("item_user", "user", "Synthetic question");
         context.Record("item_tool", "function", "Not retained");
@@ -75,7 +75,12 @@ public sealed class RealtimeConversationTests
         var restored = JsonSerializer.Deserialize<RealtimeConversation>(json)!;
 
         Assert.Single(restored.Replay());
-        Assert.Equal(context.ExpiresAt, restored.ExpiresAt);
+        Assert.Equal(context.PreviousEndUtc, restored.PreviousEndUtc);
+        var connected = restored.PreviousEndUtc!.Value.AddSeconds(210);
+        Assert.Equal(210000L, RealtimeConversation.GapMilliseconds(connected, restored.PreviousEndUtc));
+        restored.LastSpeechUtc = connected.AddMinutes(-5);
+        Assert.Equal(300000L, RealtimeConversation.GapMilliseconds(connected, restored.LastSpeechUtc));
+        Assert.Null(RealtimeConversation.GapMilliseconds(connected.AddMinutes(-6), restored.LastSpeechUtc));
         Assert.Equal("version-1", restored.DefinitionVersion);
         Assert.DoesNotContain("Not retained", json, StringComparison.Ordinal);
     }

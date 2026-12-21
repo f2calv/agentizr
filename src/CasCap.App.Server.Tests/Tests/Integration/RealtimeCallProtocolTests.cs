@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.Mvc.Filters;
+using System.Security.Claims;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
@@ -14,9 +16,199 @@ public sealed class RealtimeCallProtocolTests : IAsyncLifetime
     private const string Offer = "v=0 offer";
     private readonly RealtimeWebApplicationFactory _factory = new();
 
+    private sealed class DelegatedLogin : IActionFilter
+    {
+        public static ClaimsPrincipal Login => new(new ClaimsIdentity([
+            new Claim("scp", "voice"), new Claim("iss", "https://example.com"), new Claim("sub", "learner"),
+        ], "synthetic"));
+
+        public void OnActionExecuting(ActionExecutingContext context) => context.HttpContext.User = Login;
+
+        public void OnActionExecuted(ActionExecutedContext context) { }
+    }
+
+    [Fact]
+    public async Task End_OnlyNegotiatedOwnerCanRequestInactivityAndRepeatedDeletesReturnSettlement()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new InMemoryRealtimeCallStore();
+        using var configured = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IRealtimeCallStore>(store);
+            services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options => options.Filters.Add(new DelegatedLogin()));
+        }));
+        using var http = configured.CreateClient();
+        var now = DateTimeOffset.UtcNow;
+        var record = new RealtimeCallRecord
+        {
+            CallId = "quiet",
+            TenantId = "default",
+            AgentName = "tutor",
+            OwnerId = "remote",
+            ProviderName = "realtime",
+            Endpoint = new("https://example.com"),
+            ProviderCallId = "provider",
+            StartedAt = now.AddMinutes(-2),
+            LeaseExpiresAt = now.AddMinutes(1),
+            Status = RealtimeCallStatus.Active,
+            Lifecycle = new(McpCallerIdentity.Create("default", DelegatedLogin.Login)!, "v1", null, now.AddMinutes(5), "provider"),
+        };
+        await store.AddAsync(record, token);
+        await store.AddAsync(record with { CallId = "legacy", Lifecycle = null }, token);
+        await store.AddAsync(record with { CallId = "foreign", Lifecycle = record.Lifecycle with { CallerId = "other" } }, token);
+        const string path = "/api/v1/agents/tutor/realtime/calls/";
+        using var invalid = await http.DeleteAsync(path + "quiet?reason=MaximumDuration", token);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var legacy = await http.DeleteAsync(path + "legacy?reason=Inactivity", token);
+        Assert.Equal(HttpStatusCode.Conflict, legacy.StatusCode);
+        using var foreign = await http.DeleteAsync(path + "foreign?reason=Inactivity", token);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        using var pending = await http.DeleteAsync(path + "quiet?reason=Inactivity", token);
+        Assert.Equal(HttpStatusCode.Accepted, pending.StatusCode);
+        using var duplicate = await http.DeleteAsync(path + "quiet", token);
+        Assert.Equal(HttpStatusCode.Accepted, duplicate.StatusCode);
+        var ending = await store.GetAsync("default", "tutor", "quiet", token);
+        Assert.Equal(RealtimeCallEndReason.Inactivity, ending!.ResolveEnd(now));
+        Assert.Equal(RealtimeCallEndReason.MaximumDuration, ending.ResolveEnd(now.AddMinutes(5)));
+        var summary = new RealtimeCallSummaryResponse { EndReason = RealtimeCallEndReason.Inactivity, DurationSeconds = 120, Usage = new() };
+        await store.CompleteAsync("quiet", summary, now, token, ownerId: "remote");
+        var client = new AgentRuntimeClient(http);
+        Assert.Equal(summary, await client.EndInactiveRealtimeCallAsync("tutor", "quiet", token));
+        Assert.Equal(summary, await client.EndRealtimeCallAsync("tutor", "quiet", token));
+    }
+
+    [Fact]
+    public async Task Lifecycle_SummaryPollDoesNotEndCallOrExposeOtherLogins()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new InMemoryRealtimeCallStore();
+        using var configured = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IRealtimeCallStore>(store);
+            services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options => options.Filters.Add(new DelegatedLogin()));
+        }));
+        using var http = configured.CreateClient();
+        var now = DateTimeOffset.UtcNow;
+        var identity = McpCallerIdentity.Create("default", DelegatedLogin.Login)!;
+        var record = new RealtimeCallRecord
+        {
+            CallId = "active",
+            TenantId = "default",
+            AgentName = "tutor",
+            OwnerId = "owner",
+            ProviderName = "realtime",
+            Endpoint = new("https://example.com"),
+            ProviderCallId = "provider",
+            StartedAt = now,
+            LeaseExpiresAt = now.AddMinutes(1),
+            Status = RealtimeCallStatus.Active,
+            Lifecycle = new(identity, "v1", null, now.AddMinutes(5), "provider"),
+        };
+        await store.AddAsync(record, token);
+        await store.AddAsync(record with { CallId = "other", Lifecycle = record.Lifecycle with { CallerId = "other" } }, token);
+        var client = new AgentRuntimeClient(http);
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetRealtimeSummaryAsync("tutor", "other", token));
+        Assert.Equal(HttpStatusCode.NotFound, error.StatusCode);
+        Assert.Null(await client.GetRealtimeSummaryAsync("tutor", "active", token));
+        var skipped = new RealtimeLifecycleRequest { Kind = "muted", Sequence = 2, OccurredAtUtc = now };
+        var conflict = await Assert.ThrowsAsync<HttpRequestException>(() => client.SendRealtimeLifecycleAsync("tutor", "active", skipped, token));
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        var missing = await Assert.ThrowsAsync<HttpRequestException>(() => client.SendRealtimeLifecycleAsync("tutor", "other", skipped, token));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal(record, await store.GetAsync("default", "tutor", "active", token));
+        var result = new RealtimeCallSummaryResponse { EndReason = RealtimeCallEndReason.MaximumDuration, DurationSeconds = 300, Usage = new() };
+        await store.CompleteAsync(record.CallId, result, now.AddMinutes(5), token, ownerId: record.OwnerId);
+        Assert.Equal(result, await client.GetRealtimeSummaryAsync("tutor", "active", token));
+    }
+
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
     public ValueTask DisposeAsync() => _factory.DisposeAsync();
+
+    [Fact]
+    public async Task Lifecycle_RollbackRejectsPreviouslyValidPreviewButAllowsLegacyCalls()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var configured = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options => options.Filters.Add(new DelegatedLogin()))));
+        using var enabled = configured.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["CasCap:AgentRuntimeConfig:Tenants:default:Realtime:tutor:ProviderMaximumSeconds"] = "1800",
+            })));
+        using var first = enabled.CreateClient();
+        var client = new AgentRuntimeClient(first);
+        var preview = (await client.GetRealtimeCapabilitiesAsync("tutor", token))!.Lifecycle;
+        Assert.NotNull(preview);
+        var before = _factory.Handler.RequestCount;
+        var request = new CreateRealtimeCallRequest
+        {
+            SdpOffer = Offer,
+            LifecycleVersion = preview.Version,
+            PolicyRevision = preview.PolicyRevision,
+        };
+        const string path = "/api/v1/agents/tutor/realtime/calls";
+        using var staleConsent = await first.PostAsJsonAsync(path,
+            request with { RetainConversation = true, RetentionLifetime = "24h" }, token);
+        Assert.Equal(HttpStatusCode.Conflict, staleConsent.StatusCode);
+        using var restored = configured.CreateClient();
+        var previous = new AgentRuntimeClient(restored);
+        Assert.Null((await previous.GetRealtimeCapabilitiesAsync("tutor", token))!.Lifecycle);
+        using var rejected = await restored.PostAsJsonAsync(path, request, token);
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+        Assert.Equal(before, _factory.Handler.RequestCount);
+        foreach (var runtime in new[] { client, previous })
+        {
+            var legacy = await runtime.CreateRealtimeCallAsync("tutor", Offer, token);
+            Assert.NotNull(legacy);
+            Assert.Null(legacy.LifecycleVersion);
+            Assert.Null(legacy.ConversationId);
+        }
+    }
+
+    [Fact]
+    public async Task Lifecycle_StalePreviewCannotSilentlyStartLegacyCall()
+    {
+        using var http = _factory.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        var before = _factory.Handler.RequestCount;
+        using var response = await http.PostAsJsonAsync("/api/v1/agents/tutor/realtime/calls",
+            new { sdpOffer = Offer, lifecycleVersion = 1, policyRevision = "stale" }, token);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(before, _factory.Handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task Lifecycle_SummaryRequiresOwningLogin()
+    {
+        using var http = _factory.CreateClient();
+        using var response = await http.GetAsync("/api/v1/agents/tutor/realtime/calls/foreign/summary",
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+    }
+
+    [Theory]
+    [InlineData("connected", null, true)]
+    [InlineData("unmuted", 20000, true)]
+    [InlineData("muted", 1, false)]
+    [InlineData("reconnected", null, false)]
+    [InlineData("endingSoon", null, false)]
+    [InlineData("unknown", null, false)]
+    public void Lifecycle_WireValidation(string kind, int? elapsed, bool valid)
+    {
+        var request = new RealtimeLifecycleRequest
+        {
+            Sequence = 1,
+            Kind = kind,
+            OccurredAtUtc = DateTimeOffset.UnixEpoch,
+            ElapsedMs = elapsed,
+        };
+        Assert.Equal(valid, System.ComponentModel.DataAnnotations.Validator.TryValidateObject(
+            request, new System.ComponentModel.DataAnnotations.ValidationContext(request), null, true));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<RealtimeLifecycleRequest>(
+            """{"Sequence":1,"Kind":"connected","OccurredAtUtc":"2026-01-01T00:00:00Z","prompt":"unexpected"}"""));
+    }
 
     [Fact]
     public async Task GetAgents_ListsDiscoverableAgentsAndTheirCapabilities()
@@ -110,6 +302,7 @@ public sealed class RealtimeCallProtocolTests : IAsyncLifetime
             VoiceEnabled = voice,
             KnowledgeToolsEnabled = knowledge,
             RetentionAllowed = retention,
+            RetentionLifetime = "noAgeExpiry",
         }, result);
         Assert.Equal(before, _factory.Handler.RequestCount);
     }
@@ -121,6 +314,43 @@ public sealed class RealtimeCallProtocolTests : IAsyncLifetime
         using var response = await httpClient.GetAsync(
             "/api/v1/agents/missing-agent/realtime/capabilities", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ResumeCheck_MissingContextDoesNotStartACall()
+    {
+        using var client = _factory.CreateClient();
+        var before = _factory.Handler.RequestCount;
+        using var response = await client.PostAsJsonAsync("/api/v1/agents/tutor/realtime/resume-check",
+            new { conversationId = Guid.NewGuid() }, TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var preview = await response.Content.ReadFromJsonAsync<RealtimeCapabilitiesResponse>(TestContext.Current.CancellationToken);
+        Assert.False(preview!.ResumeEligible);
+        Assert.Equal("noAgeExpiry", preview.RetentionLifetime);
+        Assert.Equal(before, _factory.Handler.RequestCount);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("24h", null)]
+    [InlineData("noAgeExpiry", "stale")]
+    public async Task RetainedCall_RequiresCurrentTermsAndPolicy(string? lifetime, string? revision)
+    {
+        using var configured = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options => options.Filters.Add(new DelegatedLogin()))));
+        using var http = configured.CreateClient();
+        var before = _factory.Handler.RequestCount;
+        using var response = await http.PostAsJsonAsync("/api/v1/agents/tutor/realtime/calls",
+            new CreateRealtimeCallRequest
+            {
+                SdpOffer = Offer,
+                RetainConversation = true,
+                RetentionLifetime = lifetime,
+                PolicyRevision = revision,
+            }, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(before, _factory.Handler.RequestCount);
     }
 
     [Fact]
