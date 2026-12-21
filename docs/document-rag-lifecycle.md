@@ -171,8 +171,12 @@ Different tool-call identifiers cannot authorize retries. Reuse the evidence acr
 
 The operator must enable `DocumentKnowledgeConfig` and set `RealtimeEnabled: true` on the existing
 tenant/agent binding. The shared tool is generic: the pilot's A1 restriction belongs in its active
-definition, not a runtime constant. Legacy ceilings are converted once by the finite migrator.
-Document access imposes no additional duration limit. The immutable active definition must separately
+definition, not a runtime constant. Remove `MaximumRealtimeDurationMinutes` from document
+bindings and their environment overrides. Do not copy the former document limit into the
+agent definition: document access adds no deadline. Enabling or withdrawing a document still
+affects authorization and [retained context](realtime-conversations.md#knowledge-boundary).
+Follow the [voice rollout sequence](realtime-conversations.md#rollout-and-rollback) before
+accepting new retention terms. The immutable active definition must separately
 include `search_document_knowledge` in `realtime.tools`, preserving its other intended tool names.
 The authenticated caller needs `agent.realtime`. Private documents also require
 `agent.knowledge.search`; callers without it can retrieve only documents saved as public references.

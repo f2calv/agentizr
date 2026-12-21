@@ -57,6 +57,33 @@ Older requests without them can still start non-retained calls. Real SDP offers 
 from the client's media engine; a standalone REST-client example is intentionally deferred rather
 than documenting a synthetic offer as a successful call.
 
+## Negotiated call lifecycle
+
+For an identified caller and a reviewed voice definition, capabilities can include a
+`lifecycle` preview. Confirm `maximumSeconds` and `limitReason` before capture. Submit
+the preview's `version` as `lifecycleVersion` and its `policyRevision` on call creation.
+A stale or incomplete negotiation returns 409: refresh the preview and ask again. Do not
+silently replace Resume with a new conversation. Omitting negotiation does not remove limits.
+
+`providerMaximumSeconds` is the verified upper bound. A shorter `serviceMaximumSeconds`
+also applies. Unless `mandatoryLimitsOnly` is true, the agent's `maximumDurationMinutes`
+can shorten that bound. Without a reviewed provider ceiling, ordinary definitions still
+use their configured minute limit. Document access adds no time limit. Setup consumes
+the allowance: use the confirmed `serverNowUtc` and `deadlineUtc`, accounting for transit.
+Provider expiry can shorten the deadline; reconnecting cannot extend it.
+
+Send ordered `POST /calls/{callId}/lifecycle` updates under the same realtime base path.
+Start with `connected`, then report mute and connection transitions with increasing sequence
+numbers. The owner confirms application (200), unknown delivery (202), conflict (409) or
+confirmed rejection (422). Reconcile a pending mute using the same sequence, never by
+inventing a second transition. Keep capture off until an explicit Unmute is confirmed.
+Private notices, replay and reconnect alone do not request a tutor response.
+
+At the mandatory deadline stop local media and read `GET /calls/{callId}/summary` within
+the hang-up budget. A 202 is pending, not a final reason. Use `DELETE /calls/{callId}` for
+explicit End or append `?reason=Inactivity` for a negotiated quiet stop. Only the owner
+settles `MaximumDuration`, which takes precedence when the deadline is already due.
+
 ## Optional Tool Activity
 
 Set `toolActivityEnabled` on call creation to request runtime-confirmed tool metadata; it defaults
@@ -145,6 +172,19 @@ the voice provider.
 Policy changes can prevent replay but do not delete stored text.
 Conversations created under the previous collection-only retention identity
 cannot be resumed. Existing indexed documents remain usable through the protected search path.
+
+## Rollout and rollback
+
+1. Apply the additive lifecycle migration before starting the updated runtime. Stop every
+   old worker capable of purging voice text by age before accepting non-expiring retention.
+   Keep call lease recovery and ended-summary cleanup running; these are separate concerns.
+2. Remove [obsolete document limits](document-rag-lifecycle.md#bounded-a1-realtime-pilot).
+   Verify all replicas support the contract, then publish matching contracts and client
+   packages. Check both non-retained older clients and rejection of stale retention terms.
+3. Review provider and service ceilings and the impact on version-bound Resume before
+   activating a definition. On rollback, stop new negotiation, restore the approved pointer
+   and drain active calls before removing support. Do not restore an age-based purge or
+   remove the additive schema while any replica depends on it.
 
 ## Verification
 
