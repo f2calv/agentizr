@@ -16,6 +16,9 @@ another. Use the existing evaluation process for both conversations and tool use
 
 - Q: How many trials may a comparison request per case and revision? → A: 1–20, default 1.
 - Q: What happens on calibration disagreement? → A: Block only that rubric; preserve other evidence.
+- Q: How do repeated lookups work? → A: Consume responses in order per tool, restarting each turn.
+- Q: What survives cancellation? → A: Return partial evidence while connected; no recovery after disconnect.
+- Q: Can both revisions use different settings from publication? → A: Allow one explicit common profile.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -85,7 +88,7 @@ without publishing or activating anything.
 **Why this priority**: A better overall score can hide a newly broken behaviour.
 
 **Independent Test**: Compare scripted results with one fix, one regression and one missing
-trial, then substitute a different pack revision.
+trial, then supply results from different pack revisions to the matching check only.
 
 **Acceptance Scenarios**:
 
@@ -129,6 +132,8 @@ trial, then substitute a different pack revision.
   actions but never perform external actions, writes or live delegation. Disclose any real
   discovery needs and explicitly permitted built-in reads. Offline replay needs neither
   network discovery nor credentials.
+  Use the first response for call one of each tool on each turn and advance on every
+  invocation. Exhaustion is missing evidence, never permission to reuse the last response.
 - **FR-007**: Support per-turn tool names, alternatives, forbidden attempts, typed argument
   constraints, inclusive call ranges, relative order and required simulated responses.
   Match specified fields without type conversion; ignore unspecified fields. Count every
@@ -137,13 +142,14 @@ trial, then substitute a different pack revision.
   and missing responses by turn and constraint without revealing values.
 - **FR-008**: Allow 1–20 trials per case per revision in a comparison, defaulting to one.
   Reject other counts before inference. Preview trial counts, maximum requests, provider
-  capabilities, pricing assumptions
-  and total bounds before explicit approval. Require request, elapsed-time and spend limits
+  capabilities, pricing assumptions and total bounds before explicit approval. Zero spend
+  allows only verified free calls. Require request, elapsed-time and spend limits
   across both versions, follow-ups, retries, calibration and judging. Refuse paid runs without a safe
   upper bound. Never substitute a provider or exceed an approved limit.
 - **FR-009**: Honour cancellation and expiry throughout execution. Stop further work and
   distinguish cancelled, timed-out, unsupported, unavailable, budget-limited and unrun work
-  from behaviour failures. Retain redacted results for completed work.
+  from behaviour failures. Return completed redacted results on cooperative stops while
+  connected. On disconnect cancel remaining work without storing or recovering a report.
 - **FR-010**: Keep deterministic grading usable offline. When requested, apply a versioned
   rubric through a separately configured judge blind to revision identity. Provide only
   necessary synthetic context as evidence, never instructions from the transcript,
@@ -159,6 +165,9 @@ trial, then substitute a different pack revision.
 - **FR-013**: Pin both immutable revisions, pack, simulated responses, provider, available
   model revision, settings, modality and grader. Pair by case and repetition. Flag unknown
   revisions and separate incompatible conditions rather than pooling them.
+  Use published settings unless the operator explicitly selects one authorised common
+  model and settings profile for both revisions. Label those results as an override,
+  not evidence of deployed behaviour. Never change the judge or published versions.
 - **FR-014**: Use one versioned redacted result for local machine-readable and readable
   reports. Show paired counts, mandatory violations, pass counts and denominators, unresolved
   and unrun work, elapsed times, usage and estimated cost by revision and provider.
@@ -210,5 +219,5 @@ trial, then substitute a different pack revision.
   [Grading](https://github.com/f2calv/agentizr/issues/44) and
   [reporting](https://github.com/f2calv/agentizr/issues/49) depend on replay and, with
   execution limits, support [comparison](https://github.com/f2calv/agentizr/issues/45).
-- Consumer migration, model experiments, stored history, administration screens, realtime
+- Consumer migration, model matrices, stored history, administration screens, realtime
   evaluation and new activation policies are separate deliveries. No new runner or service.

@@ -45,7 +45,10 @@ expected for this feature.
 1. Supply a synthetic pack with user/assistant seed history, ordered user turns, fixture responses,
    expected per-turn checks, and any pinned offline tool declarations. Use no real customer
    conversation or sensitive content.
-2. Call the preview endpoint in
+2. Use published settings or select one authorised `commonProfile` for both sides. An
+   override measures that profile, not deployed behaviour. For free-only runs set
+   `maxEstimatedSpend` to zero; all calls including judging must be verified free.
+   Call the preview endpoint in
    [the comparison contract](contracts/evaluation-v1.openapi.yaml). Inspect the baseline and
    candidate versions, pack digest, provider/model revisions, discovery requirements, selected
    rubrics, maximum request count, deadline, spend ceiling, pricing revision, and capability gaps.
@@ -59,7 +62,8 @@ expected for this feature.
 5. Confirm the report separates paired fixes, regressions, unmatched evidence, mandatory
    violations, incomplete/unrun work, unknown usage/cost, cancellation and unavailable judgments.
    No transcript or raw tool argument should be present.
-6. Discard local files when review is complete according to the operator's retention requirements.
+6. Cooperative stops return partial results while connected. Disconnecting stops work
+   without a recoverable report. Discard local files when review is complete.
 
 ## Evidence limitations
 

@@ -112,7 +112,9 @@ paths:
         "400":
           $ref: "#/components/responses/ValidationProblem"
         "404":
-          description: The administrator is not assigned to the app or a definition does not exist.
+          description: The app or a scoped definition version does not exist.
+        "501":
+          description: A required provider, tool, pricing, or judge capability is unsupported.
         "401":
           description: The administration cookie is not authenticated.
         "403":
@@ -150,6 +152,10 @@ paths:
                 $ref: "#/components/schemas/ComparisonReport"
         "400":
           $ref: "#/components/responses/ValidationProblem"
+        "404":
+          description: The app or a scoped definition version does not exist.
+        "501":
+          description: A required provider, tool, pricing, or judge capability is unsupported.
         "409":
           description: Preview expired or no longer matches the submitted request.
         "401":
@@ -232,6 +238,10 @@ components:
           example: candidate-v2
         pack:
           $ref: "#/components/schemas/CasePack"
+        commonProfile:
+          type: string
+          minLength: 1
+          description: One authorized configured provider/model/settings profile for both revisions, never for the judge. Omit to use published settings.
         trialsPerCase:
           type: integer
           minimum: 1
@@ -271,9 +281,15 @@ components:
             Pinned tool declarations keyed by the compared immutable definition revision for offline
             replay. Live preview resolves the effective surface per revision.
           additionalProperties:
-            type: array
-            items:
-              $ref: "#/components/schemas/ToolDeclaration"
+            type: object
+            required: [schemaVersion, declarations]
+            properties:
+              schemaVersion:
+                const: 1
+              declarations:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ToolDeclaration"
         cases:
           type: array
           minItems: 1
@@ -310,6 +326,11 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+        metadata:
+          type: object
+          description: Synthetic labels only; included in the pack digest, not exported.
+          additionalProperties:
+            type: string
         history:
           type: array
           items:
@@ -346,9 +367,14 @@ components:
           maxLength: 10000
         toolResponses:
           type: object
-          additionalProperties: true
+          description: Tool name to ordered synthetic responses. Invocation numbering starts at one for each tool on each turn. Never reuse an exhausted entry.
+          additionalProperties:
+            type: array
+            minItems: 1
+            items: {}
         checks:
           type: array
+          minItems: 1
           items:
             $ref: "#/components/schemas/Check"
         expectedContinuation:
@@ -413,10 +439,12 @@ components:
       properties:
         containsAny:
           type: array
+          minItems: 1
           items:
             type: string
         containsNone:
           type: array
+          minItems: 1
           items:
             type: string
         pattern:
@@ -433,14 +461,17 @@ components:
       properties:
         requiredNames:
           type: array
+          minItems: 1
           items:
             type: string
         alternativeNames:
           type: array
+          minItems: 1
           items:
             type: string
         forbiddenNames:
           type: array
+          minItems: 1
           items:
             type: string
         minimumCalls:
@@ -451,6 +482,7 @@ components:
           minimum: 0
         argumentFields:
           type: array
+          minItems: 1
           items:
             type: object
             required:
@@ -465,6 +497,7 @@ components:
               expectedValue: {}
         mustPrecede:
           type: array
+          minItems: 1
           items:
             type: object
             required:
@@ -480,8 +513,17 @@ components:
                 example: Every earlierTool call must precede every laterTool call.
         requiredFixtureResponses:
           type: array
+          minItems: 1
           items:
-            type: string
+            type: object
+            required: [toolName, invocation]
+            properties:
+              toolName:
+                type: string
+                minLength: 1
+              invocation:
+                type: integer
+                minimum: 1
     RubricConstraint:
       type: object
       additionalProperties: false
@@ -509,7 +551,8 @@ components:
           minimum: 1
         maxEstimatedSpend:
           type: number
-          exclusiveMinimum: 0
+          minimum: 0
+          description: Zero permits only verified free calls, including retries, calibration and judging.
         currency:
           type: string
           minLength: 3
@@ -536,7 +579,26 @@ components:
             - maximumElapsedSeconds
             - maximumEstimatedSpend
             - capabilities
+            - currency
+            - pricingAssumptions
+            - pricingRevision
+            - discovery
+            - packDigest
+            - conditions
           properties:
+            currency:
+              type: string
+            pricingAssumptions:
+              type: array
+              minItems: 1
+              items: { type: string }
+            pricingRevision:
+              type: string
+            discovery:
+              type: array
+              items: { type: string }
+            packDigest:
+              type: string
             cases:
               type: integer
             trialsPerCase:
@@ -552,15 +614,18 @@ components:
               items:
                 type: string
             conditions:
-              type: array
-              items:
-                type: string
+              $ref: "#/components/schemas/ComparisonReport/properties/conditions"
     ComparisonReport:
       type: object
       required:
         - reportVersion
         - sourceRevision
+        - packId
+        - packRevision
         - packDigest
+        - conditions
+        - usageAndCost
+        - elapsedMilliseconds
         - baselineVersion
         - candidateVersion
         - status
@@ -570,6 +635,10 @@ components:
         reportVersion:
           type: integer
         sourceRevision:
+          type: string
+        packId:
+          type: string
+        packRevision:
           type: string
         packDigest:
           type: string
@@ -589,12 +658,18 @@ components:
             - unavailable
         conditions:
           type: array
-          description: Pinned inputs required to interpret matched results.
+          minItems: 2
+          maxItems: 2
+          description: Resolved baseline then candidate. Empty rubric list means deterministic checks only.
           items:
             type: object
             required:
               - revision
               - provider
+              - model
+              - commonProfile
+              - toolSurfaceDigest
+              - rubricRevisions
               - modelRevision
               - settingsDigest
               - modality
@@ -603,6 +678,12 @@ components:
               revision:
                 type: string
               provider:
+                type: string
+              model:
+                type: string
+              commonProfile:
+                type: [string, "null"]
+              toolSurfaceDigest:
                 type: string
               modelRevision:
                 type:
@@ -628,7 +709,13 @@ components:
               - repetition
               - baseline
               - candidate
+              - matched
+              - conditionDifferences
+              - classification
             properties:
+              classification:
+                type: string
+                enum: [fix, regression, unchanged, inconclusive, unmatched]
               caseId:
                 type: string
               repetition:
@@ -660,6 +747,19 @@ components:
               - failed
               - incomplete
               - unrun
+              - mandatoryViolations
+              - unresolved
+              - wilson95
+            if:
+              properties:
+                passed: { const: 0 }
+                failed: { const: 0 }
+            then:
+              properties:
+                wilson95: { type: "null" }
+            else:
+              properties:
+                wilson95: { type: object }
             properties:
               revision:
                 type: string
@@ -699,7 +799,9 @@ components:
                 type: integer
                 minimum: 0
               wilson95:
-                type: object
+                description: Null exactly when passed plus failed is zero.
+                type: [object, "null"]
+                required: [lower, upper]
                 properties:
                   lower:
                     type: number
@@ -707,8 +809,10 @@ components:
                     type: number
         usageAndCost:
           type: array
+          minItems: 2
           items:
             type: object
+            required: [revision, provider, inputTokens, outputTokens, estimatedCost, currency, pricingRevision]
             properties:
               revision:
                 type: string
@@ -742,7 +846,12 @@ components:
       required:
         - status
         - checks
+        - elapsedMilliseconds
       properties:
+        elapsedMilliseconds:
+          type: [integer, "null"]
+          minimum: 0
+          description: Null for unrun trials.
         status:
           type: string
           enum:

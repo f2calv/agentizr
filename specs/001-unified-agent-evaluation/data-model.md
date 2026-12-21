@@ -8,9 +8,9 @@ The authenticated tenant is derived from validated claims and is not a request f
 | Field | Type | Rules |
 | --- | --- | --- |
 | `schemaVersion` | Integer | Required; reject unsupported versions before inference. |
-| `packId` | String | Required stable identifier; nonblank and unique within the caller's pack catalog. |
-| `revision` | String | Required immutable pack revision; report also carries the server-computed canonical content digest. |
-| `toolSurfaces` | Versioned manifests keyed by compared definition version | Required for offline execution when a tool schema is not locally known. Pins each revision's model-facing names, descriptions, typed parameter schemas and deferred/available states; no executable credentials or endpoints. Live preview resolves each definition's effective surface and reports differences. |
+| `packId` | String | Required nonblank identifier. The caller owns catalog uniqueness. |
+| `revision` | String | The caller owns immutability. The stateless service verifies the canonical content digest, not historical uniqueness. |
+| `toolSurfaces` | Manifests keyed by definition version | Required offline for tools not locally known. Each carries `schemaVersion: 1` and `declarations` with unique names, descriptions, input schemas and availability. Reject unsupported versions or ambiguous bindings. Live preview resolves actual declarations. |
 | `cases` | Ordered list of `Case` | 1–50 cases; identifiers are nonblank and unique. Reject the entire pack if any case is invalid. |
 
 ## Case
@@ -27,8 +27,8 @@ The authenticated tenant is derived from validated claims and is not a request f
 | Field | Type | Rules |
 | --- | --- | --- |
 | `userMessage` | String | Required, bounded text. A separate message begins each evaluated turn. |
-| `toolResponses` | Map by tool name | Optional synthetic JSON response for each expected query/delegation invocation. Unresolved references invalidate the pack; unexpected lookups receive no real data and are recorded as missing evidence. |
-| `checks` | Ordered list of `Check` | Applied to observations for this turn. |
+| `toolResponses` | Tool name to nonempty ordered list | Index from one per tool per turn per trial. Every invocation consumes one entry. Missing or exhausted lists yield missing evidence, never a real lookup or repeated response. |
+| `checks` | Nonempty ordered list of `Check` | Reject empty constraint lists, blank names and missing expectations. Each `requiredFixtureResponses` entry references a tool name and one-based invocation in this turn. Reject unresolved references before inference; require an observed hit at that index. |
 | `expectedContinuation` | Optional rule | Declares whether a response is complete or requires another scripted user turn; supports pause/unfinished-answer scenarios without grading prematurely. |
 
 ## Check and verdict
@@ -63,14 +63,23 @@ One case repetition against exactly one immutable definition revision.
 ## Comparison request and preview
 
 The request pins one agent name, baseline and candidate immutable definition versions, one complete
-pack, trial count (1–20 per case per revision; default 1), model/settings overrides, rubric
-selections, allowed tool discovery, and explicit maximum request/time/spend limits. The limits are
-mandatory for live execution and remain subject to server-configured ceilings.
+pack, trial count (1–20 per case per revision; default 1), rubric selections from checks,
+allowed discovery and mandatory request/time/spend limits subject to server ceilings.
+Zero spend permits only verified free calls, including calibration and judgement. Reject paid
+or unknown pricing before dispatch. Optional `commonProfile` selects one authorised configured
+provider, model and settings for both sides, never the judge. Default to published settings.
+Reject unsupported profiles, never fall back, and label overridden results in both exports.
 
 Preview validates tenant-scoped versions, delegation and tool bindings, pack identity/references,
 provider capabilities, all selected rubric calibration sets, pricing assumptions, and worst-case
 budgets without a model call. It returns an expiring digest of the normalized request and plan.
+Bind tenant, agent, versions, metadata, resolved profile, tool and fixture digests, rubric and
+calibration revisions, disclosure of discovery, pricing, currency, budgets and expiry to approval.
 Execution must echo that digest and the same request; any changed input requires a new preview.
+Both route families return 400 for invalid input, 401 for unauthenticated requests, 403 for
+denied access including missing assignment, 404 for missing scoped resources and 501 for
+unsupported capabilities. Execution alone returns 409 for stale approval. Admin requires
+cookie authentication and antiforgery validation.
 
 ## Comparison report
 
@@ -78,12 +87,19 @@ Execution must echo that digest and the same request; any changed input requires
 | --- | --- | --- |
 | `reportVersion` | Integer | Required schema version for machine and readable reports. |
 | `sourceRevision` | String | Runtime source revision used to produce the result. |
-| `pack` | Pack identity and digest | Pins caller revision plus canonical content digest. |
-| `baseline`, `candidate` | Revision identity and conditions | Includes provider, model/deployment revision, settings, modality and grader. |
-| `pairs` | Case/repetition outcomes | Shows matched, mismatched and missing trials separately; do not pool incompatible conditions. |
-| `summaries` | Per revision/provider/check counts | Includes passes and denominators, mandatory violations, Wilson interval, unresolved and unrun work. Empty groups have no observed rate. |
+| `packId`, `packRevision`, `packDigest` | Pack identity and digest | Pins caller revision plus canonical content digest. |
+| `baselineVersion`, `candidateVersion`, `conditions` | Revision identity and conditions | Preview and report list baseline then candidate with effective provider, model, available revision, profile, settings digest, tool surface, modality, grader and rubric revisions. |
+| `pairs` | Case/repetition outcomes | Require `matched`, `conditionDifferences`, `classification` and both trial summaries with `elapsedMilliseconds` (null if unrun). Incompatible inputs are unmatched; missing evidence is inconclusive. Comparable fail-to-pass is a fix, pass-to-fail a regression, equal verdicts unchanged. |
+| `summaries` | Per revision/provider/check counts | Always include passes, failures, denominators, `mandatoryViolations`, `unresolved`, unrun work and `wilson95`. Compute the interval from passes and failures only; return null and no observed rate when both are zero. |
+| `elapsedMilliseconds` | Nonnegative integer | Total comparison duration including calibration and judging. |
 | `usageAndCost` | Nullable per provider/revision values | Includes reported usage, estimates and pricing revision. Unknown is distinct from zero. |
-| `status` | Completed, partial, cancelled, timed out, budget limited or unsupported | Cancellation after baseline leaves candidate work unrun, not failed. |
+| `status` | complete, partial, cancelled, timed-out, budget-limited, unsupported or unavailable | Cancellation after baseline leaves candidate work unrun, not failed. |
+
+Only the internal matcher accepts evidence from different packs as a negative test.
+Both exports use the same single-pack report. For each revision/provider include a usage
+row even if values are unknown. Charge shared calibration once, not once per trial.
+On cooperative cancellation return completed evidence and unrun markers while connected.
+On disconnect stop work and discard the transient report; no recovery or background job.
 
 The report contains no raw messages, final answers, model instructions, tool argument values,
 credentials, authorization headers, endpoints, or framework response objects.

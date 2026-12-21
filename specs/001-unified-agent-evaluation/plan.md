@@ -52,10 +52,12 @@ domain-specific packs, consumer migration, and new activation policy are out of 
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-checked after Phase 1 design.*
+Reassessed at task review after reconciling the public contract. Implementation remains
+blocked until consistency analysis and task review pass.
 
 | Principle | Plan decision | Gate |
 | --- | --- | --- |
+| Agreed scope and compatibility | One pack and optional common configured profile; no matrix or persistence. Zero spend requires verified free calls. Ordered responses restart per tool and turn. Connected stops return partial evidence; disconnects discard it. | Pass |
 | Runtime stays independent of consumer domains | Pack schema and checks are domain-neutral; consumers supply synthetic examples. | Pass |
 | Extend existing capabilities before adding another service | Reuse the current Backend evaluator, Evaluation library, controllers, and typed client. Add no host, runner, or hosted service. | Pass |
 | Keep tenant identity and immutable definitions authoritative | Resolve both versions under the authenticated tenant; accept no tenant in request DTOs. PostgreSQL snapshots remain unchanged. | Pass |
