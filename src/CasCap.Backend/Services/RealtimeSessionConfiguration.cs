@@ -27,6 +27,8 @@ internal static class RealtimeSessionConfiguration
         };
         if (realtime.TurnDetection == "semantic_vad")
             turnDetection["eagerness"] = realtime.Eagerness;
+        else if (realtime.SilenceDurationMs is { } silenceDurationMs)
+            turnDetection["silence_duration_ms"] = silenceDurationMs;
 
         var input = new JsonObject { ["turn_detection"] = turnDetection };
         if (!string.IsNullOrWhiteSpace(realtime.TranscriptionModel))

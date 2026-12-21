@@ -30,6 +30,10 @@ public sealed record AgentRealtimeConfig : IValidatableObject
     [Required]
     public string Eagerness { get; init; } = "auto";
 
+    /// <summary>Gets the silence required to end a server VAD turn, in milliseconds, or null for the provider default.</summary>
+    [Range(1, int.MaxValue)]
+    public int? SilenceDurationMs { get; init; }
+
     /// <summary>Gets the user-speech transcription model, or <see langword="null"/> to disable user transcripts.</summary>
     [MaxLength(200)]
     public string? TranscriptionModel { get; init; }
@@ -70,6 +74,9 @@ public sealed record AgentRealtimeConfig : IValidatableObject
         if (!EagernessValues.Contains(Eagerness, StringComparer.Ordinal))
             yield return new ValidationResult(
                 $"{nameof(Eagerness)} must be one of: {string.Join(", ", EagernessValues)}.", [nameof(Eagerness)]);
+        if (SilenceDurationMs.HasValue && TurnDetection != "server_vad")
+            yield return new ValidationResult(
+                $"{nameof(SilenceDurationMs)} requires server_vad.", [nameof(SilenceDurationMs)]);
         if (Tools is null || Tools.Any(string.IsNullOrWhiteSpace))
             yield return new ValidationResult($"{nameof(Tools)} must contain only tool names.", [nameof(Tools)]);
     }

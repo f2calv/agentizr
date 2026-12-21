@@ -326,6 +326,35 @@ public sealed class RealtimeCallTests
         Assert.Equal("auto", session["tool_choice"]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData(true, 2500)]
+    [InlineData(false, 2500)]
+    [InlineData(false, null)]
+    public void Build_ServerVadUsesOnlyExplicitSilenceDuration(bool includeModel, int? duration)
+    {
+        var definition = CreateDefinition();
+        var realtime = definition.Realtime! with { TurnDetection = "server_vad", SilenceDurationMs = duration };
+        var session = RealtimeSessionConfiguration.Build(definition with { Realtime = realtime }, [], includeModel, negotiated: true);
+        var detection = session["audio"]!["input"]!["turn_detection"]!.AsObject();
+
+        Assert.Equal(duration.HasValue, detection.ContainsKey("silence_duration_ms"));
+        Assert.Equal(duration, detection["silence_duration_ms"]?.GetValue<int>());
+        Assert.False(detection.ContainsKey("eagerness"));
+        Assert.False(detection["create_response"]!.GetValue<bool>());
+    }
+
+    [Theory]
+    [InlineData("semantic_vad", 2500)]
+    [InlineData("server_vad", 0)]
+    public void Validate_RejectsIncompatibleSilenceDuration(string mode, int duration)
+    {
+        var config = CreateDefinition().Realtime! with { TurnDetection = mode, SilenceDurationMs = duration };
+        var results = new List<ValidationResult>();
+
+        Assert.False(Validator.TryValidateObject(config, new ValidationContext(config), results, validateAllProperties: true));
+        Assert.Contains(results, result => result.MemberNames.Contains(nameof(AgentRealtimeConfig.SilenceDurationMs)));
+    }
+
     [Fact]
     public void Build_SessionUpdateOmitsModelAndDisablesToolsWhenNoneAreAllowed()
     {

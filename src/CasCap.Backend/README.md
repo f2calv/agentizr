@@ -721,6 +721,7 @@ request wins unless the mandatory deadline is already due when the owner settles
 | `provider` | Tenant provider name in `EntraIdProviders` or `Providers` that authenticates to the realtime resource |
 | `endpoint`, `deployment` | HTTPS root endpoint and realtime deployment; the authority must be allowed by `AllowedProviderAuthorities` |
 | `voice`, `turnDetection`, `eagerness` | Output voice and `semantic_vad` or `server_vad` turn detection |
+| `silenceDurationMs` | Optional positive silence duration for `server_vad` only. For example, `2500` allows a two-second hesitation but delays replies to short commands too. Omit for the provider default. |
 | `transcriptionModel`, `transcriptionLanguage` | Optional user-speech transcription |
 | `maximumDurationMinutes` | Hard ceiling from call start, 1 to 120 minutes; speech and tool activity do not extend it |
 | `tools` | Explicit MCP/runtime built-in tool names; MCP tools must also be exposed by the text agent, while document knowledge requires its own operator and caller grants |
