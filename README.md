@@ -243,6 +243,16 @@ resolve definitions and credentials through the same tenant-scoped stores.
 
 ## Development
 
+For substantial changes, the optional [Spec Kit](https://github.github.io/spec-kit/installation.html)
+setup uses Copilot skills and Bash helpers. In Linux or WSL with Git and `uv`, run
+`uv tool install --python 3.12 'specify-cli==1.5.1'` and `export PATH="$(uv tool dir --bin):$PATH"`.
+From the repository root, check `specify version`, `specify integration status` and
+`specify workflow list`. The scaffold is already included; do not rerun initialization.
+Review the [project constitution](.specify/memory/constitution.md) before `/speckit-specify`.
+Small fixes can use Copilot directly. For CLI planning, use a Linux-native Copilot CLI.
+Set `COPILOT_SKILLS_DIRS` to the absolute path of the shared skills directory in that shell
+and verify both project and shared skills with `copilot skill list`.
+
 For Debug builds, place `CasCap.Common` and `CasCap.Api.Azure` checkouts beside this repository:
 
 ```powershell
