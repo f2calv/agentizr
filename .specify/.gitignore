@@ -12,3 +12,6 @@ extensions/*/local-config.yml
 # Execution consent is stored separately in the user's local trust registry.
 integrations/packages/
 integrations/packages.json
+
+# Generated run snapshots, inputs, logs and resumable state.
+workflows/runs/
