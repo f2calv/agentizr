@@ -1,0 +1,536 @@
+openapi: 3.1.0
+info:
+  title: Agent Runtime Evaluation Experiments
+  version: 1.0.0
+  description: >
+    Additive preview and execution contract for grouped evaluation and controlled experiments.
+    Existing single-evaluation, two-revision comparison and activation operations remain unchanged.
+paths:
+  /api/v1/agents/{agentName}/definitions/experiments/preview:
+    post:
+      operationId: previewAgentEvaluationExperiment
+      summary: Resolve all experiment cells and bounds without inference
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/AgentName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExperimentRequest"
+      responses:
+        "200":
+          description: Ready or non-ready preview; no inference has started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExperimentPreview"
+        "400":
+          description: Invalid groups, factor, pack, limits or references.
+        "401":
+          description: Authentication is required.
+        "403":
+          description: The caller lacks the evaluation authorization policy.
+        "404":
+          description: A tenant-scoped definition does not exist.
+  /api/v1/agents/{agentName}/definitions/experiments:
+    post:
+      operationId: runAgentEvaluationExperiment
+      summary: Execute the exact supported experiment approved by preview
+      description: >
+        Requires a ready preview digest and re-resolves the complete plan before any dispatch.
+        Every cell shares the approved request, deadline and spend allowances.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/AgentName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunExperimentRequest"
+      responses:
+        "200":
+          description: Complete, partial, cancelled, timed-out or budget-limited redacted report.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExperimentReport"
+        "400":
+          description: Invalid request or non-ready preview approval.
+        "401":
+          description: Authentication is required.
+        "403":
+          description: The caller lacks the evaluation authorization policy.
+        "404":
+          description: A tenant-scoped definition does not exist.
+        "409":
+          description: Preview expired or no longer matches the resolved request.
+  /admin/api/apps/{appId}/agents/{agentName}/definitions/experiments/preview:
+    post:
+      operationId: previewAdministeredAgentEvaluationExperiment
+      summary: Preview an authorized app's experiment without inference
+      description: Authenticates only the administration cookie and requires antiforgery validation.
+      security:
+        - adminCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AppId"
+        - $ref: "#/components/parameters/AgentName"
+        - $ref: "#/components/parameters/Antiforgery"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExperimentRequest"
+      responses:
+        "200":
+          description: Ready or non-ready preview; no inference has started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExperimentPreview"
+        "400":
+          description: Invalid groups, factor, pack, limits or references.
+        "401":
+          description: The administration cookie is not authenticated.
+        "403":
+          description: The administrator is not assigned to the app.
+        "404":
+          description: The app or a scoped definition does not exist.
+  /admin/api/apps/{appId}/agents/{agentName}/definitions/experiments:
+    post:
+      operationId: runAdministeredAgentEvaluationExperiment
+      summary: Execute the exact supported app-admin experiment approved by preview
+      description: Authenticates only the administration cookie and requires antiforgery validation.
+      security:
+        - adminCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AppId"
+        - $ref: "#/components/parameters/AgentName"
+        - $ref: "#/components/parameters/Antiforgery"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunExperimentRequest"
+      responses:
+        "200":
+          description: Complete, partial, cancelled, timed-out or budget-limited redacted report.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExperimentReport"
+        "400":
+          description: Invalid request or non-ready preview approval.
+        "401":
+          description: The administration cookie is not authenticated.
+        "403":
+          description: The administrator is not assigned to the app.
+        "404":
+          description: The app or a scoped definition does not exist.
+        "409":
+          description: Preview expired or no longer matches the resolved request.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    adminCookie:
+      type: apiKey
+      in: cookie
+      name: agentizr-admin
+  parameters:
+    AppId:
+      name: appId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+      description: Requested app target; server authorization must confirm the administrator assignment.
+    AgentName:
+      name: agentName
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+    Antiforgery:
+      name: X-XSRF-TOKEN
+      in: header
+      required: true
+      schema:
+        type: string
+  schemas:
+    RunExperimentRequest:
+      type: object
+      additionalProperties: false
+      required: [request, previewDigest]
+      properties:
+        request:
+          $ref: "#/components/schemas/ExperimentRequest"
+        previewDigest:
+          type: string
+          minLength: 1
+    ExperimentRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - pack
+        - trialsPerCase
+        - groups
+        - reference
+        - factor
+        - alternatives
+        - limits
+      properties:
+        pack:
+          $ref: "../../001-unified-agent-evaluation/contracts/evaluation-v1.openapi.yaml#/components/schemas/CasePack"
+        trialsPerCase:
+          type: integer
+          minimum: 1
+          maximum: 20
+        groups:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/BehaviorGroup"
+        reference:
+          type: object
+          additionalProperties: false
+          required:
+            - definitionVersion
+          properties:
+            definitionVersion:
+              type: string
+              minLength: 1
+              maxLength: 100
+        factor:
+          $ref: "#/components/schemas/ExperimentFactor"
+        alternatives:
+          type: array
+          minItems: 1
+          maxItems: 7
+          items:
+            $ref: "#/components/schemas/ExperimentAlternative"
+        limits:
+          $ref: "../../001-unified-agent-evaluation/contracts/evaluation-v1.openapi.yaml#/components/schemas/ExecutionLimits"
+        allowedDiscovery:
+          type: array
+          uniqueItems: true
+          description: Exact approved discovery operations across all cells; none by default.
+          items:
+            type: string
+    BehaviorGroup:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - members
+        - rule
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 100
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        members:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Each case may appear once; every checkId must resolve within its case.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - caseId
+              - checkId
+            properties:
+              caseId:
+                type: string
+                minLength: 1
+              checkId:
+                type: string
+                minLength: 1
+        rule:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required:
+                - minimumPassRate
+              properties:
+                minimumPassRate:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+            - type: object
+              additionalProperties: false
+              required:
+                - zeroTolerance
+              properties:
+                zeroTolerance:
+                  type: boolean
+                  const: true
+    ExperimentFactor:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          description: Exactly one intentional factor for every alternative.
+          enum:
+            - model-profile
+            - supported-setting
+            - tool-description
+            - tool-input-schema
+            - definition-revision
+        target:
+          type: string
+          minLength: 1
+          description: Required only for setting or tool factors. Reference value comes from the pinned definition.
+    ExperimentAlternative:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - value
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 100
+        value:
+          description: Profile key, inactive revision, wording, output token limit or restriction of one existing enumeration.
+          oneOf:
+            - type: string
+              minLength: 1
+              maxLength: 4096
+            - type: integer
+              minimum: 1
+            - type: array
+              minItems: 1
+              uniqueItems: true
+              items:
+                type: string
+    Conditions:
+      $ref: "../../001-unified-agent-evaluation/contracts/evaluation-v1.openapi.yaml#/components/schemas/ComparisonReport/properties/conditions/items"
+    ExperimentPreview:
+      type: object
+      additionalProperties: false
+      required:
+        - ready
+        - cells
+        - budgetPlan
+      properties:
+        ready:
+          type: boolean
+          description: True only when every requested cell is supported and the reference has at least one alternative.
+        previewDigest:
+          type: string
+          description: Issued only when ready; binds approval to the full resolved request.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Present only with an executable preview digest.
+        cells:
+          type: array
+          minItems: 2
+          items:
+            type: object
+            required:
+              - id
+              - supported
+              - definitionVersion
+              - plannedTrials
+            properties:
+              id:
+                type: string
+              supported:
+                type: boolean
+              definitionVersion:
+                type: string
+              unsupportedReasons:
+                type: array
+                items:
+                  type: string
+              conditions:
+                $ref: "#/components/schemas/Conditions"
+              plannedTrials:
+                type: integer
+              pricingRevision:
+                type: string
+              maximumCostPerRequest:
+                type: number
+              confoundingDifferences:
+                type: array
+                items:
+                  type: string
+        budgetPlan:
+          type: object
+          required:
+            - maximumProviderRequests
+            - maximumElapsedSeconds
+            - maximumEstimatedSpend
+            - currency
+            - minimumRequests
+            - minimumEstimatedSpend
+            - assumptions
+          properties:
+            minimumRequests:
+              type: [integer, "null"]
+            minimumEstimatedSpend:
+              type: [number, "null"]
+            assumptions:
+              type: array
+              items:
+                type: string
+            maximumProviderRequests:
+              type: integer
+            maximumElapsedSeconds:
+              type: integer
+            maximumEstimatedSpend:
+              type: number
+            currency:
+              type: string
+              minLength: 3
+              maxLength: 3
+      allOf:
+        - if:
+            properties:
+              ready:
+                const: true
+          then:
+            required:
+              - previewDigest
+              - expiresAt
+          else:
+            not:
+              anyOf:
+                - required: [previewDigest]
+                - required: [expiresAt]
+    ExperimentReport:
+      type: object
+      additionalProperties: false
+      required:
+        - reportVersion
+        - sourceRevision
+        - packId
+        - packRevision
+        - packDigest
+        - factor
+        - cells
+        - pairs
+        - groupResults
+        - usageAndCost
+        - totals
+        - status
+        - elapsedMilliseconds
+      properties:
+        reportVersion:
+          type: integer
+          const: 1
+        sourceRevision:
+          type: string
+        packId:
+          type: string
+        packRevision:
+          type: string
+        packDigest:
+          type: string
+        factor:
+          $ref: "#/components/schemas/ExperimentFactor"
+        cells:
+          type: array
+          minItems: 2
+          items:
+            type: object
+            required:
+              - id
+              - conditions
+              - checkSummaries
+              - elapsedMilliseconds
+              - plannedTrials
+            properties:
+              id:
+                type: string
+              conditions:
+                $ref: "#/components/schemas/Conditions"
+              elapsedMilliseconds:
+                type: integer
+              plannedTrials:
+                type: integer
+              checkSummaries:
+                type: array
+                items:
+                  $ref: "../../001-unified-agent-evaluation/contracts/evaluation-v1.openapi.yaml#/components/schemas/ComparisonReport/properties/summaries/items"
+        pairs:
+          type: array
+          description: Case/repetition matches from each alternative to the reference, including confounding differences.
+          items:
+            allOf:
+              - $ref: "../../001-unified-agent-evaluation/contracts/evaluation-v1.openapi.yaml#/components/schemas/ComparisonReport/properties/pairs/items"
+              - type: object
+                required: [alternativeId]
+                properties:
+                  alternativeId:
+                    type: string
+        groupResults:
+          type: array
+          description: Per-cell outcomes with distinct-case numerator, planned denominator and unresolved count.
+          items:
+            type: object
+            required: [cellId, groupId, planned, passed, failed, unresolved, verdict]
+            properties:
+              cellId: {type: string}
+              groupId: {type: string}
+              planned: {type: integer}
+              passed: {type: integer}
+              failed: {type: integer}
+              unresolved: {type: integer}
+              verdict: {enum: [pass, fail, inconclusive]}
+        usageAndCost:
+          type: array
+          items:
+            type: object
+            required: [cellId, usage]
+            properties:
+              cellId:
+                type: [string, "null"]
+                description: Null for shared charges only.
+              usage:
+                $ref: "../../001-unified-agent-evaluation/contracts/evaluation-v1.openapi.yaml#/components/schemas/ComparisonReport/properties/usageAndCost/items"
+        totals:
+          type: object
+          required: [requests, inputTokens, outputTokens, estimatedCost, currency]
+          properties:
+            requests: {type: integer}
+            inputTokens: {type: [integer, "null"]}
+            outputTokens: {type: [integer, "null"]}
+            estimatedCost: {type: [number, "null"]}
+            currency: {type: string}
+        status:
+          type: string
+          enum:
+            - complete
+            - partial
+            - cancelled
+            - timed-out
+            - budget-limited
+            - unsupported
+            - unavailable
+        elapsedMilliseconds:
+          type: integer
+          minimum: 0
