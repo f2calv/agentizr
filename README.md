@@ -245,7 +245,7 @@ resolve definitions and credentials through the same tenant-scoped stores.
 
 For substantial changes, the optional [Spec Kit](https://github.github.io/spec-kit/installation.html)
 setup uses Copilot skills and Bash helpers. In Linux or WSL with Git and `uv`, run
-`uv tool install --python 3.12 'specify-cli==1.5.1'` and `export PATH="$(uv tool dir --bin):$PATH"`.
+`uv tool install --python 3.15 'specify-cli==1.5.1'` and `export PATH="$(uv tool dir --bin):$PATH"`.
 From the repository root, check `specify version`, `specify integration status` and
 `specify workflow list`. The scaffold is already included; do not rerun initialization.
 Review the [project constitution](.specify/memory/constitution.md) before `/speckit-specify`.
