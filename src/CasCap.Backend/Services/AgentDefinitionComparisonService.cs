@@ -137,19 +137,24 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
             judgeLease?.Dispose();
         }
         disconnected.ThrowIfCancellationRequested();
-        EvaluationReportBuilder.Charge? shared = null;
-        if (judgeProfile is not null)
-        {
-            var label = "judge";
-            while (resolved.Plan.Conditions.Any(c => c.Revision == label))
-                label += "-shared";
-            shared = new(label, judgeProfile.Type.ToString(), budget.ReservedSpend - cells.Sum(c => c.Cost),
-                judgeProfile.PricingRevision, judge?.Tokens?.Input, judge?.Tokens?.Output);
-        }
+        var shared = JudgeCharge(resolved, judgeProfile, judge, budget, cells);
         while (cells.Count < resolved.Revisions.Count)
             cells.Add(new([], 0, 0, Started: false));
         return new(SourceRevision, resolved.Plan.PackDigest, resolved.Plan.TrialsPerCase, budget.StopReason ?? status,
             clock.GetElapsedTime(start), budget.Attempts, cells, shared);
+    }
+
+    private static EvaluationReportBuilder.Charge? JudgeCharge(EvaluationComparisonPlanner.Resolution resolved,
+        EvaluationComparisonOptions.Profile? profile, EvaluationJudge? judge, EvaluationBudget budget,
+        List<EvaluationReportBuilder.CellEvidence> cells)
+    {
+        if (profile is null)
+            return null;
+        var label = "judge";
+        while (resolved.Plan.Conditions.Any(c => c.Revision == label))
+            label += "-shared";
+        return new(label, profile.Type.ToString(), budget.ReservedSpend - cells.Sum(c => c.Cost),
+            profile.PricingRevision, judge?.Tokens?.Input, judge?.Tokens?.Output);
     }
 
     private async Task<string> RunCellAsync(EvaluationComparisonPlanner.Resolution resolved,
