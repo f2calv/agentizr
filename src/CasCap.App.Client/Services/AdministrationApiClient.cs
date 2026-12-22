@@ -142,6 +142,42 @@ public sealed class AdministrationApiClient(HttpClient httpClient, Administratio
                 + $"?filter={filter}&page={page}&pageSize={pageSize}",
             cancellationToken);
 
+    /// <summary>Reads one page of retained evaluations using the previous page's opaque continuation cursor.</summary>
+    public Task<ApiResult<EvaluationHistoryPage>> GetEvaluationHistoryAsync(
+        string appId,
+        string agentName,
+        string? cursor,
+        int pageSize,
+        CancellationToken cancellationToken
+    ) =>
+        GetAsync<EvaluationHistoryPage>(
+            AdministrationRoutes.Format(OperationalEvaluationRoutes.History, appId, agentName)
+                + $"?pageSize={pageSize}"
+                + (string.IsNullOrEmpty(cursor) ? string.Empty : $"&cursor={Uri.EscapeDataString(cursor)}"),
+            cancellationToken);
+
+    /// <summary>Reads the currently available redacted evidence for one retained run.</summary>
+    public Task<ApiResult<EvaluationEvidence>> GetEvaluationEvidenceAsync(
+        string appId,
+        string agentName,
+        string runId,
+        CancellationToken cancellationToken
+    ) =>
+        GetAsync<EvaluationEvidence>(OperationalEvaluationRoutes.EvidencePath(appId, agentName, runId), cancellationToken);
+
+    /// <summary>Deletes one retained run with antiforgery protection and no automatic retry.</summary>
+    public Task<ApiResult<bool>> DeleteEvaluationEvidenceAsync(
+        string appId,
+        string agentName,
+        string runId,
+        CancellationToken cancellationToken
+    ) =>
+        SendMutationAsync<bool>(
+            HttpMethod.Delete,
+            OperationalEvaluationRoutes.EvidencePath(appId, agentName, runId),
+            body: null,
+            cancellationToken);
+
     /// <summary>Suggests an unused version, checking snapshots outside the bounded history window too.</summary>
     /// <remarks>A concurrent publication can still claim the suggestion; publication returns a conflict in that case.</remarks>
     public async Task<ApiResult<string>> GetSuggestedVersionAsync(

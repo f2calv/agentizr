@@ -1,0 +1,189 @@
+@page "/apps/{AppId}/agents/{AgentName}/evaluations/history"
+@using CasCap.AgentRuntime.Contracts.V1.Constants
+@inherits CancellableComponentBase
+
+<PageTitle>Evaluation history · @AgentName · @AppId · agentizr</PageTitle>
+<MudBreadcrumbs Items="Breadcrumbs" />
+<MudText Typo="Typo.h4" HtmlTag="h1">Evaluation history for @AgentName</MudText>
+
+<MudStack Row="true" Wrap="Wrap.Wrap" Class="my-4">
+    @if (RunId is not null)
+    {
+        <MudButton Href="@navigationManager.GetUriWithQueryParameter(RunParameter, (string?)null)">Back to history</MudButton>
+    }
+    @if (Cursor is not null)
+    {
+        <MudButton Href="@Path(AppId, AgentName)">First page</MudButton>
+    }
+    <MudButton OnClick="ReloadAsync" Disabled="@(_deleting || _status is null)" StartIcon="@Icons.Material.Filled.Refresh">
+        Refresh
+    </MudButton>
+</MudStack>
+
+@if (_status is null)
+{
+    <MudProgressLinear Indeterminate="true" aria-label="Loading evaluation evidence" />
+}
+else if (_status == ApiStatus.NotFound)
+{
+    <MudAlert Severity="Severity.Info">Evidence not found. It may have expired or been deleted.</MudAlert>
+}
+else if (_status == ApiStatus.ValidationFailed)
+{
+    <MudAlert Severity="Severity.Error">The request was rejected. Refresh your session and check the selected run or page.</MudAlert>
+}
+else if (_status != ApiStatus.Success)
+{
+    <PageState Status="_status.Value" OnRetry="ReloadAsync" />
+}
+else if (_history is { } page)
+{
+    @if (page.Items.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">No retained evaluations are available on this page.</MudAlert>
+    }
+    else
+    {
+        <MudSimpleTable Dense="true" Hover="true">
+            <thead>
+                <tr>
+                    <th>Run</th><th>Accepted</th><th>Suite / revision</th><th>Selection</th>
+                    <th>Baseline → candidate</th><th>Modality / origin</th><th>Execution</th><th>Expires</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in page.Items)
+                {
+                    <tr @key="item.RunId">
+                        <td><MudLink Href="@navigationManager.GetUriWithQueryParameter(RunParameter, item.RunId)">@item.RunId</MudLink></td>
+                        <td>@Formats.DateTime(item.AcceptedAt)</td>
+                        <td>@item.SuiteId / @item.SuiteRevision</td><td>@item.SelectionKind</td>
+                        <td>@item.BaselineVersion → @item.CandidateVersion</td>
+                        <td>@item.Modality / @item.EvidenceOrigin</td>
+                        <td>@item.ExecutionStatus</td><td>@Formats.DateTime(item.ExpiresAt)</td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    }
+    @if (page.NextCursor is { Length: > 0 } next)
+    {
+        <MudButton Href="@navigationManager.GetUriWithQueryParameter(CursorParameter, next)" Class="mt-4">Next page</MudButton>
+    }
+}
+else if (_evidence is { } run)
+{
+    var conditions = run.Conditions;
+    <MudStack Spacing="2">
+        <MudText Typo="Typo.h5" HtmlTag="h2">Run @run.RunId</MudText>
+        <MudText>
+            @run.SuiteId / @run.SuiteRevision · @run.SelectionKind · @run.Modality · @run.EvidenceOrigin
+            <br />Execution: @run.ExecutionStatus · Retention: @run.RetentionStatus · Evidence schema: @run.EvidenceSchemaVersion
+            <br />Accepted: @Formats.DateTime(run.AcceptedAt) · Completed: @Formats.DateTime(run.CompletedAt) · Expires: @Formats.DateTime(run.ExpiresAt)
+        </MudText>
+        @if (run.SelectionKind == EvaluationSelectionKind.ExploratorySubset)
+        {
+            <MudAlert Severity="Severity.Info">Exploratory results cannot satisfy a full-suite policy.</MudAlert>
+        }
+        @if (conditions.Compatible != true)
+        {
+            <MudAlert Severity="Severity.Warning">
+                @(conditions.Compatible == false ? "Conditions are incompatible." : "Compatibility has not been established.")
+                @string.Join(", ", conditions.ConditionDifferences)
+            </MudAlert>
+        }
+        @if (MissingIdentity(conditions.Baseline) || MissingIdentity(conditions.Candidate)
+            || string.IsNullOrWhiteSpace(conditions.GraderRevision) || string.IsNullOrWhiteSpace(conditions.FixtureDigest))
+        {
+            <MudAlert Severity="Severity.Warning">
+                This run is not reproducible: a provider, model, settings, grader or fixture identity is missing.
+            </MudAlert>
+        }
+        <MudText Typo="Typo.h6" HtmlTag="h2">Execution conditions</MudText>
+        <MudText>
+            Cases: @string.Join(", ", conditions.SelectedCaseIds)
+            <br />Grader: @Identity(conditions.GraderRevision) · Profile: @(conditions.ProfileId ?? "pinned defaults")
+            <br />Fixture digest: @Identity(conditions.FixtureDigest)
+            <br />Conditions digest: @run.ConditionsDigest
+        </MudText>
+        <MudSimpleTable Dense="true">
+            <thead>
+                <tr>
+                    <th>Definition</th><th>Version</th><th>Provider</th><th>Model</th><th>Revision</th>
+                    <th>Settings digest</th><th>Tool catalog digest</th><th>Realtime instructions digest</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var (role, definition) in new[] { ("Baseline", conditions.Baseline), ("Candidate", conditions.Candidate) })
+                {
+                    <tr @key="role">
+                        <th>@role</th><td>@definition.Version</td><td>@Identity(definition.Provider)</td>
+                        <td>@Identity(definition.Model)</td><td>@Identity(definition.ModelRevision)</td>
+                        <td>@Identity(definition.SettingsDigest)</td><td>@Identity(definition.ToolCatalogDigest)</td>
+                        <td>@(definition.RealtimeInstructionsDigest ?? "—")</td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+        <MudText Typo="Typo.h6" HtmlTag="h2">Usage and limits</MudText>
+        <MudText>
+            Elapsed (ms): @(run.ElapsedMilliseconds?.ToString() ?? "unknown") · Requests: @(run.Usage?.Requests?.ToString() ?? "unknown")
+            · Retries: @(run.Usage?.Retries?.ToString() ?? "unknown") · Audio units: @(run.Usage?.AudioUnits?.ToString() ?? "unknown")
+            <br />Tokens: @(run.Usage?.InputTokens?.ToString() ?? "unknown") input / @(run.Usage?.OutputTokens?.ToString() ?? "unknown") output
+            / @(run.Usage?.TotalTokens?.ToString() ?? "unknown") total
+            <br />Estimated cost: @(run.Usage?.EstimatedCost?.ToString() ?? "unknown") @run.Usage?.Currency
+            · Pricing revision: @(conditions.PricingRevision ?? "unknown")
+        </MudText>
+        @if (run.Limits is { } limits)
+        {
+            <MudText>
+                Limits: @limits.MaxRequests requests · @limits.MaxRetries retries · @limits.MaxElapsedSeconds seconds
+                · @limits.MaxAudioUnits audio units · @limits.MaxEstimatedSpend @limits.Currency
+            </MudText>
+        }
+        <MudText Typo="Typo.h6" HtmlTag="h2">Checks (@run.Checks.Count)</MudText>
+        @if (run.Checks.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info">No checks were reported.</MudAlert>
+        }
+        else
+        {
+            <MudSimpleTable Dense="true">
+                <thead>
+                    <tr><th>Case</th><th>Turn</th><th>Check</th><th>Mandatory</th><th>Verdict</th><th>Reason</th><th>Time (ms)</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var check in run.Checks)
+                    {
+                        <tr @key="check">
+                            <td>@check.CaseId</td><td>@check.TurnIndex</td><td>@check.CheckId</td>
+                            <td>@(check.Mandatory ? "Yes" : "No")</td><td>@check.Verdict</td>
+                            <td>@check.ReasonCode</td><td>@check.RelativeMilliseconds</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+        @if (run.Pairs is { Count: > 0 } pairs)
+        {
+            <MudText Typo="Typo.h6" HtmlTag="h2">Reported comparisons</MudText>
+            <MudSimpleTable Dense="true">
+                <thead>
+                    <tr><th>Case</th><th>Turn</th><th>Check</th><th>Matched</th><th>Matched samples</th><th>Classification</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var pair in pairs)
+                    {
+                        <tr @key="pair">
+                            <td>@pair.CaseId</td><td>@pair.TurnIndex</td><td>@pair.CheckId</td>
+                            <td>@(pair.Matched ? "Yes" : "No")</td><td>@pair.MatchedSamples</td><td>@pair.Classification</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+        <MudButton OnClick="DeleteAsync" Disabled="_deleting" Color="Color.Error" Variant="Variant.Outlined">
+            Delete retained evidence
+        </MudButton>
+    </MudStack>
+}

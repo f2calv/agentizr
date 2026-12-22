@@ -9,5 +9,15 @@ public static partial class WebApplicationBuilderExtensions
             .ValidateDataAnnotations()
             .Validate(options => !options.HistoryEnabled || postgresEnabled,
                 "Operational evaluation history requires PostgreSQL.");
+        builder.Services.AddSingleton<EvaluationEvidenceService>();
+        builder.Services.AddScoped(services => new AdministrationEvidenceService(
+            services.GetRequiredService<ITenantContext>(),
+            services.GetRequiredService<EvaluationEvidenceService>()));
+        if (!postgresEnabled)
+            return;
+
+        // Replay claims and cleanup remain necessary when retaining new evidence is disabled.
+        builder.Services.AddSingleton<IEvaluationEvidenceStore, PostgresEvaluationEvidenceStore>();
+        builder.Services.AddHostedService<EvaluationEvidenceMaintenanceService>();
     }
 }
