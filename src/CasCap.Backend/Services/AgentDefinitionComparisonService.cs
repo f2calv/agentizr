@@ -93,7 +93,8 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
             if (!cell.Started)
                 continue;
             var revision = resolved.Revisions[index];
-            charges.Add(new(revision.Definition.Version, revision.Profile.Type.ToString(), cell.Cost, revision.Profile.PricingRevision));
+            charges.Add(new(revision.Definition.Version, resolved.Plan.Conditions[index].Provider, cell.Cost,
+                revision.ChatProfile?.PricingRevision ?? resolved.Plan.PricingRevision));
         }
         if (evidence.Judge is { } shared)
             charges.Add(shared);
@@ -135,7 +136,7 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
             }
             foreach (var revision in resolved.Revisions)
             {
-                var outcome = await RunCellAsync(resolved, revision, budget, judge, calibration, cells, disconnected, clients);
+                var outcome = await RunCellAsync(resolved, revision, budget, judge, calibration, cells, disconnected, clients, dispatch);
                 if (outcome != "complete")
                     status = outcome;
                 if (budget.StopReason is not null || status is not ("complete" or "partial"))
@@ -175,7 +176,8 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
     private async Task<string> RunCellAsync(EvaluationComparisonPlanner.Resolution resolved,
         EvaluationComparisonPlanner.Revision revision, EvaluationBudget budget, EvaluationJudge? judge,
         IReadOnlyDictionary<EvaluationCheck.Rubric, string?>? calibration,
-        List<EvaluationReportBuilder.CellEvidence> cells, CancellationToken disconnected, EvaluationAgentFactory clients)
+        List<EvaluationReportBuilder.CellEvidence> cells, CancellationToken disconnected, EvaluationAgentFactory clients,
+        OperationalEvaluationDispatch? dispatch)
     {
         var start = clock.GetTimestamp();
         var trials = new List<EvaluationTrial>();
@@ -187,8 +189,14 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
                 for (var i = 1; i <= resolved.Plan.TrialsPerCase; i++)
                 {
                     disconnected.ThrowIfCancellationRequested();
-                    if (!budget.CanStart(revision.Profile.MaximumCost!.Value))
+                    if (!budget.CanStart(revision.ChatProfile?.MaximumCost ?? 0))
                         return status;
+                    if (resolved.Replay is { } replay)
+                    {
+                        trials.Add(await replay.RunAsync(revision.Definition.Version, item, i, budget,
+                            dispatch ?? throw new InvalidOperationException("Replay requires a connected claim.")));
+                        continue;
+                    }
                     var before = budget.ReservedSpend;
                     EvaluationTrial trial;
                     try

@@ -1,13 +1,13 @@
 @page "/apps/{AppId}/agents/{AgentName}/evaluations"
 @inherits CancellableComponentBase
 
-<PageTitle>Chat evaluation · @AgentName · @AppId · agentizr</PageTitle>
+<PageTitle>Evaluation · @AgentName · @AppId · agentizr</PageTitle>
 <MudStack Spacing="3">
     <MudStack Row="true" Wrap="Wrap.Wrap">
         <MudLink Href="@Agents.AgentPath(AppId, AgentName)">@AppId / @AgentName</MudLink>
         <MudLink Href="@OperationalEvaluationHistory.Path(AppId, AgentName)">Evaluation history</MudLink>
     </MudStack>
-    <MudText Typo="Typo.h4" HtmlTag="h1">Chat evaluation for @AgentName</MudText>
+    <MudText Typo="Typo.h4" HtmlTag="h1">Evaluation for @AgentName</MudText>
     @if (_status is null)
     {
         <MudProgressLinear Indeterminate="true" aria-label="Loading approved suites and versions" />
@@ -19,12 +19,12 @@
     else if (_suite is null || _versions.Count < 2)
     {
         <MudAlert Severity="Severity.Info">
-            @(_suite is null ? "No approved chat suites are available." : "Publish two distinct definition versions to compare.")
+            @(_suite is null ? "No approved suites are available." : "Publish two distinct definition versions to compare.")
         </MudAlert>
     }
     else
     {
-        <MudSelect T="EvaluationSuiteResponse" Label="Approved chat suite" Value="_suite" ValueChanged="SelectSuite" Disabled="_busy"
+        <MudSelect T="EvaluationSuiteResponse" Label="Approved suite" Value="_suite" ValueChanged="SelectSuite" Disabled="_busy"
                    ToStringFunc="@(suite => suite is null ? string.Empty : $"{suite.DisplayName} · {suite.SuiteId} / {suite.SuiteRevision}")">
             @foreach (var suite in _suites)
             {
@@ -32,6 +32,12 @@
             }
         </MudSelect>
         <MudStack Row="true" Wrap="Wrap.Wrap">
+            <MudSelect T="string" Label="Modality" @bind-Value="_modality" @bind-Value:after="Invalidate" Disabled="_busy">
+                @foreach (var modality in _suite.Modalities)
+                {
+                    <MudSelectItem @key="modality" T="string" Value="@modality">@modality</MudSelectItem>
+                }
+            </MudSelect>
             <MudSelect T="string" Label="Baseline" @bind-Value="_baseline" @bind-Value:after="Invalidate" Disabled="_busy">
                 @foreach (var version in _versions)
                 {
@@ -78,6 +84,15 @@
             <MudNumericField T="decimal" Label="Maximum estimated spend" Min="0" Disabled="_busy" Immediate="true" @bind-Value="_spend" @bind-Value:after="Invalidate" />
             <MudTextField T="string" Label="Currency" MaxLength="3" Disabled="_busy" Immediate="true" @bind-Value="_currency" @bind-Value:after="Invalidate" />
         </MudStack>
+        @if (_modality == EvaluationModality.SyntheticAudio)
+        {
+            <MudNumericField T="long" Label="Cumulative audio limit (ms)" Min="0" Disabled="_busy" Immediate="true"
+                             @bind-Value="_audioMilliseconds" @bind-Value:after="Invalidate" />
+        }
+        @if (_modality != EvaluationModality.Chat && _profile == "scripted")
+        {
+            <MudAlert Severity="Severity.Info">Offline replay uses the same scripted events for both versions. It does not measure model behaviour.</MudAlert>
+        }
         <MudCheckBox T="bool" Label="Retain redacted evidence" Disabled="_busy" @bind-Value="_retain" @bind-Value:after="Invalidate" />
         <MudButton Tag="@("preview")" Variant="Variant.Outlined" Disabled="@(_busy || Invalid)" OnClick="PreviewAsync">Preview without inference</MudButton>
         @if (_error is not null)

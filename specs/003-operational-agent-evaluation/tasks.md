@@ -95,17 +95,17 @@ No separate setup changes are required: all planned projects and runtime boundar
 
 ### Tests for User Story 2
 
-- [ ] T030 [P] [US2] Add offline realtime-text observation tests for event ordering, early/unfinished turns, missing recognition, and distinct response verdicts in `src/CasCap.AgentRuntime.Evaluation.Tests/Tests/Unit/RealtimeTextEvaluationTests.cs`.
-- [ ] T031 [P] [US2] Add offline synthetic-audio tests for silence, interruption, altered/missing transcript, unchanged retry, corrected answer, wrong diagnosis, and unknown audio usage in `src/CasCap.AgentRuntime.Evaluation.Tests/Tests/Unit/SyntheticAudioEvaluationTests.cs`.
-- [ ] T032 [P] [US2] Add offline report tests proving scripted, live-text, and live-audio origins remain distinct and no missing modality observation passes in `src/CasCap.AgentRuntime.Evaluation.Tests/Tests/Unit/OperationalEvaluationModalityReportTests.cs`.
+- [X] T030 [P] [US2] Add offline realtime-text observation tests for event ordering, early/unfinished turns, missing recognition, and distinct response verdicts in `src/CasCap.AgentRuntime.Evaluation.Tests/Tests/Unit/RealtimeTextEvaluationTests.cs`.
+- [X] T031 [P] [US2] Add offline synthetic-audio tests for silence, interruption, altered/missing transcript, unchanged retry, corrected answer, wrong diagnosis, and unknown audio usage in `src/CasCap.AgentRuntime.Evaluation.Tests/Tests/Unit/SyntheticAudioEvaluationTests.cs`.
+- [X] T032 [P] [US2] Add offline report tests proving scripted, live-text, and live-audio origins remain distinct and no missing modality observation passes in `src/CasCap.AgentRuntime.Evaluation.Tests/Tests/Unit/OperationalEvaluationModalityReportTests.cs`.
 
 ### Implementation for User Story 2
 
-- [ ] T033 [P] [US2] Add realtime-text capability resolution and observation adapter in `src/CasCap.Backend/Services/RealtimeTextEvaluationAdapter.cs`; reject unsupported providers before inference and normalize only safe event order, recognition, interpretation, timing, and response observations.
-- [ ] T034 [P] [US2] Add synthetic-audio preparation and observation adapter in `src/CasCap.Backend/Services/SyntheticAudioEvaluationAdapter.cs`; account for synthesis, transcription, retries, and audio units before dispatch, and reject any provider without established hard bounds.
-- [ ] T035 [US2] Extend shared grading and report projections in `src/CasCap.AgentRuntime.Evaluation/Services/EvaluationReportBuilder.cs` and `src/CasCap.AgentRuntime.Evaluation/Services/EvaluationVerdictCalculator.cs` to separate recognition mismatch, segmentation, response error, fabricated feedback, inconsistent acceptance, correction, and insufficient evidence.
-- [ ] T036 [US2] Add realtime-text and synthetic-audio capability/selection handling to `src/CasCap.Backend/Services/OperationalEvaluationPreviewService.cs` and dispatch the selected adapter from `src/CasCap.Backend/Services/OperationalEvaluationRunService.cs`; never substitute chat, another modality, or a fallback provider.
-- [ ] T037 [US2] Display modality-specific observations, relative event timing, unknown usage, and evidence origin in `src/CasCap.App.Client/Pages/OperationalEvaluationComparison.razor` and `src/CasCap.App.Client/Pages/OperationalEvaluationComparison.razor.cs`.
+- [X] T033 [P] [US2] Add realtime-text capability resolution and observation adapter in `src/CasCap.Backend/Services/RealtimeTextEvaluationAdapter.cs`; reject unsupported providers before inference and normalize only safe event order, recognition, interpretation, timing, and response observations.
+- [X] T034 [P] [US2] Add synthetic-audio preparation and observation adapter in `src/CasCap.Backend/Services/SyntheticAudioEvaluationAdapter.cs`; account for synthesis, transcription, retries, and audio units before dispatch, and reject any provider without established hard bounds.
+- [X] T035 [US2] Extend shared grading and report projections in `src/CasCap.AgentRuntime.Evaluation/Services/EvaluationReportBuilder.cs` and `src/CasCap.AgentRuntime.Evaluation/Services/EvaluationVerdictCalculator.cs` to separate recognition mismatch, segmentation, response error, fabricated feedback, inconsistent acceptance, correction, and insufficient evidence.
+- [X] T036 [US2] Add realtime-text and synthetic-audio capability/selection handling to `src/CasCap.Backend/Services/OperationalEvaluationPreviewService.cs` and dispatch the selected adapter from `src/CasCap.Backend/Services/OperationalEvaluationRunService.cs`; never substitute chat, another modality, or a fallback provider.
+- [X] T037 [US2] Display modality-specific observations, relative event timing, unknown usage, and evidence origin in `src/CasCap.App.Client/Pages/OperationalEvaluationComparison.razor` and `src/CasCap.App.Client/Pages/OperationalEvaluationComparison.razor.cs`.
 
 **Checkpoint**: Realtime text and synthetic audio use the common evaluator/report without being represented as chat or as one another.
 

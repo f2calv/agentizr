@@ -21,12 +21,12 @@ public sealed class OperationalEvaluationUiTests
         using var handler = new EvaluationHandler();
         var html = await RenderAsync<OperationalEvaluationRunner>(handler, Scope, "", async (root, controls) =>
         {
-            Assert.DoesNotContain("Audio only", root.ToHtmlString(), StringComparison.Ordinal);
             await controls.OfType<MudCheckBox<bool>>().Single(c => c.Label == "second").ValueChanged.InvokeAsync(false);
             await controls.OfType<MudSelect<string>>().Single(c => c.Label == "Profile").ValueChanged.InvokeAsync("compact");
             await ClickAsync(controls, "preview");
             Assert.Contains("pricing-v1", root.ToHtmlString(), StringComparison.Ordinal);
             Assert.Equal(EvaluationSelectionKind.ExploratorySubset, handler.Selection!.Selection.Kind);
+            Assert.Equal(EvaluationModality.Chat, handler.Selection.Modality);
             Assert.Equal("first", Assert.Single(handler.Selection.Selection.CaseIds!));
             Assert.Equal("compact", handler.Selection.ProfileId);
             Assert.False(handler.Selection.Retention);

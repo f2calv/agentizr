@@ -114,7 +114,8 @@ public sealed class OperationalEvaluationRunService
             await emit(Event(reservation, EvaluationEventType.Progress, Status.Running), token);
             if (!await CanDispatchAsync(token))
                 return new(status, [], [], null);
-            var guard = new OperationalEvaluationDispatch(reservation.Admission.Limits.MaxRetries, CanDispatchAsync);
+            var limits = reservation.Admission.Limits;
+            var guard = new OperationalEvaluationDispatch(limits.MaxRetries, CanDispatchAsync, limits.MaxAudioUnits);
             var work = _comparisons.RunConnectedAsync(new(plan.Execution, reservation.ExecutionDeadline), guard, stop.Token);
             using var watch = CancellationTokenSource.CreateLinkedTokenSource(token);
             try
@@ -136,7 +137,7 @@ public sealed class OperationalEvaluationRunService
             }
             if (await work is not { } completed)
                 return new(Status.Partial, [], [], null);
-            var projection = OperationalEvaluationReport.Project(completed.Report, completed.Attempts, guard.Retries);
+            var projection = OperationalEvaluationReport.Project(completed.Report, completed.Attempts, guard.Retries, guard.AudioUnits);
             if (stop.IsCancellationRequested || !await CanDispatchAsync(token))
                 return projection with { ExecutionStatus = status };
             return guard.Refused ? projection with { ExecutionStatus = Status.Partial } : projection;

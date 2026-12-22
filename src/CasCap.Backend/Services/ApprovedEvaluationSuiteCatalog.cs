@@ -17,7 +17,8 @@ internal sealed class ApprovedEvaluationSuiteCatalog : IApprovedEvaluationSuiteC
             if (suite?.Descriptor is not { } descriptor || suite.Pack is not { } pack
                 || descriptor.SuiteId != pack.PackId || descriptor.SuiteRevision != pack.Revision
                 || !EvaluationRedaction.Id(descriptor.SuiteId) || !EvaluationRedaction.Id(descriptor.SuiteRevision)
-                || !EvaluationRedaction.Id(descriptor.GraderRevision) || descriptor.Modalities is not [EvaluationModality.Chat]
+                || !EvaluationRedaction.Id(descriptor.GraderRevision)
+                || descriptor.Modalities is not [EvaluationModality.Chat] && !RealtimeTextEvaluationAdapter.Supports(suite)
                 || descriptor.DisplayName is not { Length: > 0 and <= 200 } || descriptor.DisplayName.Any(char.IsControl)
                 || suite.Summary is not { Length: > 0 and <= 1000 } || suite.TrialsPerCase is < 1 or > 20
                 || descriptor.ProfileIds?.All(EvaluationRedaction.Id) == false

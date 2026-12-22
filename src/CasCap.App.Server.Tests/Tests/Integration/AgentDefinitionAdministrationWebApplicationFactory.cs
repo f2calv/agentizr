@@ -59,6 +59,7 @@ public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApp
             services.RemoveAll<IAgentDefinitionAdministrationStore>();
             services.RemoveAll<IEvaluationAgentFactory>();
             services.AddScoped<IEvaluationAgentFactory>(_ => EvaluationFactory);
+            services.PostConfigure<OperationalEvaluationOptions>(options => options.ScriptedChatEnabled = true);
             services.AddHttpClient(nameof(EvaluationBudgetHandler))
                 .ConfigurePrimaryHttpMessageHandler(() => new ComparisonTransport(this));
             services.Configure<EvaluationComparisonOptions>(options => options.Profiles.Add("test",

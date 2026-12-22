@@ -38,6 +38,105 @@ public sealed class OperationalEvaluationPlannerTests
     };
 
     [Fact]
+    public async Task Preview_ScriptedChatOrigin()
+    {
+        var preview = (await Planner(scriptedChat: true).PreviewAsync(Scope, "owner", Request, Token)).Preview!;
+        Assert.Equal(EvaluationEvidenceOrigin.Scripted, preview.Conditions.EvidenceOrigin);
+        var live = Planner();
+        Assert.Equal(EvaluationEvidenceOrigin.LiveText, (await live.PreviewAsync(Scope, "owner", Request, Token)).Preview!.Conditions.EvidenceOrigin);
+        Assert.Null(await live.RevalidateAsync(Scope, "owner", new() { Request = Request, PreviewDigest = preview.PreviewDigest! }, Token));
+    }
+
+    [Fact]
+    public async Task Preview_ReplaySubset()
+    {
+        var request = Replay(EvaluationModality.SyntheticAudio) with
+        {
+            Selection = new() { Kind = EvaluationSelectionKind.ExploratorySubset, CaseIds = ["intact"] },
+        };
+        var planner = Planner(history: true);
+        var preview = (await planner.PreviewAsync(Scope, "owner", request, Token)).Preview!;
+        Assert.Equal(6, preview.Budget.MaxRequests);
+        Assert.Equal(6000, preview.Budget.MaxAudioUnits);
+        Assert.Equal(["intact"], preview.Conditions.SelectedCaseIds);
+        Assert.Null(await planner.RevalidateAsync(Scope, "owner", new()
+        {
+            Request = request with { Modality = EvaluationModality.RealtimeText },
+            PreviewDigest = preview.PreviewDigest!,
+        }, Token));
+    }
+
+    [Fact]
+    public async Task Dispatch_AudioLimit()
+    {
+        using var budget = new EvaluationBudget(3, TimeSpan.FromSeconds(30), 0, _clock, Token);
+        var dispatch = new OperationalEvaluationDispatch(0, _ => Task.FromResult(true), 100);
+        var calls = 0;
+        await dispatch.AudioAsync<int>(budget, 100, () => (++calls, null));
+        Assert.Null(dispatch.AudioUnits);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => dispatch.AudioAsync<int>(budget, 1, () => (++calls, 1)));
+        Assert.Equal(1, calls);
+        Assert.Equal(1, budget.Attempts);
+    }
+
+    [Fact]
+    public async Task Preview_RejectsUnboundedRealtime()
+    {
+        var request = Replay(EvaluationModality.SyntheticAudio);
+        var planner = Planner();
+        var unsupported = (await planner.PreviewAsync(Scope, "owner", request with { ProfileId = null }, Token)).Preview;
+        Assert.NotNull(unsupported);
+        Assert.False(unsupported.Ready);
+        Assert.Null(unsupported.PreviewDigest);
+        foreach (var limits in new[] { request.Limits with { MaxAudioUnits = 1 }, request.Limits with { MaxRequests = 1 } })
+            Assert.Null((await planner.PreviewAsync(Scope, "owner", request with { Limits = limits }, Token)).Preview);
+    }
+
+    [Theory]
+    [InlineData(EvaluationModality.RealtimeText, 18, 0)]
+    [InlineData(EvaluationModality.SyntheticAudio, 54, 54000)]
+    public async Task Run_Replay(string modality, int requests, long audio)
+    {
+        var host = new OfflineHost();
+        var store = new EvaluationEvidenceTests.Store();
+        var service = Service(host, store);
+        var request = Replay(modality);
+        var preview = (await service.PreviewAsync(Scope.AgentName, false, request, Token)).Preview!;
+        Assert.True(preview.Ready);
+        Assert.NotNull(preview.Conditions.Candidate.RealtimeInstructionsDigest);
+        Assert.Equal(EvaluationEvidenceOrigin.Scripted, preview.Conditions.EvidenceOrigin);
+        Assert.Equal(audio, preview.Budget.MaxAudioUnits);
+        var run = new RunEvaluationRequest { Request = request, PreviewDigest = preview.PreviewDigest! };
+        Assert.Equal(200, await service.RunAsync(Scope.AgentName, false, run, (_, _) => Task.CompletedTask, Token));
+        Assert.Equal(409, await service.RunAsync(Scope.AgentName, false, run, (_, _) => Task.CompletedTask, Token));
+        Assert.Equal(0, host.Attempts);
+        var report = store.Saved!;
+        Assert.Equal(requests, report.Usage!.Requests);
+        Assert.Equal(audio, report.Usage.AudioUnits);
+        Assert.Null(report.Usage.TotalTokens);
+        Assert.Equal(modality, report.Modality);
+        Assert.Equal(EvaluationEvidenceOrigin.Scripted, report.EvidenceOrigin);
+        Assert.Contains(report.Checks, x => x.ReasonCode == "earlyBoundary" && x.RelativeMilliseconds == 400);
+        Assert.Contains(report.Checks, x => x.ReasonCode == "interrupted");
+        Assert.Contains(report.Checks, x => x.ReasonCode == "silence");
+        Assert.Contains(report.Checks, x => x.ReasonCode == "fabricatedFeedback");
+        Assert.Contains(report.Checks, x => x.ReasonCode == "successfulCorrection");
+        Assert.Contains(report.Checks, x => x.ReasonCode == "inconsistentAcceptance");
+        Assert.Contains(report.Checks, x => x.CaseId == "missing" && x.ReasonCode == "missingRecognition");
+        Assert.Contains(report.Checks, x => x.CaseId == "altered" && x.ReasonCode == "recognitionMismatch");
+        Assert.DoesNotContain("amber", JsonSerializer.Serialize(report), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static EvaluationRequest Replay(string modality) => Request with
+    {
+        SuiteId = "realtime-replay",
+        Modality = modality,
+        ProfileId = "scripted",
+        Retention = true,
+        Limits = Request.Limits with { MaxRequests = 100, MaxRetries = 0, MaxAudioUnits = 60000, MaxEstimatedSpend = 0 },
+    };
+
+    [Fact]
     public void Resolve_ApprovedJsonSnapshot()
     {
         var sample = new ApprovedEvaluationSuiteCatalog(Options.Create(new OperationalEvaluationOptions())).Resolve(Request);
@@ -227,7 +326,8 @@ public sealed class OperationalEvaluationPlannerTests
             new(operational, _clock, store));
     }
 
-    private OperationalEvaluationPreviewService Planner(string price = "price", decimal? cost = 1, bool history = false)
+    private OperationalEvaluationPreviewService Planner(string price = "price", decimal? cost = 1, bool history = false,
+        bool scriptedChat = false)
     {
         var original = AgentDefinitionTestData.CreateDefinition();
         var baseline = original with { Version = "v1", Agent = original.Agent with { IncludeRuntimeContext = false } };
@@ -242,7 +342,7 @@ public sealed class OperationalEvaluationPlannerTests
                     4096, 512, cost, price),
             },
         });
-        var operational = Options.Create(new OperationalEvaluationOptions { HistoryEnabled = history });
+        var operational = Options.Create(new OperationalEvaluationOptions { HistoryEnabled = history, ScriptedChatEnabled = scriptedChat });
         return new(operational, config, _clock, new ApprovedEvaluationSuiteCatalog(operational),
             new(store, new(null!, null!, credentials, store, null!), AgentDefinitionEvaluatorTests.CreateBinder(), config, credentials),
             new(_keys, _clock));

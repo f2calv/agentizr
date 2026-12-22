@@ -83,13 +83,13 @@ internal sealed class OperationalEvaluationPreviewService(
     }
 
     private static string Binding(EvaluationScope scope, string owner, EvaluationRequest request) =>
-        Digest(new { operation = "operational-chat-v1", scope, owner, request });
+        Digest(new { operation = "operational-v1", scope, owner, request });
 
     private static bool Invalid(Exception ex) => ex is ValidationException or ArgumentException or JsonException or OverflowException;
 
     private ApprovedEvaluationSuite ResolveSuite(EvaluationRequest request)
     {
-        if (request is not { Modality: EvaluationModality.Chat } || !EvaluationRedaction.Safe(request.Limits)
+        if (request is null || !EvaluationRedaction.Safe(request.Limits)
             || !EvaluationRedaction.Id(request.BaselineVersion) || !EvaluationRedaction.Id(request.CandidateVersion))
             throw new ValidationException("Invalid operational comparison.");
         return catalog.Resolve(request);
@@ -99,9 +99,10 @@ internal sealed class OperationalEvaluationPreviewService(
         EvaluationScope scope, EvaluationRequest request, ApprovedEvaluationSuite suite, CancellationToken token)
     {
         var limits = request.Limits;
+        var replay = request.Modality == EvaluationModality.Chat ? null : RealtimeTextEvaluationAdapter.Create(request, suite);
         var execution = await planner.ResolveAsync(scope.AgentName, new(request.BaselineVersion, request.CandidateVersion,
             suite.Pack, new(limits.MaxRequests, limits.MaxElapsedSeconds, limits.MaxEstimatedSpend, limits.Currency),
-            suite.TrialsPerCase, request.ProfileId), token, fixtureOnly: true);
+            suite.TrialsPerCase, request.ProfileId), token, fixtureOnly: true, replay: replay);
         if (execution is null)
             return null;
         var preview = new EvaluationPreview
@@ -111,18 +112,21 @@ internal sealed class OperationalEvaluationPreviewService(
             {
                 MaxElapsedSeconds = execution.Plan.MaximumElapsedSeconds,
                 MaxEstimatedSpend = execution.Plan.MaximumEstimatedSpend,
-                MaxAudioUnits = 0,
+                MaxRequests = execution.Plan.MaximumProviderRequests,
+                MaxAudioUnits = replay?.AudioUnits ?? 0,
+                MaxRetries = replay is null ? limits.MaxRetries : 0,
             },
-            Conditions = Conditions(request, suite, execution.Plan),
+            Conditions = Conditions(request, suite, execution),
             UnsupportedReasons = [],
         };
         var retentionDays = request.Retention ? operational.Value.RetentionDays : 0;
         return new(preview, execution, Digest(new { execution.Fingerprint, preview, suite.Descriptor, retentionDays }));
     }
 
-    private static EvaluationConditions Conditions(
-        EvaluationRequest request, ApprovedEvaluationSuite suite, ComparisonPreview.ResolvedPlan? plan)
+    private EvaluationConditions Conditions(
+        EvaluationRequest request, ApprovedEvaluationSuite suite, EvaluationComparisonPlanner.Resolution? execution)
     {
+        var plan = execution?.Plan;
         var differences = plan is null ? ["unresolved"] : EvaluationPairMatcher.Differences(plan.Conditions[0],
             plan.Conditions[1], plan.PackDigest, plan.PackDigest, suite.FixtureDigest, suite.FixtureDigest);
         var prices = plan?.PricingRevision.Split(',').Distinct(StringComparer.Ordinal).ToArray();
@@ -134,9 +138,10 @@ internal sealed class OperationalEvaluationPreviewService(
             FixtureDigest = suite.FixtureDigest,
             GraderRevision = suite.Descriptor.GraderRevision,
             Modality = request.Modality,
-            EvidenceOrigin = EvaluationEvidenceOrigin.LiveText,
-            Baseline = Definition(request.BaselineVersion, plan?.Conditions[0]),
-            Candidate = Definition(request.CandidateVersion, plan?.Conditions[1]),
+            EvidenceOrigin = EvaluationReportBuilder.Origin(request.Modality, request.Modality == EvaluationModality.Chat
+                ? operational.Value.ScriptedChatEnabled : request.ProfileId == RealtimeTextEvaluationAdapter.Profile),
+            Baseline = Definition(request.BaselineVersion, plan?.Conditions[0], execution?.Revisions[0]),
+            Candidate = Definition(request.CandidateVersion, plan?.Conditions[1], execution?.Revisions[1]),
             ProfileId = request.ProfileId,
             PricingRevision = prices is [var price] ? price : prices is null ? null : Digest(prices),
             Compatible = differences.Count == 0,
@@ -144,7 +149,8 @@ internal sealed class OperationalEvaluationPreviewService(
         }) ?? throw new ValidationException("Unsafe comparison identity.");
     }
 
-    private static EvaluationDefinitionConditions Definition(string version, ComparisonPreview.Condition? condition) =>
+    private static EvaluationDefinitionConditions Definition(string version, ComparisonPreview.Condition? condition,
+        EvaluationComparisonPlanner.Revision? revision) =>
         new()
         {
             Version = version,
@@ -153,5 +159,6 @@ internal sealed class OperationalEvaluationPreviewService(
             ModelRevision = condition?.ModelRevision,
             SettingsDigest = condition?.SettingsDigest,
             ToolCatalogDigest = condition?.ToolSurfaceDigest,
+            RealtimeInstructionsDigest = revision is { ChatProfile: null } ? Digest(revision.Definition.Agent.Instructions) : null,
         };
 }

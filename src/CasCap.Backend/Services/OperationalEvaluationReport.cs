@@ -10,11 +10,12 @@ namespace CasCap.Services;
 internal static class OperationalEvaluationReport
 {
     /// <summary>Checks describe the candidate; pair classifications compare the exact same case, turn and check.</summary>
-    internal static OperationalEvaluationProjection Project(ComparisonReport report, int attempts, int retries)
+    internal static OperationalEvaluationProjection Project(ComparisonReport report, int attempts, int retries, long? audioUnits = 0)
     {
         var reference = report.Summaries.Where(x => x.Revision == report.BaselineVersion)
             .ToDictionary(x => (x.CaseId, x.TurnIndex, x.CheckId));
         var samples = report.Pairs.ToLookup(x => x.CaseId);
+        var realtime = report.Conditions.FirstOrDefault()?.Modality is EvaluationModality.RealtimeText or EvaluationModality.SyntheticAudio;
         var checks = new List<EvaluationCheckSummary>();
         var pairs = new List<EvaluationPairSummary>();
         foreach (var row in report.Summaries.Where(x => x.Revision == report.CandidateVersion))
@@ -32,7 +33,7 @@ internal static class OperationalEvaluationReport
                     matched++;
                 if (after?.Verdict == row.Verdict)
                     reason ??= after.Reason;
-                if (after is not null && sample.Candidate.ElapsedMilliseconds is { } duration)
+                if (after is not null && (realtime ? after.RelativeMilliseconds : sample.Candidate.ElapsedMilliseconds) is { } duration)
                     elapsed = (elapsed ?? 0) + duration;
             }
             var verdict = row.Unrun == row.Trials ? Verdict.Unrun : row.Verdict;
@@ -80,7 +81,7 @@ internal static class OperationalEvaluationReport
         {
             Requests = attempts,
             Retries = retries,
-            AudioUnits = 0,
+            AudioUnits = audioUnits,
             InputTokens = usage.Count == 0 ? null : input,
             OutputTokens = usage.Count == 0 ? null : output,
             TotalTokens = usage.Count == 0 ? null : input + output,

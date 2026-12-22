@@ -19,6 +19,9 @@ internal sealed record OperationalEvaluationOptions : IAppConfig
     /// <summary>Whether callers may request retained results.</summary>
     public bool HistoryEnabled { get; init; }
 
+    /// <summary>Mark evidence from a host-supplied scripted chat transport as offline.</summary>
+    internal bool ScriptedChatEnabled { get; set; }
+
     /// <summary>Whole days from acceptance, pinned for each retained run.</summary>
     [Range(1, 90)]
     public int RetentionDays { get; init; } = 30;
@@ -32,7 +35,7 @@ internal sealed record OperationalEvaluationOptions : IAppConfig
     {
         get => (SuitesJson, _registrations) switch
         {
-            (null, var registrations) => registrations ?? [ApprovedEvaluationSuiteCatalog.Sample()],
+            (null, var registrations) => registrations ?? [ApprovedEvaluationSuiteCatalog.Sample(), RealtimeTextEvaluationAdapter.Sample()],
             (var json, null) => JsonSerializer.Deserialize<ApprovedEvaluationSuite[]>(json, Json)
                 ?? throw new ValidationException("Expected approved suites."),
             _ => throw new ValidationException("Configure only one approved suite source."),

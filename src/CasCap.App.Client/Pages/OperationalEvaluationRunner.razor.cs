@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace CasCap.Client.Pages;
 
-/// <summary>Previews and confirms one connected chat evaluation within an assigned app.</summary>
+/// <summary>Previews and confirms one connected evaluation within an assigned app.</summary>
 public sealed partial class OperationalEvaluationRunner(AdministrationApiClient apiClient, TimeProvider? timeProvider = null)
     : CancellableComponentBase
 {
@@ -17,6 +17,8 @@ public sealed partial class OperationalEvaluationRunner(AdministrationApiClient 
     private string? _baseline;
     private string? _candidate;
     private string? _profile;
+    private string _modality = EvaluationModality.Chat;
+    private long _audioMilliseconds;
     private bool _retain;
     private int _requests;
     private int _seconds;
@@ -76,7 +78,8 @@ public sealed partial class OperationalEvaluationRunner(AdministrationApiClient 
                 _status = suites.IsSuccess ? ApiStatus.Failed : suites.Status;
                 return;
             }
-            _suites = [.. suites.Value.Where(s => s.Modalities.Contains(EvaluationModality.Chat))];
+            _suites = [.. suites.Value.Where(s => s.Modalities.Count > 0)
+                .OrderByDescending(s => s.Modalities.Contains(EvaluationModality.Chat))];
             SelectSuite(_suites.FirstOrDefault());
             for (var page = 1; _suite is not null; page++)
             {
@@ -100,7 +103,9 @@ public sealed partial class OperationalEvaluationRunner(AdministrationApiClient 
     private void SelectSuite(EvaluationSuiteResponse? suite)
     {
         _suite = suite;
-        _profile = null;
+        _modality = suite?.Modalities.FirstOrDefault() ?? EvaluationModality.Chat;
+        _profile = _modality != EvaluationModality.Chat && suite?.ProfileIds is ["scripted"] ? "scripted" : null;
+        _audioMilliseconds = 60000;
         _selected.Clear();
         _selected.UnionWith(suite?.CaseIds ?? []);
         Invalidate();
@@ -135,7 +140,7 @@ public sealed partial class OperationalEvaluationRunner(AdministrationApiClient 
             Selection = Subset
                 ? new() { Kind = EvaluationSelectionKind.ExploratorySubset, CaseIds = [.. _suite.CaseIds!.Where(_selected.Contains)] }
                 : new() { Kind = EvaluationSelectionKind.Full },
-            Modality = EvaluationModality.Chat,
+            Modality = _modality,
             ProfileId = string.IsNullOrWhiteSpace(_profile) ? null : _profile,
             BaselineVersion = _baseline!,
             CandidateVersion = _candidate!,
@@ -145,7 +150,7 @@ public sealed partial class OperationalEvaluationRunner(AdministrationApiClient 
                 MaxRequests = _requests,
                 MaxElapsedSeconds = _seconds,
                 MaxRetries = 0,
-                MaxAudioUnits = 0,
+                MaxAudioUnits = _modality == EvaluationModality.SyntheticAudio ? _audioMilliseconds : 0,
                 MaxEstimatedSpend = _spend,
                 Currency = _currency.Trim().ToUpperInvariant(),
             },

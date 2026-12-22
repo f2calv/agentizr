@@ -23,6 +23,15 @@
         </MudAlert>
     }
     <EvaluationConditionsPanel Conditions="conditions" Limits="run.Limits" />
+    @if (run.Modality != EvaluationModality.Chat)
+    {
+        <MudText Typo="Typo.h6" HtmlTag="h3">@run.Modality observations · @run.EvidenceOrigin</MudText>
+        <MudText>Recognition, segmentation, interpretation and response are graded separately. Times are relative to the turn.</MudText>
+        @if (run.EvidenceOrigin == EvaluationEvidenceOrigin.Scripted)
+        {
+            <MudAlert Severity="Severity.Info">Scripted replay checks the grader, not the performance of either live model.</MudAlert>
+        }
+    }
     <MudText Typo="Typo.h6" HtmlTag="h3">Usage</MudText>
     <MudText>
         Elapsed (ms): @(run.ElapsedMilliseconds?.ToString() ?? "unknown") · Requests: @(run.Usage?.Requests?.ToString() ?? "unknown")
@@ -78,7 +87,7 @@
                     <tr @key="check">
                         <td>@check.CaseId</td><td>@check.TurnIndex</td><td>@check.CheckId</td>
                         <td>@(check.Mandatory ? "Yes" : "No")</td><td>@check.Verdict</td>
-                        <td>@check.ReasonCode</td><td>@check.RelativeMilliseconds</td>
+                        <td>@check.ReasonCode</td><td>@(check.RelativeMilliseconds?.ToString() ?? "unknown")</td>
                     </tr>
                 }
             </tbody>

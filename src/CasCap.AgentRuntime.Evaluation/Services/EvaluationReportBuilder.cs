@@ -1,10 +1,23 @@
 using CasCap.AgentRuntime.Contracts.V1;
+using CasCap.AgentRuntime.Contracts.V1.Constants;
 
 namespace CasCap.AgentRuntime.Evaluation.Services;
 
 /// <summary>Projects only check codes and aggregate measurements, including all planned but untouched work.</summary>
 public static class EvaluationReportBuilder
 {
+    /// <summary>Scripted transport overrides the live evidence category, never the modality.</summary>
+    public static string Origin(string modality, bool scripted) => modality switch
+    {
+        EvaluationModality.SyntheticAudio => scripted ? EvaluationEvidenceOrigin.Scripted : EvaluationEvidenceOrigin.LiveAudio,
+        EvaluationModality.Chat or EvaluationModality.RealtimeText =>
+            scripted ? EvaluationEvidenceOrigin.Scripted : EvaluationEvidenceOrigin.LiveText,
+        _ => throw new ArgumentOutOfRangeException(nameof(modality)),
+    };
+
+    /// <summary>Do not infer observed audio usage from a reservation.</summary>
+    public static long? AudioUnits(IEnumerable<long?> observed) => Total(observed);
+
     /// <summary>Projects independent groups from the recorded summaries of a single configuration.</summary>
     public static IReadOnlyList<EvaluationGroupResult> ScoreGroups(string cellId,
         IReadOnlyList<EvaluationBehaviorGroup> groups, IReadOnlyList<ComparisonReport.Summary> summaries)
@@ -166,7 +179,10 @@ public static class EvaluationReportBuilder
         foreach (var result in trial.Checks)
         {
             var check = item.Turns[result.TurnIndex - 1].Checks.Single(c => c.Id == result.CheckId);
-            checks.Add(new(check.Id, result.TurnIndex, result.Verdict, check.Importance == "mandatory", result.Reason));
+            checks.Add(new(check.Id, result.TurnIndex, result.Verdict, check.Importance == "mandatory", result.Reason)
+            {
+                RelativeMilliseconds = result.RelativeMilliseconds,
+            });
             if (status == "passed" && result.Verdict == "fail" && check.Importance != "advisory")
                 status = "failed";
         }

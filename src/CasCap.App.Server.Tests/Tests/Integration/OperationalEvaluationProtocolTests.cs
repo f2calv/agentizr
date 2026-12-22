@@ -42,6 +42,34 @@ public sealed class OperationalEvaluationProtocolTests(PostgreSqlFixture databas
         return machine;
     }
 
+    [Theory]
+    [InlineData(EvaluationModality.RealtimeText, 0)]
+    [InlineData(EvaluationModality.SyntheticAudio, 54000)]
+    public async Task RunAsync_ScriptedReplay(string modality, long audio)
+    {
+        using var host = new Host(database);
+        using var http = host.CreateClient();
+        var machine = await SeedAsync(http);
+        var request = Request with
+        {
+            SuiteId = "realtime-replay",
+            ProfileId = "scripted",
+            Modality = modality,
+            Limits = Request.Limits with { MaxRequests = 54, MaxAudioUnits = audio, MaxRetries = 0 },
+        };
+        var preview = await machine.PreviewOperationalEvaluationAsync(Agent, request, Token);
+        Assert.True(preview.Ready);
+        var run = new RunEvaluationRequest { Request = request, PreviewDigest = preview.PreviewDigest! };
+        var events = await machine.RunOperationalEvaluationAsync(Agent, run, Token).ToListAsync(Token);
+        var report = Assert.IsType<EvaluationEvidence>(events[^1].Report);
+        Assert.Equal(EvaluationEvidenceOrigin.Scripted, report.EvidenceOrigin);
+        Assert.Equal(modality, report.Modality);
+        Assert.Equal(audio, report.Usage?.AudioUnits);
+        Assert.Contains(report.Checks, c => c.CaseId == "early" && c.CheckId == "segmentation" && c.Verdict == "fail");
+        Assert.Contains(report.Checks, c => c.CaseId == "missing" && c.CheckId == "recognition" && c.Verdict != "pass");
+        Assert.Equal(0, host.ComparisonAttempts);
+    }
+
     [Fact]
     public async Task PreviewAsync_AssignmentApprovalAndReplay()
     {
