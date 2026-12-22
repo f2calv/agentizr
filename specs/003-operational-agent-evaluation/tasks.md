@@ -161,9 +161,9 @@ No separate setup changes are required: all planned projects and runtime boundar
 
 **Purpose**: Confirm additive compatibility, privacy boundaries, and delivery readiness across the feature.
 
-- [ ] T051 [P] Verify the operational routes and DTO schemas against `specs/003-operational-agent-evaluation/contracts/operational-evaluation-v1.openapi.yaml` in `src/CasCap.App.Server.Tests/Tests/Integration/OperationalEvaluationOpenApiTests.cs`; cover string enum values, required fields, status outcomes, cookie/bearer schemes, and no-store responses.
-- [ ] T052 Review all operational evaluation logs, diagnostics, administration pages, and export projections in `src/CasCap.Backend/Services/OperationalEvaluationRunService.cs`, `src/CasCap.Backend/Services/EvaluationEvidenceService.cs`, and `src/CasCap.App.Client/Pages/OperationalEvaluationComparison.razor` to confirm raw prompts, messages, transcripts, audio, tool payloads, credentials, and provider responses are excluded.
-- [ ] T053 Verify existing comparison, single-question evaluation, activation, policy-free callers, and .NET 10/.NET 11 client/contract compatibility in `src/CasCap.Backend.Tests/Tests/Unit/EvaluationReplayTests.cs`, `src/CasCap.App.Server.Tests/Tests/Integration/AgentDefinitionAdministrationProtocolTests.cs`, and `src/CasCap.AgentRuntime.Contracts/CasCap.AgentRuntime.Contracts.csproj`.
+- [X] T051 [P] Verify the operational routes and DTO schemas against `specs/003-operational-agent-evaluation/contracts/operational-evaluation-v1.openapi.yaml` in `src/CasCap.App.Server.Tests/Tests/Integration/OperationalEvaluationOpenApiTests.cs`; cover string enum values, required fields, status outcomes, cookie/bearer schemes, and no-store responses.
+- [X] T052 Review all operational evaluation logs, diagnostics, administration pages, and export projections in `src/CasCap.Backend/Services/OperationalEvaluationRunService.cs`, `src/CasCap.Backend/Services/EvaluationEvidenceService.cs`, and `src/CasCap.App.Client/Pages/OperationalEvaluationComparison.razor` to confirm raw prompts, messages, transcripts, audio, tool payloads, credentials, and provider responses are excluded.
+- [X] T053 Verify existing comparison, single-question evaluation, activation, policy-free callers, and .NET 10/.NET 11 client/contract compatibility in `src/CasCap.Backend.Tests/Tests/Unit/EvaluationReplayTests.cs`, `src/CasCap.App.Server.Tests/Tests/Integration/AgentDefinitionAdministrationProtocolTests.cs`, and `src/CasCap.AgentRuntime.Contracts/CasCap.AgentRuntime.Contracts.csproj`.
 
 ---
 
