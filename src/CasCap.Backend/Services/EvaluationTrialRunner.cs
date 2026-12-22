@@ -22,12 +22,7 @@ internal sealed class EvaluationTrialRunner(
             throw new ArgumentException(error, nameof(pack));
         cancellationToken.ThrowIfCancellationRequested();
         var bindings = await binder.BindAsync(definition, [], cancellationToken, offlinePack: pack);
-        var queries = bindings.Where(b => b.Disposition == ToolDisposition.Query)
-            .Select(b => b.Tool.Name).ToHashSet(StringComparer.Ordinal);
-        for (var i = 0; i < pack.Cases.Count; i++)
-            for (var j = 0; j < pack.Cases[i].Turns.Count; j++)
-                if (pack.Cases[i].Turns[j].ToolResponses?.Keys.Any(k => !queries.Contains(k)) == true)
-                    throw new ArgumentException($"case {i + 1}, turn {j + 1}: fixture targets an unavailable or non-query tool.", nameof(pack));
+        ValidateFixtures(pack, bindings);
 
         var calibration = judge is null ? null : await judge.CalibrateAsync(pack, cancellationToken);
         var trials = new List<EvaluationTrial>();
@@ -38,6 +33,16 @@ internal sealed class EvaluationTrialRunner(
                 trials.Add(await GradeAsync(item, trial, judge, calibration, cancellationToken));
             }
         return trials;
+    }
+
+    internal static void ValidateFixtures(EvaluationPack pack, IReadOnlyList<EvaluationToolBinder.Binding> bindings)
+    {
+        var queries = bindings.Where(b => b.Disposition == ToolDisposition.Query)
+            .Select(b => b.Tool.Name).ToHashSet(StringComparer.Ordinal);
+        for (var i = 0; i < pack.Cases.Count; i++)
+            for (var j = 0; j < pack.Cases[i].Turns.Count; j++)
+                if (pack.Cases[i].Turns[j].ToolResponses?.Keys.Any(k => !queries.Contains(k)) == true)
+                    throw new ArgumentException($"case {i + 1}, turn {j + 1}: fixture targets an unavailable or non-query tool.", nameof(pack));
     }
 
     internal static async Task<EvaluationTrial> GradeAsync(

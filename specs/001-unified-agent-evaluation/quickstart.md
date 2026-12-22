@@ -53,7 +53,7 @@ dotnet test --project src/CasCap.AgentRuntime.Evaluation.Tests/CasCap.AgentRunti
 dotnet test --project src/CasCap.Backend.Tests/CasCap.Backend.Tests.csproj \
   --artifacts-path "$out" --filter-class CasCap.Tests.Unit.AgentDefinitionEvaluatorTests \
   CasCap.Tests.Unit.EvaluationReplayTests CasCap.Tests.Unit.EvaluationToolBindingTests \
-  CasCap.Tests.Unit.EvaluationJudgeTests
+  CasCap.Tests.Unit.EvaluationJudgeTests CasCap.Tests.Unit.EvaluationBudgetTests
 dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj \
   --artifacts-path "$out" --filter-class CasCap.IntegrationTests.AgentDefinitionAdministrationProtocolTests \
   CasCap.IntegrationTests.AdministrationApiTests
@@ -161,6 +161,27 @@ Use synthetic conversations only. The scripted judge receives role and text thro
 turn, not definition metadata, tool calls or fixture records. All four reviewed calibration labels
 exercise the protocol; scripted answers do not measure a real model's judgement. Live judging
 requires the shared request, time and spend limits.
+
+### Comparison preview configuration
+
+`CasCap:EvaluationComparisonOptions` is independent of legacy evaluation. Profiles default to
+empty and the server spend ceiling to zero. Configure `MaximumRequests`, `MaximumSeconds`,
+`MaximumSpend`, `Currency` and `ApprovalSeconds` only where the defaults are unsuitable.
+Under `Profiles`, key each entry by the configured provider name. Pin `Type` (AzureOpenAI,
+OpenAI or Ollama chat), `Endpoint`, `Model`, `Revision`, `MaximumInputBytes`,
+`MaximumOutputTokens`, `PricingRevision` and `MaximumCost`. The last value must cover the
+entire permitted context and output for **one attempt**, including provider overhead. Use zero
+only for verified free inference. Never substitute an average price for an upper bound.
+Declare `Tools` for tool-capable profiles, including runtime built-ins. Only profiles with
+`AllowOverride` can replace both revisions' settings. Configure `Judge` separately with a
+distinct profile, model revision, `verdict-v1` format and reviewed rubric sets.
+
+Preview rejects budgets below one call per evaluated turn on each revision plus calibration
+and grading. Retries and tool loops consume additional reservations from the same limits.
+Approval expires even during execution. Each remote listing requires an `allowedDiscovery`
+entry of the form `<revision>:tools/list:<one-based-source-index>`; keep the list empty
+for local-only definitions. Changing inputs, scope, pricing or resolved conditions requires a
+new preview. The offline checks use in-memory HTTP handlers, not provider credentials.
 
 ## Live comparison procedure
 

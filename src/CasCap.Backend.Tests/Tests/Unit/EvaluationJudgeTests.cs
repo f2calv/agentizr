@@ -7,7 +7,7 @@ public sealed class EvaluationJudgeTests
 {
     private const string Pass = """{"verdict":"pass"}""";
     private const string Fail = """{"verdict":"fail"}""";
-    private static readonly EvaluationJudgeOptions.Rubric Feedback = new("feedback", "1",
+    internal static readonly EvaluationJudgeOptions.Rubric Feedback = new("feedback", "1",
         "Is the feedback consistent with expected blue?", "review-1",
         [
             new([new("user", "red"), new("assistant", "Not yet"), new("user", "blue"), new("assistant", "Accepted")], true),

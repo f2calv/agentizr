@@ -63,7 +63,8 @@ public static partial class AppHost
             .AddApplicationPart(typeof(Controllers.AgentRuntimeController).Assembly);
         services.AddScoped<AgentRuntimeApiService>();
         services.AddScoped(services => new AgentDefinitionApiService(
-            services.GetRequiredService<AgentDefinitionAdministrationService>()));
+            services.GetRequiredService<AgentDefinitionAdministrationService>(),
+            services.GetRequiredService<EvaluationPreviewService>()));
         services.AddSingleton<AdministrationAccessService>();
         services.AddSingleton<IAuthorizationHandler, AppAdministratorAuthorizationHandler>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, AdministrationAuthorizationResultHandler>();
@@ -72,7 +73,8 @@ public static partial class AppHost
             services.GetRequiredService<IOptions<AgentRuntimeConfig>>(),
             services.GetRequiredService<IOptions<DatabaseConfig>>(),
             services.GetRequiredService<AdministrationAccessService>(),
-            services.GetRequiredService<AgentDefinitionAdministrationService>()));
+            services.GetRequiredService<AgentDefinitionAdministrationService>(),
+            services.GetRequiredService<EvaluationPreviewService>()));
         services.AddAuthorization();
         services.AddOptions<AuthorizationOptions>().Configure<IOptions<TenantAuthenticationConfig>>(ConfigureMachinePolicies);
         services.AddOptions<AuthorizationOptions>().Configure<IOptions<AdministrationConfig>>(ConfigureAdministrationPolicies);

@@ -136,7 +136,24 @@ public static partial class AgentExtensions
         bool enableSensitiveTelemetryData = false,
         ILoggerFactory? loggerFactory = null,
         SessionCompactionConfig? sessionCompaction = null,
-        Func<AgentStructuredResponse, CancellationToken, ValueTask>? onStructuredResponse = null)
+        Func<AgentStructuredResponse, CancellationToken, ValueTask>? onStructuredResponse = null) =>
+        CreateAgentCore(provider, agentConfig, httpClient, tools, configureChatClient, configureAgent, instructionsAssembly,
+            aiConfig, otelSourceName, tokenCredential, enableSensitiveTelemetryData, loggerFactory, sessionCompaction,
+            onStructuredResponse, false);
+
+    /// <summary>Routes comparison attempts, including Azure SDK retries, through the supplied budget guard.</summary>
+    public static (IChatClient chatClient, AIAgent agent, string instructions) CreateComparisonAgent(
+        ProviderConfig provider, AgentConfig agentConfig, HttpClient httpClient, IEnumerable<AITool> tools,
+        TokenCredential? tokenCredential, ILoggerFactory loggerFactory) =>
+        CreateAgentCore(provider, agentConfig, httpClient, tools, null, null, null, null, null, tokenCredential,
+            false, loggerFactory, null, null, true);
+
+    private static (IChatClient chatClient, AIAgent agent, string instructions) CreateAgentCore(
+        ProviderConfig provider, AgentConfig agentConfig, HttpClient? httpClient, IEnumerable<AITool>? tools,
+        Action<ChatClientBuilder>? configureChatClient, Action<AIAgentBuilder>? configureAgent,
+        Assembly? instructionsAssembly, AIConfig? aiConfig, string? otelSourceName, TokenCredential? tokenCredential,
+        bool enableSensitiveTelemetryData, ILoggerFactory? loggerFactory, SessionCompactionConfig? sessionCompaction,
+        Func<AgentStructuredResponse, CancellationToken, ValueTask>? onStructuredResponse, bool comparison)
     {
         var agentLogger = loggerFactory?.CreateLogger(nameof(AgentExtensions)) ?? NullLogger.Instance;
         var suppliedHttpClient = httpClient;
@@ -170,12 +187,13 @@ public static partial class AgentExtensions
                 ?? throw new InvalidOperationException(
                     $"Agent '{agentConfig.Name}' requires an {nameof(ProviderConfig.Endpoint)} for {nameof(AgentType.AzureOpenAI)}.");
 
+            var options = new AzureOpenAIClientOptions { NetworkTimeout = Timeout.InfiniteTimeSpan };
+            if (comparison)
+                options.Transport = new HttpClientPipelineTransport(httpClient);
             var azureClient = tokenCredential is not null
-                ? new AzureOpenAIClient(endpoint, tokenCredential,
-                    new AzureOpenAIClientOptions { NetworkTimeout = Timeout.InfiniteTimeSpan })
+                ? new AzureOpenAIClient(endpoint, tokenCredential, options)
                 : provider.ApiKey is not null
-                ? new AzureOpenAIClient(endpoint, new ApiKeyCredential(provider.ApiKey),
-                    new AzureOpenAIClientOptions { NetworkTimeout = Timeout.InfiniteTimeSpan })
+                ? new AzureOpenAIClient(endpoint, new ApiKeyCredential(provider.ApiKey), options)
                 : throw new InvalidOperationException(
                     $"Agent '{agentConfig.Name}' requires either a {nameof(TokenCredential)} or {nameof(ProviderConfig.ApiKey)} for {nameof(AgentType.AzureOpenAI)}.");
 

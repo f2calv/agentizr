@@ -206,7 +206,7 @@ public sealed class AgentDefinitionEvaluatorTests
             ValueTask.FromResult(definitions.FirstOrDefault(definition => definition.Name == agentName));
     }
 
-    private sealed class NullCredentialStore : IProviderCredentialStore, IMcpCredentialStore
+    internal sealed class NullCredentialStore : IProviderCredentialStore, IMcpCredentialStore
     {
         public ValueTask<string?> GetApiKeyAsync(string providerName, CancellationToken cancellationToken) =>
             ValueTask.FromResult<string?>(null);

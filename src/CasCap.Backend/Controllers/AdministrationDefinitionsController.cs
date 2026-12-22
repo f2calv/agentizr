@@ -107,6 +107,22 @@ public sealed class AdministrationDefinitionsController(AdministrationApiService
             ? TypedResults.Ok(snapshot)
             : TypedResults.NotFound();
 
+    /// <inheritdoc cref="AgentDefinitionApiService.PreviewAsync"/>
+    [HttpPost(AdministrationRoutes.ComparisonPreview, Name = "PreviewAdministeredAgentDefinitionComparison")]
+    [EndpointSummary("Previews a comparison for the assigned app without model calls")]
+    [ProducesResponseType(StatusCodes.Status501NotImplemented)]
+    [ResponseCache(NoStore = true)]
+    public async Task<Results<Ok<ComparisonPreview>, NotFound, ValidationProblem, StatusCodeHttpResult>> PreviewAsync(
+        [StringLength(200, MinimumLength = 1)] string agentName,
+        [FromBody] ComparisonRequest request, CancellationToken cancellationToken) =>
+        (await administrationApiSvc.Definitions.PreviewAsync(agentName, request, cancellationToken)) switch
+        {
+            { Error: { } error } => TypedResults.ValidationProblem(new Dictionary<string, string[]> { [nameof(request)] = [error] }),
+            { Unsupported: true } => TypedResults.StatusCode(StatusCodes.Status501NotImplemented),
+            { Preview: { } preview } => TypedResults.Ok(preview),
+            _ => TypedResults.NotFound(),
+        };
+
     /// <inheritdoc cref="AgentDefinitionApiService.EvaluateAsync"/>
     [HttpPost(AdministrationRoutes.DefinitionEvaluation, Name = "EvaluateAdministeredDefinition")]
     [EndpointSummary("Evaluates an immutable definition version against fixture scenarios without activating it")]

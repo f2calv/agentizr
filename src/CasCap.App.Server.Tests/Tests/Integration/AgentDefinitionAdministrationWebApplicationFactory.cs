@@ -6,6 +6,8 @@ namespace CasCap.IntegrationTests;
 /// <summary>Runs the real host with an in-memory immutable definition authority.</summary>
 public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApplicationFactory
 {
+    internal ScriptedEvaluationAgentFactory EvaluationFactory { get; } = new(ScriptedEvaluationAgentFactory.Answer("The answer is 42."));
+
     /// <inheritdoc/>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -21,8 +23,9 @@ public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApp
             services.RemoveAll<IAgentDefinitionStore>();
             services.RemoveAll<IAgentDefinitionAdministrationStore>();
             services.RemoveAll<IEvaluationAgentFactory>();
-            services.AddScoped<IEvaluationAgentFactory>(_ =>
-                new ScriptedEvaluationAgentFactory(ScriptedEvaluationAgentFactory.Answer("The answer is 42.")));
+            services.AddScoped<IEvaluationAgentFactory>(_ => EvaluationFactory);
+            services.Configure<EvaluationComparisonOptions>(options => options.Profiles.Add("test",
+                new(AgentType.Ollama, "model", "revision-1", new Uri("http://localhost:11434"), 16384, 512, 0m, "free-1", Tools: true)));
             services.AddSingleton<TestDefinitionStore>();
             services.AddSingleton<IAgentDefinitionStore>(serviceProvider =>
                 serviceProvider.GetRequiredService<TestDefinitionStore>());

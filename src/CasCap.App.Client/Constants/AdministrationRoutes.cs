@@ -63,6 +63,9 @@ public static class AdministrationRoutes
     /// <summary>Gets the route for evaluating one immutable definition version.</summary>
     public const string DefinitionEvaluation = DefinitionVersion + "/evaluate";
 
+    /// <summary>Preview a comparison for an assigned application.</summary>
+    public const string ComparisonPreview = Definitions + "/comparisons/preview";
+
     /// <summary>Gets the route for activating or rolling back to one immutable definition version.</summary>
     public const string DefinitionActivation = DefinitionVersion + "/activate";
 

@@ -188,6 +188,68 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
         Assert.Contains(nameof(PublishAgentDefinitionRequest.Definition), problem.Errors.Keys);
     }
 
+    internal static ComparisonRequest PreviewRequest() => new("base", "next",
+        new(1, "sample", "1", [new("case", [new("question",
+            [new("answer", "answer", "mandatory", JsonSerializer.SerializeToElement(new { expectedNumber = 42 }))])])]),
+        new(40, 30, 0, "USD"));
+
+    [Fact]
+    public async Task PreviewAsync_ValidatesScopeBoundsAndInactivityWithoutInference()
+    {
+        using var host = new AgentDefinitionAdministrationWebApplicationFactory();
+        using var http = host.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        var client = new AgentDefinitionAdminClient(http);
+        const string path = "/api/v1/agents/preview/definitions/comparisons/preview";
+        var request = PreviewRequest();
+        using var missing = await http.PostAsJsonAsync(path, request, token);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        foreach (var version in new[] { "base", "next", "unsupported" })
+            await client.PublishAsync("preview", AgentDefinitionTestData.CreatePublishRequest(version,
+                version == "unsupported" ? "unknown" : "model"), token);
+        using var response = await http.PostAsJsonAsync(path, request, token);
+        response.EnsureSuccessStatusCode();
+        var preview = await response.Content.ReadFromJsonAsync<ComparisonPreview>(token);
+        Assert.Equal(1, preview!.Plan.TrialsPerCase);
+        Assert.Equal(2, preview.Plan.Conditions.Count);
+        Assert.NotEmpty(preview.PreviewDigest);
+        using var scope = host.Services.CreateScope();
+        var plans = scope.ServiceProvider.GetRequiredService<EvaluationPreviewService>();
+        Assert.NotNull(await plans.RevalidateAsync("preview", false, request, preview.PreviewDigest, token));
+        Assert.Null(await plans.RevalidateAsync("preview", true, request, preview.PreviewDigest, token));
+        Assert.Null(await plans.RevalidateAsync("preview", false, request with { TrialsPerCase = 2 }, preview.PreviewDigest, token));
+        Assert.Null(await plans.RevalidateAsync("preview", false, request with { AllowedDiscovery = ["unapproved"] }, preview.PreviewDigest, token));
+        using var twenty = await http.PostAsJsonAsync(path, request with { TrialsPerCase = 20 }, token);
+        twenty.EnsureSuccessStatusCode();
+        foreach (var invalid in new[]
+        {
+            request with { TrialsPerCase = 0 }, request with { TrialsPerCase = 21 },
+            request with { Pack = request.Pack with { Cases = [] } },
+        })
+        {
+            using var rejected = await http.PostAsJsonAsync(path, invalid, token);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        }
+        using var shortfall = await http.PostAsJsonAsync(path, request with { Limits = new(1, 30, 0, "USD") }, token);
+        Assert.Equal(HttpStatusCode.BadRequest, shortfall.StatusCode);
+        Assert.Contains("2 requests", await shortfall.Content.ReadAsStringAsync(token), StringComparison.Ordinal);
+        using var unsupported = await http.PostAsJsonAsync(path, request with { CandidateVersion = "unsupported" }, token);
+        Assert.Equal(HttpStatusCode.NotImplemented, unsupported.StatusCode);
+        using var spoof = await http.PostAsJsonAsync(path, new
+        {
+            request.BaselineVersion,
+            request.CandidateVersion,
+            request.Pack,
+            request.Limits,
+            tenant = "other",
+        }, token);
+        Assert.Equal(HttpStatusCode.BadRequest, spoof.StatusCode);
+        await client.ActivateAsync("preview", "next", new ActivateAgentDefinitionRequest { ChangeReason = "gate" }, token);
+        using var active = await http.PostAsJsonAsync(path, request, token);
+        Assert.Equal(HttpStatusCode.BadRequest, active.StatusCode);
+        Assert.Equal(0, host.EvaluationFactory.SessionCount);
+    }
+
     [Fact]
     public async Task EvaluationPolicy_RejectsReadOnlyAndActorlessCallers()
     {
