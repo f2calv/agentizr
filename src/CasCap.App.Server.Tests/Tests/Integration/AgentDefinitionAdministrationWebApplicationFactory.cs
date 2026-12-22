@@ -21,7 +21,7 @@ public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApp
             services.RemoveAll<IAgentDefinitionStore>();
             services.RemoveAll<IAgentDefinitionAdministrationStore>();
             services.RemoveAll<IEvaluationAgentFactory>();
-            services.AddSingleton<IEvaluationAgentFactory>(
+            services.AddScoped<IEvaluationAgentFactory>(_ =>
                 new ScriptedEvaluationAgentFactory(ScriptedEvaluationAgentFactory.Answer("The answer is 42.")));
             services.AddSingleton<TestDefinitionStore>();
             services.AddSingleton<IAgentDefinitionStore>(serviceProvider =>

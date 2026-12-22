@@ -1,4 +1,7 @@
+using CasCap.Constants;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 using System.Text.Json;
 
 namespace CasCap.IntegrationTests;
@@ -186,6 +189,23 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
     }
 
     [Fact]
+    public async Task EvaluationPolicy_RejectsReadOnlyAndActorlessCallers()
+    {
+        using var host = TenantSecurityStartupTests.CreateAuthenticatedFactory("Development");
+        var authorization = host.Services.GetRequiredService<IAuthorizationService>();
+        var identity = new ClaimsIdentity("synthetic");
+        var caller = new ClaimsPrincipal(identity);
+        identity.AddClaim(new Claim("scp", AgentRuntimePermissions.DefinitionRead));
+        identity.AddClaim(new Claim("sub", "operator"));
+        Assert.False((await authorization.AuthorizeAsync(caller, null, AgentRuntimePolicies.DefinitionActivate)).Succeeded);
+        identity.RemoveClaim(identity.FindFirst("scp")!);
+        identity.AddClaim(new Claim("scp", AgentRuntimePermissions.DefinitionActivate));
+        Assert.True((await authorization.AuthorizeAsync(caller, null, AgentRuntimePolicies.DefinitionActivate)).Succeeded);
+        identity.RemoveClaim(identity.FindFirst("sub")!);
+        Assert.False((await authorization.AuthorizeAsync(caller, null, AgentRuntimePolicies.DefinitionActivate)).Succeeded);
+    }
+
+    [Fact]
     public async Task EvaluateDefinition_GradesAnInactiveVersionWithoutActivatingIt()
     {
         using var httpClient = factory.CreateClient();
@@ -201,10 +221,14 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
         var missing = await client.EvaluateAsync("evaluated", "missing", CreateEvaluation(42), cancellationToken);
 
         Assert.True(passing?.Passed);
+        Assert.Equal("candidate", passing!.DefinitionVersion);
+        Assert.Equal(1d, passing.MinimumPassRate);
+        Assert.Equal("answer", Assert.Single(passing.Runs).ScenarioId);
         Assert.Equal("The answer is 42.", Assert.Single(passing!.Runs).Answer);
         Assert.False(failing?.Passed);
         Assert.Null(missing);
         Assert.Null(await client.GetActiveAsync("evaluated", cancellationToken));
+        Assert.Empty(await client.GetActivationHistoryAsync("evaluated", 10, cancellationToken));
     }
 
     [Fact]
@@ -223,6 +247,7 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
             new ActivateAgentDefinitionRequest { ChangeReason = "gate", Evaluation = CreateEvaluation(7) },
             cancellationToken);
         var activeAfterRefusal = await client.GetActiveAsync("gated", cancellationToken);
+        Assert.Empty(await client.GetActivationHistoryAsync("gated", 10, cancellationToken));
         var activated = await client.ActivateAsync(
             "gated",
             "candidate",
@@ -234,9 +259,10 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
         Assert.Null(activeAfterRefusal);
         Assert.True(activated);
         Assert.Equal("candidate", (await client.GetActiveAsync("gated", cancellationToken))?.DefinitionVersion);
+        Assert.Single(await client.GetActivationHistoryAsync("gated", 10, cancellationToken));
     }
 
-    private static EvaluateAgentDefinitionRequest CreateEvaluation(double expected) => new()
+    internal static EvaluateAgentDefinitionRequest CreateEvaluation(double expected) => new()
     {
         Scenarios =
         [

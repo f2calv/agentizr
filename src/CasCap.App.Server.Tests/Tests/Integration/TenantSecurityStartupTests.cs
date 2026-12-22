@@ -223,7 +223,7 @@ public sealed class TenantSecurityStartupTests
         Assert.IsType<PostgresAgentSessionStore>(scope.ServiceProvider.GetRequiredService<IAgentSessionStore>());
     }
 
-    private static WebApplicationFactory<Program> CreateAuthenticatedFactory(string environment) =>
+    internal static WebApplicationFactory<Program> CreateAuthenticatedFactory(string environment) =>
         new TenantSecurityWebApplicationFactory(environment, includeTenantMappings: true);
 
     /// <summary>

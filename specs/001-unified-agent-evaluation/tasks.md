@@ -33,11 +33,11 @@ Apply these review decisions to the linked tasks:
 
 **Goal:** Freeze observable V1 behaviour and establish the scripted test boundary. This phase blocks all stories (FR-002, SC-001).
 
-- [ ] T004 [P] Capture baseline scenarios in `src/CasCap.Backend.Tests/Tests/Unit/AgentDefinitionEvaluatorTests.cs` for defaults, scenario and repetition boundaries, invalid input, answer and tool-group rules, fixture misses, blocked writes, aggregate threshold equality and failure.
-- [ ] T005 [P] Pin existing machine and typed-client request/response shapes, scope failures, evaluation without activation, separately requested successful activation and failed activation with unchanged pointer and history in `src/CasCap.App.Server.Tests/Tests/Integration/AgentDefinitionAdministrationProtocolTests.cs`.
-- [ ] T006 [P] Pin cookie-only app assignment, antiforgery, single evaluation and activation outcomes in `src/CasCap.App.Server.Tests/Tests/Integration/AdministrationApiTests.cs` using synthetic identities.
-- [ ] T007 Extend `src/CasCap.Backend.Tests/Tests/ScriptedEvaluationAgentFactory.cs` and `src/CasCap.App.Server.Tests/Tests/Integration/AgentDefinitionAdministrationWebApplicationFactory.cs` with scoped scripted replies, session and outbound counters, side-effect sentinels and in-memory snapshots; keep the `WebApplicationFactory<Program>` boundary and require no network, credentials or database.
-- [ ] T008 Record the original T004–T006 outcomes, source revision, commands and limitations in `specs/001-unified-agent-evaluation/quickstart.md` before consolidation. Distinguish inspected expectations from executed evidence; do not claim equivalence without a baseline.
+- [X] T004 [P] Capture baseline scenarios in `src/CasCap.Backend.Tests/Tests/Unit/AgentDefinitionEvaluatorTests.cs` for defaults, scenario and repetition boundaries, invalid input, answer and tool-group rules, fixture misses, blocked writes, aggregate threshold equality and failure.
+- [X] T005 [P] Pin existing machine and typed-client request/response shapes, scope failures, evaluation without activation, separately requested successful activation and failed activation with unchanged pointer and history in `src/CasCap.App.Server.Tests/Tests/Integration/AgentDefinitionAdministrationProtocolTests.cs`.
+- [X] T006 [P] Pin cookie-only app assignment, antiforgery, single evaluation and activation outcomes in `src/CasCap.App.Server.Tests/Tests/Integration/AdministrationApiTests.cs` using synthetic identities.
+- [X] T007 Extend `src/CasCap.Backend.Tests/Tests/ScriptedEvaluationAgentFactory.cs` and `src/CasCap.App.Server.Tests/Tests/Integration/AgentDefinitionAdministrationWebApplicationFactory.cs` with scoped scripted replies, session and outbound counters, side-effect sentinels and in-memory snapshots; keep the `WebApplicationFactory<Program>` boundary and require no network, credentials or database.
+- [X] T008 Record the original T004–T006 outcomes, source revision, commands and limitations in `specs/001-unified-agent-evaluation/quickstart.md` before consolidation. Distinguish inspected expectations from executed evidence; do not claim equivalence without a baseline.
 
 ## Phase 3: US1 - Replay a conversation safely (P1, MVP)
 

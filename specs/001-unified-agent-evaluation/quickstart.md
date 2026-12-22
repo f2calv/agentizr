@@ -57,6 +57,22 @@ dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj
   CasCap.IntegrationTests.AdministrationApiTests
 ```
 
+### Pre-consolidation evidence
+
+At `04b8473`, production sources matched `93ce0f1`. The three commands above passed
+38 Evaluation, 6 Backend and 39 server tests. With the additional compatibility tests on
+`e6a2d36` and unchanged production code, Backend passed 10 and server passed 41, none
+skipped. Reruns used `--no-restore` and, for the final test-only counter change,
+`-p:BuildProjectReferences=false`. Rebuild references after changing production code.
+
+The legacy evaluator accepted one of two passes at 0.50 but not 0.51. Calling a required
+tool with no fixture still satisfied the legacy name check; the model saw missing data.
+A write invoked neither the tool nor its responder. Machine policy rejected insufficient
+scope and missing actor. Standalone evaluation and a refused activation left history empty;
+separate passing activation added one entry. The browser route also rejected a bearer-only
+request, wrong app assignment and missing antiforgery token. These results cover synthetic
+in-memory hosts and scripted calls, not live identity providers, discovery or storage.
+
 ### Synthetic preview and approval
 
 For two revisions exposing the same available `lookup` query, preview this request with an
