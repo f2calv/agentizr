@@ -41,17 +41,7 @@ public static class ComparisonReportFormatter
         foreach (var p in report.Pairs)
             Row(p.AlternativeId, p.CaseId, p.Repetition, p.Baseline.Status, p.Baseline.ElapsedMilliseconds,
                 p.Candidate.Status, p.Candidate.ElapsedMilliseconds, p.Matched, p.Classification, string.Join(", ", p.ConditionDifferences));
-        text.AppendLine().AppendLine("## Evidence").AppendLine();
-        Row("Case", "Trial", "Cell", "Turn", "Check", "Mandatory", "Verdict", "Reason");
-        text.AppendLine("|---|---|---|---|---|---|---|---|");
-        foreach (var p in report.Pairs)
-        {
-            if (p.AlternativeId == report.Cells[1].Id)
-                foreach (var check in p.Baseline.Checks)
-                    Row(p.CaseId, p.Repetition, report.Cells[0].Id, check.TurnIndex, check.CheckId, check.Mandatory, check.Verdict, check.Reason);
-            foreach (var check in p.Candidate.Checks)
-                Row(p.CaseId, p.Repetition, p.AlternativeId, check.TurnIndex, check.CheckId, check.Mandatory, check.Verdict, check.Reason);
-        }
+        ExperimentEvidence(text, report);
         foreach (var cell in report.Cells)
             Summaries(text, cell.CheckSummaries, $"Behaviour summaries: {Cell(cell.Id)}");
         text.AppendLine().AppendLine(report.IntervalNote);
@@ -115,6 +105,22 @@ public static class ComparisonReportFormatter
         foreach (var u in report.UsageAndCost)
             Row(u.Revision, u.Provider, u.InputTokens, u.OutputTokens, u.EstimatedCost, u.Currency, u.PricingRevision);
         return text.AppendLine().AppendLine("Unknown is not zero. Estimates are conservative reservations, not invoices. Intervals exclude missing evidence. Unmatched pairs cannot establish improvement.").ToString();
+    }
+
+    private static void ExperimentEvidence(StringBuilder text, ExperimentReport report)
+    {
+        void Row(params object?[] values) => text.AppendLine($"| {string.Join(" | ", values.Select(Cell))} |");
+        text.AppendLine().AppendLine("## Evidence").AppendLine();
+        Row("Case", "Trial", "Cell", "Turn", "Check", "Mandatory", "Verdict", "Reason");
+        text.AppendLine("|---|---|---|---|---|---|---|---|");
+        foreach (var p in report.Pairs)
+        {
+            if (p.AlternativeId == report.Cells[1].Id)
+                foreach (var check in p.Baseline.Checks)
+                    Row(p.CaseId, p.Repetition, report.Cells[0].Id, check.TurnIndex, check.CheckId, check.Mandatory, check.Verdict, check.Reason);
+            foreach (var check in p.Candidate.Checks)
+                Row(p.CaseId, p.Repetition, p.AlternativeId, check.TurnIndex, check.CheckId, check.Mandatory, check.Verdict, check.Reason);
+        }
     }
 
     private static void Summaries(StringBuilder text, IReadOnlyList<ComparisonReport.Summary> summaries, string title)

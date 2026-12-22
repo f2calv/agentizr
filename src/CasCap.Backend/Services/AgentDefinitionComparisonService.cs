@@ -120,48 +120,9 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
             }
             foreach (var revision in resolved.Revisions)
             {
-                var cellStart = clock.GetTimestamp();
-                var trials = new List<EvaluationTrial>();
-                var cost = 0m;
-                try
-                {
-                    foreach (var item in resolved.Pack.Cases)
-                    {
-                        for (var i = 1; i <= resolved.Plan.TrialsPerCase; i++)
-                        {
-                            disconnected.ThrowIfCancellationRequested();
-                            if (!budget.CanStart(revision.Profile.MaximumCost!.Value))
-                                break;
-                            var before = budget.ReservedSpend;
-                            EvaluationTrial trial;
-                            try
-                            {
-                                trial = await runner.RunAsync(revision.Definition, item, i, revision.Bindings,
-                                    TimeSpan.FromSeconds(resolved.Plan.MaximumElapsedSeconds), budget.Token,
-                                    comparisonFactory: factory, profile: revision.Profile, budget: budget);
-                            }
-                            finally
-                            {
-                                cost += budget.ReservedSpend - before;
-                            }
-                            var graded = await EvaluationTrialRunner.GradeAsync(item, trial, judge, calibration, disconnected, budget);
-                            trials.Add(graded);
-                            if (trial.Status is "unsupported" or "unavailable" or "timed-out" or "budget-limited" or "cancelled")
-                            {
-                                status = trial.Status;
-                                break;
-                            }
-                            if (graded.Status == "incomplete")
-                                status = "partial";
-                        }
-                        if (budget.StopReason is not null || status is not ("complete" or "partial"))
-                            break;
-                    }
-                }
-                finally
-                {
-                    cells.Add(new(trials, cost, (long)clock.GetElapsedTime(cellStart).TotalMilliseconds));
-                }
+                var outcome = await RunCellAsync(resolved, revision, budget, judge, calibration, cells, disconnected);
+                if (outcome != "complete")
+                    status = outcome;
                 if (budget.StopReason is not null || status is not ("complete" or "partial"))
                     break;
             }
@@ -189,5 +150,49 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
             cells.Add(new([], 0, 0, Started: false));
         return new(SourceRevision, resolved.Plan.PackDigest, resolved.Plan.TrialsPerCase, budget.StopReason ?? status,
             clock.GetElapsedTime(start), budget.Attempts, cells, shared);
+    }
+
+    private async Task<string> RunCellAsync(EvaluationComparisonPlanner.Resolution resolved,
+        EvaluationComparisonPlanner.Revision revision, EvaluationBudget budget, EvaluationJudge? judge,
+        IReadOnlyDictionary<EvaluationCheck.Rubric, string?>? calibration,
+        List<EvaluationReportBuilder.CellEvidence> cells, CancellationToken disconnected)
+    {
+        var start = clock.GetTimestamp();
+        var trials = new List<EvaluationTrial>();
+        var cost = 0m;
+        var status = "complete";
+        try
+        {
+            foreach (var item in resolved.Pack.Cases)
+                for (var i = 1; i <= resolved.Plan.TrialsPerCase; i++)
+                {
+                    disconnected.ThrowIfCancellationRequested();
+                    if (!budget.CanStart(revision.Profile.MaximumCost!.Value))
+                        return status;
+                    var before = budget.ReservedSpend;
+                    EvaluationTrial trial;
+                    try
+                    {
+                        trial = await runner.RunAsync(revision.Definition, item, i, revision.Bindings,
+                            TimeSpan.FromSeconds(resolved.Plan.MaximumElapsedSeconds), budget.Token,
+                            comparisonFactory: factory, profile: revision.Profile, budget: budget);
+                    }
+                    finally
+                    {
+                        cost += budget.ReservedSpend - before;
+                    }
+                    var graded = await EvaluationTrialRunner.GradeAsync(item, trial, judge, calibration, disconnected, budget);
+                    trials.Add(graded);
+                    if (trial.Status is "unsupported" or "unavailable" or "timed-out" or "budget-limited" or "cancelled")
+                        return trial.Status;
+                    if (graded.Status == "incomplete")
+                        status = "partial";
+                }
+            return status;
+        }
+        finally
+        {
+            cells.Add(new(trials, cost, (long)clock.GetElapsedTime(start).TotalMilliseconds));
+        }
     }
 }

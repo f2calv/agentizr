@@ -15,7 +15,9 @@ public sealed record ExperimentReport(int ReportVersion, string SourceRevision, 
         int Fixes, int Regressions, int Unchanged);
 
     /// <summary>Counts derived from the same pair rows used for detailed evidence.</summary>
-    public IReadOnlyList<Counts> PairCounts => Pairs.GroupBy(p => p.AlternativeId)
+    public IReadOnlyList<Counts> PairCounts => CountPairs();
+
+    private Counts[] CountPairs() => Pairs.GroupBy(p => p.AlternativeId)
         .Select(g => new Counts(g.Key, g.Count(p => p.Matched), g.Count(p => !p.Matched),
             g.Count(p => p.Classification == "inconclusive"), g.Count(p => p.Classification == "fix"),
             g.Count(p => p.Classification == "regression"), g.Count(p => p.Classification == "unchanged"))).ToArray();

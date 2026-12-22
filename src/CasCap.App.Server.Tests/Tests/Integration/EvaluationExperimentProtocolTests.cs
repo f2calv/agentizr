@@ -30,22 +30,25 @@ public sealed class EvaluationExperimentProtocolTests
         Assert.Equal(4, routes.Length);
         foreach (var admin in new[] { false, true })
             foreach (var preview in new[] { false, true })
-            {
-                var prefix = admin ? "admin/api/apps/{appId}" : "api/v1";
-                var path = prefix + "/agents/{agentName}/definitions/experiments" + (preview ? Preview : "");
-                var api = Assert.Single(routes, route => route.RelativePath == path);
-                Assert.Equal("POST", api.HttpMethod);
-                var metadata = api.ActionDescriptor.EndpointMetadata;
-                Assert.Contains(metadata.OfType<IAuthorizeData>(), auth => auth.Policy ==
-                    (admin ? AdministrationPolicies.AppAdministrator : AgentRuntimePolicies.DefinitionActivate));
-                Assert.Equal(admin, metadata.OfType<ValidateAdministrationAntiforgeryAttribute>().Any());
-                Assert.Contains(api.ParameterDescriptions, p => p.IsRequired &&
-                    p.Type == (preview ? typeof(ExperimentRequest) : typeof(RunExperimentRequest)));
-                Assert.Equal(preview ? typeof(ExperimentPreview) : typeof(ExperimentReport),
-                    Assert.Single(api.SupportedResponseTypes, response => response.StatusCode == 200).Type);
-                int[] expected = preview ? [200, 400, 401, 403, 404] : [200, 400, 401, 403, 404, 409];
-                Assert.Equal(expected, api.SupportedResponseTypes.Select(response => response.StatusCode).Distinct().Order());
-            }
+                AssertOperation(routes, admin, preview);
+    }
+
+    private static void AssertOperation(ApiDescription[] routes, bool admin, bool preview)
+    {
+        var prefix = admin ? "admin/api/apps/{appId}" : "api/v1";
+        var path = prefix + "/agents/{agentName}/definitions/experiments" + (preview ? Preview : "");
+        var api = Assert.Single(routes, route => route.RelativePath == path);
+        Assert.Equal("POST", api.HttpMethod);
+        var metadata = api.ActionDescriptor.EndpointMetadata;
+        Assert.Contains(metadata.OfType<IAuthorizeData>(), auth => auth.Policy ==
+            (admin ? AdministrationPolicies.AppAdministrator : AgentRuntimePolicies.DefinitionActivate));
+        Assert.Equal(admin, metadata.OfType<ValidateAdministrationAntiforgeryAttribute>().Any());
+        Assert.Contains(api.ParameterDescriptions, p => p.IsRequired &&
+            p.Type == (preview ? typeof(ExperimentRequest) : typeof(RunExperimentRequest)));
+        Assert.Equal(preview ? typeof(ExperimentPreview) : typeof(ExperimentReport),
+            Assert.Single(api.SupportedResponseTypes, response => response.StatusCode == 200).Type);
+        int[] expected = preview ? [200, 400, 401, 403, 404] : [200, 400, 401, 403, 404, 409];
+        Assert.Equal(expected, api.SupportedResponseTypes.Select(response => response.StatusCode).Distinct().Order());
     }
 
     [Fact]

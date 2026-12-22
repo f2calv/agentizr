@@ -31,12 +31,16 @@ public static class EvaluationGroupValidator
                 return "Expected one acceptance rule per group.";
             if (g.Members is not { Count: >= 1 and <= limit })
                 return "Expected 1 to 50 members per group.";
-            var cases = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var member in g.Members)
-                if (member is null || string.IsNullOrWhiteSpace(member.CaseId) || string.IsNullOrWhiteSpace(member.CheckId)
-                    || !cases.Add(member.CaseId) || !resolves(member))
-                    return "Duplicate case or unresolved group check.";
+            if (!ValidMembers(g.Members, resolves))
+                return "Duplicate case or unresolved group check.";
         }
         return null;
+    }
+
+    private static bool ValidMembers(IReadOnlyList<EvaluationGroupMember> members, Func<EvaluationGroupMember, bool> resolves)
+    {
+        var cases = new HashSet<string>(StringComparer.Ordinal);
+        return members.All(member => member is not null && !string.IsNullOrWhiteSpace(member.CaseId)
+            && !string.IsNullOrWhiteSpace(member.CheckId) && cases.Add(member.CaseId) && resolves(member));
     }
 }

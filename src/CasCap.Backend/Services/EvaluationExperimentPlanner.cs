@@ -77,22 +77,23 @@ internal sealed partial class EvaluationComparisonPlanner
         {
             if (alternative is null || !ValidVersion(alternative.Id) || !ids.Add(alternative.Id))
                 throw new ValidationException("Invalid or duplicate cell identifier.");
-            var value = alternative.Value;
-            var key = request.Factor.Kind switch
-            {
-                ExperimentFactor.Setting when value.ValueKind == JsonValueKind.Number
-                    && value.TryGetInt32(out var tokens) && tokens > 0 => Digest(tokens),
-                ExperimentFactor.Schema => Digest(EvaluationToolVariant.Values(value).Order(StringComparer.Ordinal)),
-                ExperimentFactor.Revision when value.ValueKind == JsonValueKind.String
-                    && ValidVersion(value.GetString()) && value.GetString() != request.Reference.DefinitionVersion => value.GetString()!,
-                ExperimentFactor.Profile or ExperimentFactor.Description when value.ValueKind == JsonValueKind.String
-                    && !string.IsNullOrWhiteSpace(value.GetString()) && value.GetString()!.Length <= 4096 => value.GetString()!,
-                _ => throw new ValidationException("Invalid alternative value for the selected factor."),
-            };
-            if (!values.Add(key))
+            if (!values.Add(AlternativeKey(request, alternative.Value)))
                 throw new ValidationException("Equivalent alternatives are not allowed.");
         }
     }
+
+    private static string AlternativeKey(ExperimentRequest request, JsonElement value) =>
+        request.Factor.Kind switch
+        {
+            ExperimentFactor.Setting when value.ValueKind == JsonValueKind.Number
+                && value.TryGetInt32(out var tokens) && tokens > 0 => Digest(tokens),
+            ExperimentFactor.Schema => Digest(EvaluationToolVariant.Values(value).Order(StringComparer.Ordinal)),
+            ExperimentFactor.Revision when value.ValueKind == JsonValueKind.String
+                && ValidVersion(value.GetString()) && value.GetString() != request.Reference.DefinitionVersion => value.GetString()!,
+            ExperimentFactor.Profile or ExperimentFactor.Description when value.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(value.GetString()) && value.GetString()!.Length <= 4096 => value.GetString()!,
+            _ => throw new ValidationException("Invalid alternative value for the selected factor."),
+        };
 
     private async Task<List<AgentDefinitionSnapshotItem>?> ReadSnapshotsAsync(
         string agentName,
@@ -130,70 +131,107 @@ internal sealed partial class EvaluationComparisonPlanner
     )
     {
         var offline = work.Pack.ToolSurfaces is not null;
+        ValidateDiscovery(request, snapshots, offline);
+
+        var judgeAvailable = await JudgeAvailableAsync(work, request.Alternatives.Count + 1, token);
+        var cells = new List<ExperimentPreview.Cell>();
+        var profiles = new HashSet<string>(StringComparer.Ordinal);
+        IReadOnlyList<EvaluationToolBinder.Binding>? bindings = null;
+        Revision? reference = null;
+        var bindingFailure = judgeAvailable ? "tool-binding-unavailable" : "unsupported-judge";
+        foreach (var alternative in request.Alternatives.Prepend<ExperimentAlternative?>(null))
+        {
+            token.ThrowIfCancellationRequested();
+            var i = cells.Count;
+            var definition = snapshots[snapshots.Count == 1 ? 0 : i].Definition;
+            var planned = work.Pack.Cases.Count * work.Trials;
+            var id = alternative?.Id ?? ReferenceId;
+            if (i < snapshots.Count)
+                bindings = await TryBindCellAsync(definition, work, request, offline, token);
+            if (bindings is null)
+            {
+                cells.Add(new(id, false, definition.Version, planned, [bindingFailure], []));
+                continue;
+            }
+            cells.Add(await ResolveCellAsync(request.Factor, alternative, definition, bindings, work,
+                profiles, reference, judgeAvailable, token));
+            if (i == 0 && cells[0].Supported)
+                reference = work.Revisions[0];
+        }
+        return cells;
+    }
+
+    private static void ValidateDiscovery(ExperimentRequest request, List<AgentDefinitionSnapshotItem> snapshots, bool offline)
+    {
         var discovery = snapshots.SelectMany(s => s.Definition.Agent.Tools.Index()
             .Where(source => !offline && source.Item.Endpoint is not null)
             .Select(source => DiscoveryOperation(s.Definition, source.Index))).ToHashSet(StringComparer.Ordinal);
         if (!discovery.SetEquals(request.AllowedDiscovery ?? []) || discovery.Count != (request.AllowedDiscovery?.Count ?? 0))
             throw new ValidationException("Expected exact discovery consent for every remote tool source.");
+    }
 
-        var count = request.Alternatives.Count + 1;
-        var judgeAvailable = true;
+    private async Task<IReadOnlyList<EvaluationToolBinder.Binding>?> TryBindCellAsync(AgentDefinition definition,
+        Work work, ExperimentRequest request, bool offline, CancellationToken token)
+    {
+        try
+        {
+            return await BindAsync(definition, work, request.AllowedDiscovery, offline, token);
+        }
+        catch (Exception ex) when (ex is NotSupportedException or HttpRequestException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<bool> JudgeAvailableAsync(Work work, int count, CancellationToken token)
+    {
         try
         {
             await ResolveJudgeAsync(work, count, token);
+            return true;
         }
         catch (Exception ex) when (ex is NotSupportedException or ArgumentException or HttpRequestException)
         {
-            judgeAvailable = false;
+            return false;
         }
+    }
 
-        var cells = new List<ExperimentPreview.Cell>(count);
-        var profiles = new HashSet<string>(StringComparer.Ordinal);
+    private async Task<ExperimentPreview.Cell> ResolveCellAsync(ExperimentFactor factor, ExperimentAlternative? alternative,
+        AgentDefinition definition, IReadOnlyList<EvaluationToolBinder.Binding> bindings, Work work,
+        HashSet<string> profiles, Revision? reference, bool judgeAvailable, CancellationToken token)
+    {
         var planned = work.Pack.Cases.Count * work.Trials;
-        IReadOnlyList<EvaluationToolBinder.Binding>? bindings = null;
-        for (var i = 0; i < count; i++)
+        var id = alternative?.Id ?? ReferenceId;
+        var reason = alternative is null ? "unsupported-profile" : factor.Kind switch
         {
-            token.ThrowIfCancellationRequested();
-            var alternative = i == 0 ? null : request.Alternatives[i - 1];
-            var id = alternative?.Id ?? ReferenceId;
-            var definition = snapshots[snapshots.Count == 1 ? 0 : i].Definition;
-            var reason = "tool-binding-unavailable";
-            try
+            ExperimentFactor.Setting => "unsupported-output-limit",
+            ExperimentFactor.Schema => "unproven-schema-compatibility",
+            _ => "unsupported-profile",
+        };
+        try
+        {
+            var revision = await VariantAsync(factor, alternative, definition, bindings, work, token);
+            if (factor.Kind == ExperimentFactor.Profile)
             {
-                if (i < snapshots.Count)
-                    bindings = await BindAsync(definition, work, request.AllowedDiscovery, offline, token);
-                if (bindings is null)
-                    throw new NotSupportedException();
-                reason = alternative is null ? "unsupported-profile" : request.Factor.Kind switch
-                {
-                    ExperimentFactor.Setting => "unsupported-output-limit",
-                    ExperimentFactor.Schema => "unproven-schema-compatibility",
-                    _ => "unsupported-profile",
-                };
-                var revision = await VariantAsync(request.Factor, alternative, definition, bindings, work, token);
-                if (request.Factor.Kind == ExperimentFactor.Profile)
-                {
-                    var provider = revision.Definition.Provider;
-                    if (!profiles.Add(Digest(new { provider, revision.Profile.Revision, revision.Definition.Agent.MaximumOutputTokens })))
-                        throw new ValidationException("Equivalent model profiles are not allowed.");
-                }
-                if (!judgeAvailable)
-                    throw new NotSupportedException();
-                reason = "unsupported-tool-use";
-                var condition = work.Add(revision, request.Factor.Kind == ExperimentFactor.Profile ? revision.Definition.Agent.Provider : null);
-                // Non-revision factors share the same bound surface and definition; only VariantAsync can change them.
-                var differences = i > 0 && cells[0].Supported && request.Factor.Kind == ExperimentFactor.Revision
-                    ? Differences(work.Revisions[0], revision, work.Conditions[0], condition) : [];
-                cells.Add(new(id, true, definition.Version, planned, [], differences, condition,
-                    revision.Profile.PricingRevision, revision.Profile.MaximumCost,
-                    revision.Definition.Agent.MaximumOutputTokens, revision.Profile.MaximumOutputTokens));
+                var provider = revision.Definition.Provider;
+                if (!profiles.Add(Digest(new { provider, revision.Profile.Revision, revision.Definition.Agent.MaximumOutputTokens })))
+                    throw new ValidationException("Equivalent model profiles are not allowed.");
             }
-            catch (Exception ex) when (ex is NotSupportedException or HttpRequestException or InvalidOperationException)
-            {
-                cells.Add(new(id, false, definition.Version, planned, [judgeAvailable ? reason : "unsupported-judge"], []));
-            }
+            if (!judgeAvailable)
+                throw new NotSupportedException();
+            reason = "unsupported-tool-use";
+            var condition = work.Add(revision, factor.Kind == ExperimentFactor.Profile ? revision.Definition.Agent.Provider : null);
+            // Non-revision factors share the same bound surface and definition; only VariantAsync can change them.
+            var differences = reference is not null && factor.Kind == ExperimentFactor.Revision
+                ? Differences(reference, revision, work.Conditions[0], condition) : [];
+            return new(id, true, definition.Version, planned, [], differences, condition,
+                revision.Profile.PricingRevision, revision.Profile.MaximumCost,
+                revision.Definition.Agent.MaximumOutputTokens, revision.Profile.MaximumOutputTokens);
         }
-        return cells;
+        catch (Exception ex) when (ex is NotSupportedException or HttpRequestException or InvalidOperationException)
+        {
+            return new(id, false, definition.Version, planned, [judgeAvailable ? reason : "unsupported-judge"], []);
+        }
     }
 
     private async Task<Revision> VariantAsync(

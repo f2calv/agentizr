@@ -25,8 +25,8 @@ internal sealed record ConsumerParityTestData(string Revision, string[] Queries,
     /// <summary>Typed constraints shared by both revisions. Omitted candidate scripts replay the baseline.</summary>
     internal sealed record Step(
         string User,
-        Script Baseline,
-        Script? Candidate = null,
+        [property: JsonPropertyName("baseline")] Script BaselineScript,
+        [property: JsonPropertyName("candidate")] Script? CandidateScript = null,
         EvaluationCheck.Answer? Answer = null,
         EvaluationCheck.Tool? Tool = null,
         Dictionary<string, JsonElement[]>? Fixtures = null,
@@ -34,7 +34,7 @@ internal sealed record ConsumerParityTestData(string Revision, string[] Queries,
         bool Rubric = false
     )
     {
-        internal Script Select(string revision) => revision == ConsumerParityTestData.Candidate ? Candidate ?? Baseline : Baseline;
+        internal Script Select(string revision) => revision == Candidate ? CandidateScript ?? BaselineScript : BaselineScript;
 
         internal EvaluationTurn ToTurn()
         {

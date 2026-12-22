@@ -39,23 +39,27 @@ internal static class EvaluationToolVariant
             description = value.GetString()!;
         }
         else
-        {
-            var name = target[(tool.Name.Length + 1)..];
-            if (string.IsNullOrWhiteSpace(name) || name.Contains('.') || JsonNode.Parse(schema.GetRawText()) is not JsonObject root
-                || root["properties"] is not JsonObject properties || properties[name] is not JsonObject parameter)
-                throw new ValidationException("Expected one existing tool parameter.");
-            if (factor.Kind == ExperimentFactor.Description)
-            {
-                if (parameter["description"]?.GetValue<string>() == value.GetString())
-                    throw new ValidationException("Expected changed parameter wording.");
-                parameter["description"] = value.GetString();
-            }
-            else
-                Restrict(root, parameter, Values(value), pack, tool.Name, name);
-            schema = JsonSerializer.SerializeToElement(root);
-        }
+            schema = ParameterSchema(tool, factor, value, pack);
         var overlay = binding with { Tool = new DisplayFunction(tool, description, schema) };
         return [.. bindings.Select(b => ReferenceEquals(b, binding) ? overlay : b)];
+    }
+
+    private static JsonElement ParameterSchema(AIFunction tool, ExperimentFactor factor, JsonElement value, EvaluationPack pack)
+    {
+        var schema = tool.JsonSchema;
+        var name = factor.Target![(tool.Name.Length + 1)..];
+        if (string.IsNullOrWhiteSpace(name) || name.Contains('.') || JsonNode.Parse(schema.GetRawText()) is not JsonObject root
+            || root["properties"] is not JsonObject properties || properties[name] is not JsonObject parameter)
+            throw new ValidationException("Expected one existing tool parameter.");
+        if (factor.Kind == ExperimentFactor.Description)
+        {
+            if (parameter["description"]?.GetValue<string>() == value.GetString())
+                throw new ValidationException("Expected changed parameter wording.");
+            parameter["description"] = value.GetString();
+        }
+        else
+            Restrict(root, parameter, Values(value), pack, tool.Name, name);
+        return JsonSerializer.SerializeToElement(root);
     }
 
     private static void Restrict(JsonObject root, JsonObject parameter, HashSet<string> selected,

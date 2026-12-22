@@ -262,17 +262,17 @@ public sealed class EvaluationExperimentPlannerTests
                 : new() { Definition = selected, IsActive = selected == reference });
         }
 
-        public ValueTask PublishAsync(AgentDefinition definition, int version, string? actor, string? reason, CancellationToken token) => throw new NotSupportedException();
-        public ValueTask<IReadOnlyList<AgentDefinitionHistoryItem>> GetHistoryAsync(string name, int limit, CancellationToken token) => throw new NotSupportedException();
-        public ValueTask<AgentDefinitionHistoryPage> GetHistoryPageAsync(string name, AgentDefinitionHistoryFilter filter, int skip, int take, CancellationToken token) => throw new NotSupportedException();
-        public ValueTask<AgentDefinitionVersionChangeResult> SetArchivedAsync(string name, string version, bool archived, string? actor, CancellationToken token) => throw new NotSupportedException();
-        public ValueTask<AgentDefinitionVersionChangeResult> DeleteAsync(string name, string version, CancellationToken token) => throw new NotSupportedException();
-        public ValueTask<bool> ActivateAsync(string name, string version, string? actor, string? reason, CancellationToken token, ExpectedActiveDefinition? expected = null) => throw new NotSupportedException();
-        public ValueTask<IAsyncDisposable> AcquireTenantActivationLockAsync(CancellationToken token) => throw new NotSupportedException();
-        public ValueTask<bool> DeactivateAsync(string name, string? actor, string reason, CancellationToken token, ExpectedActiveDefinition? expected = null) => throw new NotSupportedException();
-        public ValueTask<IReadOnlyList<AgentDefinition>> GetActiveDefinitionsAsync(CancellationToken token) => throw new NotSupportedException();
-        public ValueTask<AgentDefinitionSummaryPage> GetAgentsAsync(string? filter, int skip, int take, CancellationToken token) => throw new NotSupportedException();
-        public ValueTask<IReadOnlyDictionary<string, int>> CountAgentsAsync(IReadOnlyCollection<string> tenants, CancellationToken token) => throw new NotSupportedException();
-        public ValueTask<IReadOnlyList<AgentDefinitionActivationItem>> GetActivationHistoryAsync(string name, int limit, CancellationToken token) => throw new NotSupportedException();
+        public ValueTask PublishAsync(AgentDefinition definition, int schemaVersion, string? publishedBy, string? changeReason, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ValueTask<IReadOnlyList<AgentDefinitionHistoryItem>> GetHistoryAsync(string agentName, int limit, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ValueTask<AgentDefinitionHistoryPage> GetHistoryPageAsync(string agentName, AgentDefinitionHistoryFilter filter, int skip, int take, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ValueTask<AgentDefinitionVersionChangeResult> SetArchivedAsync(string agentName, string definitionVersion, bool archived, string? changedBy, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ValueTask<AgentDefinitionVersionChangeResult> DeleteAsync(string agentName, string definitionVersion, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ValueTask<bool> ActivateAsync(string agentName, string definitionVersion, string? activatedBy, string? changeReason, CancellationToken cancellationToken, ExpectedActiveDefinition? expectedActive = null) => throw new NotSupportedException();
+        public ValueTask<IAsyncDisposable> AcquireTenantActivationLockAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ValueTask<bool> DeactivateAsync(string agentName, string? deactivatedBy, string changeReason, CancellationToken cancellationToken, ExpectedActiveDefinition? expectedActive = null) => throw new NotSupportedException();
+        public ValueTask<IReadOnlyList<AgentDefinition>> GetActiveDefinitionsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ValueTask<AgentDefinitionSummaryPage> GetAgentsAsync(string? nameFilter, int skip, int take, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ValueTask<IReadOnlyDictionary<string, int>> CountAgentsAsync(IReadOnlyCollection<string> tenantIds, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ValueTask<IReadOnlyList<AgentDefinitionActivationItem>> GetActivationHistoryAsync(string agentName, int limit, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }
