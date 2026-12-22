@@ -2,7 +2,7 @@ namespace CasCap.AgentRuntime.Contracts.V1;
 
 /// <summary>Two immutable revisions evaluated in the authenticated scope.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record ComparisonRequest(
+public record ComparisonRequest(
     [property: JsonRequired] string BaselineVersion,
     [property: JsonRequired] string CandidateVersion,
     [property: JsonRequired] CasePack Pack,

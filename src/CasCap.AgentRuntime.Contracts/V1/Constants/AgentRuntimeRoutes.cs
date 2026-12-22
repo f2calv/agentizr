@@ -76,7 +76,10 @@ public static class AgentRuntimeRoutes
     public const string DefinitionEvaluation = "/definitions/{definitionVersion}/evaluate";
 
     /// <summary>Preview a bounded comparison without running either revision.</summary>
-    public const string ComparisonPreview = Definitions + "/comparisons/preview";
+    public const string ComparisonPreview = Comparisons + "/preview";
+
+    /// <summary>Execute an approved comparison.</summary>
+    public const string Comparisons = Definitions + "/comparisons";
 
     /// <summary>Gets the route for deactivating the active definition.</summary>
     public const string DefinitionDeactivation = "/definitions/active/deactivate";

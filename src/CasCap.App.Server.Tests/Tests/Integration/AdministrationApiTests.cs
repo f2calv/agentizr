@@ -237,7 +237,33 @@ public sealed class AdministrationApiTests(AgentDefinitionAdministrationWebAppli
         var preview = await response.Content.ReadFromJsonAsync<ComparisonPreview>(token);
         Assert.Equal(2, preview!.Plan.Conditions.Count);
         Assert.Equal(0, host.EvaluationFactory.SessionCount);
+        var execution = AdministrationRoutes.Format(AdministrationRoutes.Comparisons, AppId, "preview");
+        var approved = new RunComparisonRequest(request, preview.PreviewDigest);
+        using var noCookie = await bearer.PostAsJsonAsync(execution, approved, token);
+        Assert.Equal(HttpStatusCode.Unauthorized, noCookie.StatusCode);
+        using var forbidden = await other.PostAsJsonAsync(execution, approved, token);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        using var crossApp = await other.PostAsJsonAsync(
+            AdministrationRoutes.Format(AdministrationRoutes.Comparisons, "other", "preview"), approved, token);
+        Assert.Equal(HttpStatusCode.Conflict, crossApp.StatusCode);
+        using var stale = await client.PostAsJsonAsync(execution, new RunComparisonRequest(request, "stale"), token);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal(0, host.ComparisonAttempts);
+        using var completed = await client.PostAsJsonAsync(execution, approved, token);
+        completed.EnsureSuccessStatusCode();
+        Assert.Equal("complete", (await completed.Content.ReadFromJsonAsync<ComparisonReport>(token))!.Status);
+        Assert.Equal(2, host.ComparisonAttempts);
+        host.Reply = _ => throw new HttpRequestException("synthetic unavailable");
+        using var partial = await client.PostAsJsonAsync(execution, approved, token);
+        partial.EnsureSuccessStatusCode();
+        var report = await partial.Content.ReadFromJsonAsync<ComparisonReport>(token);
+        Assert.Equal("unavailable", report!.Status);
+        Assert.Equal("unrun", Assert.Single(report.Pairs).Candidate.Status);
+        Assert.Empty((await client.GetFromJsonAsync<AgentDefinitionActivationResponse[]>(
+            AdministrationRoutes.Format(AdministrationRoutes.DefinitionActivations, AppId, "preview"), token))!);
         client.DefaultRequestHeaders.Remove(AdministrationRoutes.AntiforgeryHeaderName);
+        using var unsafeExecution = await client.PostAsJsonAsync(execution, approved, token);
+        Assert.Equal(HttpStatusCode.BadRequest, unsafeExecution.StatusCode);
         using var unprotected = await client.PostAsJsonAsync(path, request, token);
         Assert.Equal(HttpStatusCode.BadRequest, unprotected.StatusCode);
     }

@@ -194,6 +194,47 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
         new(40, 30, 0, "USD"));
 
     [Fact]
+    public async Task CompareAsync_RequiresExactApprovalAndReportsAFixAndRegressionWithoutActivation()
+    {
+        using var host = new AgentDefinitionAdministrationWebApplicationFactory
+        {
+            Reply = attempt => attempt <= 2 ? "42 private-marker" : "7 private-marker",
+        };
+        using var http = host.CreateClient();
+        var client = new AgentDefinitionAdminClient(http);
+        var token = TestContext.Current.CancellationToken;
+        foreach (var version in new[] { "base", "next" })
+            await client.PublishAsync("compare", AgentDefinitionTestData.CreatePublishRequest(version, "model"), token);
+        var first = PreviewRequest();
+        var second = new CasePack.Case("another", [new("private-question",
+            [new("answer", "answer", "mandatory", JsonSerializer.SerializeToElement(new { expectedNumber = 7 }))])]);
+        var request = first with { Pack = first.Pack with { Cases = [first.Pack.Cases[0], second] } };
+        var preview = await client.PreviewComparisonAsync("compare", request, token);
+        Assert.Equal(0, host.ComparisonAttempts);
+        var stale = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            client.RunComparisonAsync("compare", new(request with { TrialsPerCase = 2 }, preview.PreviewDigest), token));
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        using var missing = await http.PostAsJsonAsync("/api/v1/agents/compare/definitions/comparisons", request, token);
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        Assert.Equal(0, host.ComparisonAttempts);
+        var report = await client.RunComparisonAsync("compare", new(request, preview.PreviewDigest), token);
+        Assert.Equal("complete", report.Status);
+        Assert.Equal(["regression", "fix"], report.Pairs.Select(p => p.Classification));
+        Assert.Equal(4, host.ComparisonAttempts);
+        Assert.Equal(2, report.MatchedPairs);
+        Assert.All(report.UsageAndCost, u =>
+        {
+            Assert.Equal(0m, u.EstimatedCost);
+            Assert.Equal(6, u.InputTokens);
+            Assert.Equal(2, u.OutputTokens);
+        });
+        Assert.DoesNotContain("private-", JsonSerializer.Serialize(report), StringComparison.Ordinal);
+        Assert.DoesNotContain("private-", ComparisonReportFormatter.ToMarkdown(report), StringComparison.Ordinal);
+        Assert.Null(await client.GetActiveAsync("compare", token));
+        Assert.Empty(await client.GetActivationHistoryAsync("compare", 10, token));
+    }
+
+    [Fact]
     public async Task PreviewAsync_ValidatesScopeBoundsAndInactivityWithoutInference()
     {
         using var host = new AgentDefinitionAdministrationWebApplicationFactory();
@@ -248,6 +289,7 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
         using var active = await http.PostAsJsonAsync(path, request, token);
         Assert.Equal(HttpStatusCode.BadRequest, active.StatusCode);
         Assert.Equal(0, host.EvaluationFactory.SessionCount);
+        Assert.Equal(0, host.ComparisonAttempts);
     }
 
     [Fact]

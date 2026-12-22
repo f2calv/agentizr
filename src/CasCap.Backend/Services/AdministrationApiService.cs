@@ -27,14 +27,16 @@ public sealed class AdministrationApiService
         IOptions<DatabaseConfig> databaseConfig,
         AdministrationAccessService accessSvc,
         AgentDefinitionAdministrationService administrationSvc,
-        EvaluationPreviewService preview)
+        EvaluationPreviewService preview,
+        AgentDefinitionComparisonService comparisons)
     {
         _policyConfig = policyConfig;
         _runtimeConfig = runtimeConfig;
         _databaseConfig = databaseConfig;
         _accessSvc = accessSvc;
         _administrationSvc = administrationSvc;
-        Definitions = new AgentDefinitionApiService(administrationSvc, preview, browser: true, definitionJsonOptions: BrowserDefinitionJsonOptions);
+        Definitions = new AgentDefinitionApiService(administrationSvc, preview, comparisons,
+            browser: true, definitionJsonOptions: BrowserDefinitionJsonOptions);
     }
 
     /// <summary>Gets definition reads, publication and evaluation, with enum names in snapshot definitions for the browser.</summary>

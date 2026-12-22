@@ -110,6 +110,7 @@ public static partial class WebApplicationBuilderExtensions
         builder.Services.AddScoped<AgentExecutionCoordinator>();
         builder.Services.AddScoped<AgentSessionControlService>();
         builder.Services.AddHttpClient(nameof(EvaluationBudgetHandler))
+            .RemoveAllLoggers()
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
         builder.Services.AddScoped<EvaluationAgentFactory>();
         builder.Services.AddScoped<IEvaluationAgentFactory>(services => services.GetRequiredService<EvaluationAgentFactory>());
@@ -123,6 +124,7 @@ public static partial class WebApplicationBuilderExtensions
         builder.Services.AddScoped<EvaluationApproval>();
         builder.Services.AddScoped<EvaluationComparisonPlanner>();
         builder.Services.AddScoped<EvaluationPreviewService>();
+        builder.Services.AddScoped<AgentDefinitionComparisonService>();
         builder.Services.AddScoped<EvaluationTrialRunner>();
         builder.Services.AddScoped<AgentDefinitionEvaluator>();
         builder.Services.AddScoped<AgentDefinitionAdministrationService>();

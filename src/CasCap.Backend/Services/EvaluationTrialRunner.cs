@@ -47,7 +47,8 @@ internal sealed class EvaluationTrialRunner(
 
     internal static async Task<EvaluationTrial> GradeAsync(
         EvaluationCase item, EvaluationTrial trial, EvaluationJudge? judge,
-        IReadOnlyDictionary<EvaluationCheck.Rubric, string?>? calibration, CancellationToken cancellationToken)
+        IReadOnlyDictionary<EvaluationCheck.Rubric, string?>? calibration, CancellationToken cancellationToken,
+        EvaluationBudget? budget = null)
     {
         var checks = new List<EvaluationVerdict>();
         var history = new List<EvaluationCase.Message>(item.History ?? []);
@@ -66,8 +67,18 @@ internal sealed class EvaluationTrialRunner(
                     && (trial.Observations.Count <= observation.TurnIndex || trial.Observations[observation.TurnIndex].Error is not null))
                     result = result with { Verdict = "inconclusive", Reason = "follow-up-missing" };
                 else if (check.Rule is EvaluationCheck.Rubric rubric && result.Reason == "judge-unavailable"
-                    && judge is not null && calibration is not null)
-                    result = await judge.GradeAsync(rubric, result, history, calibration, cancellationToken);
+                    && judge is not null && calibration is not null && budget?.StopReason is null)
+                {
+                    try
+                    {
+                        result = await judge.GradeAsync(rubric, result, history, calibration, budget?.Token ?? cancellationToken);
+                    }
+                    catch (Exception ex) when (!cancellationToken.IsCancellationRequested && budget?.StopReason is not null
+                        && ex is InvalidOperationException or TimeoutException or OperationCanceledException or HttpRequestException)
+                    {
+                        result = result with { Reason = budget.StopReason };
+                    }
+                }
                 checks.Add(result);
                 failed |= check.Importance == "mandatory" && result.Verdict == "fail";
                 incomplete |= check.Importance != "advisory" && result.Verdict == "inconclusive";
@@ -87,7 +98,9 @@ internal sealed class EvaluationTrialRunner(
         IReadOnlyList<EvaluationToolBinder.Binding> bindings,
         TimeSpan timeout,
         CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, JsonElement>? legacyResponses = null)
+        IReadOnlyDictionary<string, JsonElement>? legacyResponses = null,
+        EvaluationAgentFactory? comparisonFactory = null, EvaluationComparisonOptions.Profile? profile = null,
+        EvaluationBudget? budget = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var logger = loggerFactory.CreateLogger<AgentDefinitionEvaluator>();
@@ -111,7 +124,12 @@ internal sealed class EvaluationTrialRunner(
         var status = "complete";
         try
         {
-            var (agent, instructions) = factory.Create(definition.Provider, definition.Agent, tools);
+            using var lease = comparisonFactory is null ? null : await comparisonFactory.CreateComparisonAsync(
+                definition.Agent, definition.Provider, profile ?? throw new ArgumentNullException(nameof(profile)),
+                budget ?? throw new ArgumentNullException(nameof(budget)), tools, cancellationToken);
+            var (agent, instructions) = lease is null
+                ? factory.Create(definition.Provider, definition.Agent, tools)
+                : (lease.Agent, lease.Instructions);
             var session = await agent.CreateSessionAsync(cancellationToken);
             var scope = new AgentRunScope();
             var history = item.History?.Select(m => new ChatMessage(new ChatRole(m.Role), m.Content)).ToArray();
@@ -139,7 +157,13 @@ internal sealed class EvaluationTrialRunner(
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            status = ex is OperationCanceledException ? "timed-out" : "incomplete";
+            status = budget?.StopReason ?? (ex switch
+            {
+                OperationCanceledException or TimeoutException => "timed-out",
+                NotSupportedException when budget is not null => "unsupported",
+                _ when budget is not null => "unavailable",
+                _ => "incomplete",
+            });
             observations.Add(new(observations.Count + 1, false, string.Empty, recorder.ToolCalls, null,
                 legacyResponses is null ? "Agent turn failed." : $"{ex.GetType().Name}: {ex.Message}"));
         }

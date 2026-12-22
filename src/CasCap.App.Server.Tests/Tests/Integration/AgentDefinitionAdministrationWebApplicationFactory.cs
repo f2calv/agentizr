@@ -7,6 +7,38 @@ namespace CasCap.IntegrationTests;
 public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApplicationFactory
 {
     internal ScriptedEvaluationAgentFactory EvaluationFactory { get; } = new(ScriptedEvaluationAgentFactory.Answer("The answer is 42."));
+    internal int ComparisonAttempts { get; private set; }
+    internal Func<int, string> Reply { get; set; } = _ => "42";
+    internal bool RequestTool { get; set; }
+
+    private sealed class ComparisonTransport(AgentDefinitionAdministrationWebApplicationFactory host) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var content = host.Reply(++host.ComparisonAttempts);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    model = "model",
+                    created_at = "2026-01-01T00:00:00Z",
+                    message = host.RequestTool && host.ComparisonAttempts == 1
+                        ? (object)new
+                        {
+                            role = "assistant",
+                            content = "",
+                            tool_calls = new[] { new { function = new { name = "get_current_datetime_state", arguments = new { } } } },
+                        }
+                        : new { role = "assistant", content },
+                    done = true,
+                    done_reason = "stop",
+                    prompt_eval_count = 3,
+                    eval_count = 1,
+                }),
+            });
+        }
+    }
 
     /// <inheritdoc/>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -24,6 +56,8 @@ public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApp
             services.RemoveAll<IAgentDefinitionAdministrationStore>();
             services.RemoveAll<IEvaluationAgentFactory>();
             services.AddScoped<IEvaluationAgentFactory>(_ => EvaluationFactory);
+            services.AddHttpClient(nameof(EvaluationBudgetHandler))
+                .ConfigurePrimaryHttpMessageHandler(() => new ComparisonTransport(this));
             services.Configure<EvaluationComparisonOptions>(options => options.Profiles.Add("test",
                 new(AgentType.Ollama, "model", "revision-1", new Uri("http://localhost:11434"), 16384, 512, 0m, "free-1", Tools: true)));
             services.AddSingleton<TestDefinitionStore>();

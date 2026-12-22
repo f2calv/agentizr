@@ -38,7 +38,7 @@ internal sealed class EvaluationPreviewService(EvaluationComparisonPlanner plann
 
     internal sealed record Approved(EvaluationComparisonPlanner.Resolution Resolution, DateTimeOffset ExpiresAt)
     {
-        internal EvaluationBudget StartBudget(TimeProvider time, CancellationToken token)
+        internal EvaluationBudget StartBudget(TimeProvider time, CancellationToken token, CancellationToken stop = default)
         {
             var remaining = ExpiresAt - time.GetUtcNow();
             if (remaining <= TimeSpan.Zero)
@@ -46,7 +46,7 @@ internal sealed class EvaluationPreviewService(EvaluationComparisonPlanner plann
             var plan = Resolution.Plan;
             var ceiling = TimeSpan.FromSeconds(plan.MaximumElapsedSeconds);
             return new(plan.MaximumProviderRequests, remaining < ceiling ? remaining : ceiling,
-                plan.MaximumEstimatedSpend, time, token);
+                plan.MaximumEstimatedSpend, time, token, stop);
         }
     }
 
@@ -56,7 +56,9 @@ internal sealed class EvaluationPreviewService(EvaluationComparisonPlanner plann
         if (approval.Read(digest, Scope(agentName, administration, request)) is not { } proof)
             return null;
         var resolved = await planner.ResolveAsync(agentName, request, token);
-        return resolved is not null && resolved.Fingerprint == proof.Plan && proof.ExpiresAt > clock.GetUtcNow()
+        if (resolved is null)
+            throw new KeyNotFoundException("A scoped comparison revision is no longer available.");
+        return resolved.Fingerprint == proof.Plan && proof.ExpiresAt > clock.GetUtcNow()
             ? new(resolved, proof.ExpiresAt) : null;
     }
 }
