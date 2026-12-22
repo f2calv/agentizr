@@ -96,6 +96,7 @@ public sealed class AgentDefinitionsController(AgentDefinitionApiService definit
     /// <inheritdoc cref="AgentDefinitionApiService.PreviewAsync"/>
     [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.ComparisonPreview, Name = "PreviewAgentDefinitionComparisonV1")]
     [Authorize(Policy = AgentRuntimePolicies.DefinitionActivate)]
+    [ValidateAntiForgeryToken]
     [EndpointSummary("Previews a scoped comparison without model calls")]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
