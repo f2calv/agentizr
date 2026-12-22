@@ -9,7 +9,7 @@ public sealed partial class OperationalEvaluationRunner(AdministrationApiClient 
     : CancellableComponentBase
 {
     private (string AppId, string AgentName)? _loaded;
-    private ApiStatus? _status;
+    private ApiStatus? LoadStatus { get; set; }
     private EvaluationSuiteResponse[] _suites = [];
     private EvaluationSuiteResponse? _suite;
     private readonly HashSet<string> _selected = [];
@@ -26,7 +26,7 @@ public sealed partial class OperationalEvaluationRunner(AdministrationApiClient 
     private string _currency = string.Empty;
     private bool _busy;
     private bool _cancelling;
-    private string? _error;
+    private string? ErrorMessage { get; set; }
     private EvaluationRequest? _request;
     private EvaluationPreview? _preview;
     private EvaluationEvent? _progress;
@@ -58,7 +58,7 @@ public sealed partial class OperationalEvaluationRunner(AdministrationApiClient 
     private Task LoadAsync()
     {
         _loaded = (AppId, AgentName);
-        _status = null;
+        LoadStatus = null;
         _busy = _retain = _cancelling = false;
         _progress = null;
         _report = null;
@@ -75,29 +75,36 @@ public sealed partial class OperationalEvaluationRunner(AdministrationApiClient 
             var suites = await ResolveAsync(apiClient.GetEvaluationSuitesAsync(AppId, AgentName, token), token);
             if (!suites.IsSuccess || suites.Value is null)
             {
-                _status = suites.IsSuccess ? ApiStatus.Failed : suites.Status;
+                LoadStatus = suites.IsSuccess ? ApiStatus.Failed : suites.Status;
                 return;
             }
             _suites = [.. suites.Value.Where(s => s.Modalities.Count > 0)
                 .OrderByDescending(s => s.Modalities.Contains(EvaluationModality.Chat))];
             SelectSuite(_suites.FirstOrDefault());
-            for (var page = 1; _suite is not null; page++)
-            {
-                var versions = await ResolveAsync(apiClient.GetHistoryAsync(AppId, AgentName, DefinitionHistoryFilter.All, page, 100, token), token);
-                if (!versions.IsSuccess || versions.Value is not { } history)
-                {
-                    _status = versions.IsSuccess ? ApiStatus.Failed : versions.Status;
-                    return;
-                }
-                _versions.AddRange(history.Items.Select(item => item.DefinitionVersion));
-                _baseline ??= history.Items.FirstOrDefault(item => item.IsActive)?.DefinitionVersion;
-                if (_versions.Count >= history.TotalCount || history.Items.Count == 0)
-                    break;
-            }
-            _baseline ??= _versions.ElementAtOrDefault(1);
-            _candidate = _versions.FirstOrDefault(version => version != _baseline);
-            _status = ApiStatus.Success;
+            await LoadVersionsAsync(token);
         }, renew: true);
+    }
+
+    private async Task LoadVersionsAsync(CancellationToken token)
+    {
+        var page = 1;
+        while (_suite is not null)
+        {
+            var versions = await ResolveAsync(apiClient.GetHistoryAsync(AppId, AgentName, DefinitionHistoryFilter.All, page, 100, token), token);
+            if (!versions.IsSuccess || versions.Value is not { } history)
+            {
+                LoadStatus = versions.IsSuccess ? ApiStatus.Failed : versions.Status;
+                return;
+            }
+            _versions.AddRange(history.Items.Select(item => item.DefinitionVersion));
+            _baseline ??= history.Items.FirstOrDefault(item => item.IsActive)?.DefinitionVersion;
+            if (_versions.Count >= history.TotalCount || history.Items.Count == 0)
+                break;
+            page++;
+        }
+        _baseline ??= _versions.ElementAtOrDefault(1);
+        _candidate = _versions.FirstOrDefault(version => version != _baseline);
+        LoadStatus = ApiStatus.Success;
     }
 
     private void SelectSuite(EvaluationSuiteResponse? suite)
@@ -124,7 +131,7 @@ public sealed partial class OperationalEvaluationRunner(AdministrationApiClient 
     {
         _preview = null;
         _request = null;
-        _error = null;
+        ErrorMessage = null;
     }
 
     private Task PreviewAsync() => RunAsync(async token =>
@@ -171,7 +178,7 @@ public sealed partial class OperationalEvaluationRunner(AdministrationApiClient 
         if (!Approved)
         {
             Invalidate();
-            _error = "Approval expired. Preview again.";
+            ErrorMessage = "Approval expired. Preview again.";
             return;
         }
         var run = new RunEvaluationRequest { Request = _request, PreviewDigest = _preview!.PreviewDigest! };
@@ -197,7 +204,7 @@ public sealed partial class OperationalEvaluationRunner(AdministrationApiClient 
         if (_progress is not { } current || _cancelling)
             return;
         _cancelling = true;
-        _error = null;
+        ErrorMessage = null;
         var result = await ResolveAsync(apiClient.CancelEvaluationAsync(AppId, AgentName, current.RunId, token), token);
         if (_progress?.RunId == current.RunId && !result.IsSuccess)
         {
@@ -209,8 +216,8 @@ public sealed partial class OperationalEvaluationRunner(AdministrationApiClient 
     private void Fail(ApiStatus status, string message)
     {
         if (status is ApiStatus.Unauthorized or ApiStatus.Forbidden)
-            _status = status;
-        _error = status switch
+            LoadStatus = status;
+        ErrorMessage = status switch
         {
             ApiStatus.Conflict => "Approval is stale or already used. Preview again.",
             ApiStatus.NotFound => "The selected version or run was not found.",

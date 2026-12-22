@@ -52,11 +52,32 @@ internal sealed class EvaluationEvidenceService(
         OperationalEvaluationProjection projection,
         CancellationToken token)
     {
-        var now = timeProvider.GetUtcNow();
+        var report = CreateReport(reservation, projection, timeProvider.GetUtcNow());
+        if (report.RetentionStatus is EvaluationRetentionStatus.NotRequested or EvaluationRetentionStatus.Expired)
+            return report;
+        try
+        {
+            if (store is not null && await store.CompleteAsync(reservation, report, token))
+                return report;
+        }
+        catch (Exception ex) when (ex is DbException or DbUpdateException or TimeoutException)
+        {
+            // The commit may be ambiguous. Keep the execution report; reconciliation owns abandoned reservations.
+            token.ThrowIfCancellationRequested();
+        }
+        return report with { RetentionStatus = EvaluationRetentionStatus.Failed };
+    }
+
+    private static EvaluationEvidence CreateReport(
+        EvaluationReservation reservation,
+        OperationalEvaluationProjection projection,
+        DateTimeOffset now
+    )
+    {
         var plan = reservation.Admission;
         var conditions = plan.Conditions;
         var safe = EvaluationRedaction.Safe(projection, conditions);
-        var report = new EvaluationEvidence
+        return new EvaluationEvidence
         {
             EvidenceSchemaVersion = 1,
             RunId = reservation.RunId,
@@ -82,19 +103,6 @@ internal sealed class EvaluationEvidenceService(
             Pairs = safe ? [.. projection.Pairs] : [],
             Usage = safe ? projection.Usage : null,
         };
-        if (report.RetentionStatus is EvaluationRetentionStatus.NotRequested or EvaluationRetentionStatus.Expired)
-            return report;
-        try
-        {
-            if (store is not null && await store.CompleteAsync(reservation, report, token))
-                return report;
-        }
-        catch (Exception ex) when (ex is DbException or DbUpdateException or TimeoutException)
-        {
-            // The commit may be ambiguous. Keep the execution report; reconciliation owns abandoned reservations.
-            token.ThrowIfCancellationRequested();
-        }
-        return report with { RetentionStatus = EvaluationRetentionStatus.Failed };
     }
 
     /// <summary>Read authorized history with an exclusive acceptance cursor and a maximum of 100 results.</summary>

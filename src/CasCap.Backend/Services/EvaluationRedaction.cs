@@ -24,19 +24,8 @@ internal static class EvaluationRedaction
         var differences = new HashSet<string>(value.ConditionDifferences, StringComparer.Ordinal);
         if (string.IsNullOrEmpty(value.GraderRevision))
             differences.Add("missingGrader");
-        foreach (var definition in new[] { value.Baseline, value.Candidate })
-        {
-            if (definition.Provider is null)
-                differences.Add("missingProvider");
-            if (definition.Model is null)
-                differences.Add("missingModel");
-            if (definition.SettingsDigest is null)
-                differences.Add("missingSettings");
-            if (definition.ToolCatalogDigest is null)
-                differences.Add("missingToolCatalog");
-            if (value.Modality != EvaluationModality.Chat && definition.RealtimeInstructionsDigest is null)
-                differences.Add("missingRealtimeInstructions");
-        }
+        AddMissingIdentity(differences, value.Baseline, value.Modality);
+        AddMissingIdentity(differences, value.Candidate, value.Modality);
         return value with
         {
             GraderRevision = value.GraderRevision ?? string.Empty,
@@ -44,6 +33,20 @@ internal static class EvaluationRedaction
             Compatible = differences.Count == 0 ? value.Compatible : false,
             ConditionDifferences = differences.Order(StringComparer.Ordinal).ToList().AsReadOnly(),
         };
+    }
+
+    private static void AddMissingIdentity(HashSet<string> differences, EvaluationDefinitionConditions definition, string modality)
+    {
+        if (definition.Provider is null)
+            differences.Add("missingProvider");
+        if (definition.Model is null)
+            differences.Add("missingModel");
+        if (definition.SettingsDigest is null)
+            differences.Add("missingSettings");
+        if (definition.ToolCatalogDigest is null)
+            differences.Add("missingToolCatalog");
+        if (modality != EvaluationModality.Chat && definition.RealtimeInstructionsDigest is null)
+            differences.Add("missingRealtimeInstructions");
     }
 
     /// <summary>Validate budget fields before they enter the reservation.</summary>

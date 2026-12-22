@@ -22,20 +22,7 @@ internal static class OperationalEvaluationReport
         {
             var baseline = reference[(row.CaseId, row.TurnIndex, row.CheckId)];
             var compatible = samples[row.CaseId].All(x => x.Matched);
-            var matched = 0;
-            string? reason = null;
-            long? elapsed = null;
-            foreach (var sample in samples[row.CaseId])
-            {
-                var before = Find(sample.Baseline, row);
-                var after = Find(sample.Candidate, row);
-                if (sample.Matched && before?.Verdict is Verdict.Pass or Verdict.Fail && after?.Verdict is Verdict.Pass or Verdict.Fail)
-                    matched++;
-                if (after?.Verdict == row.Verdict)
-                    reason ??= after.Reason;
-                if (after is not null && (realtime ? after.RelativeMilliseconds : sample.Candidate.ElapsedMilliseconds) is { } duration)
-                    elapsed = (elapsed ?? 0) + duration;
-            }
+            var (matched, reason, elapsed) = SummarizeSamples(samples[row.CaseId], row, realtime);
             var verdict = row.Unrun == row.Trials ? Verdict.Unrun : row.Verdict;
             checks.Add(new()
             {
@@ -55,16 +42,7 @@ internal static class OperationalEvaluationReport
                 CheckId = row.CheckId,
                 Matched = matched > 0,
                 MatchedSamples = matched,
-                Classification = (baseline.Verdict, verdict) switch
-                {
-                    _ when !compatible => Pair.Incompatible,
-                    _ when baseline.Unrun == baseline.Trials || verdict == Verdict.Unrun => Pair.Unrun,
-                    _ when matched != row.Trials => Pair.Inconclusive,
-                    (Verdict.Fail, Verdict.Pass) => Pair.Improvement,
-                    (Verdict.Pass, Verdict.Fail) => Pair.Regression,
-                    (Verdict.Pass, Verdict.Pass) or (Verdict.Fail, Verdict.Fail) => Pair.Unchanged,
-                    _ => Pair.Inconclusive,
-                },
+                Classification = Classify(baseline, verdict, compatible, matched, row.Trials),
             });
         }
         var status = report.Status switch
@@ -75,10 +53,61 @@ internal static class OperationalEvaluationReport
             "unsupported" or Status.Unavailable => Status.Unavailable,
             _ => Status.Failed,
         };
-        var usage = report.UsageAndCost;
+        return new(status, checks, pairs, SummarizeUsage(report.UsageAndCost, attempts, retries, audioUnits));
+    }
+
+    private static (int Matched, string? Reason, long? Elapsed) SummarizeSamples(
+        IEnumerable<ComparisonReport.Pair> samples,
+        ComparisonReport.Summary row,
+        bool realtime
+    )
+    {
+        var matched = 0;
+        string? reason = null;
+        long? elapsed = null;
+        foreach (var sample in samples)
+        {
+            var before = Find(sample.Baseline, row);
+            if (Find(sample.Candidate, row) is not { } after)
+                continue;
+            if (sample.Matched && before?.Verdict is Verdict.Pass or Verdict.Fail && after.Verdict is Verdict.Pass or Verdict.Fail)
+                matched++;
+            if (after.Verdict == row.Verdict)
+                reason ??= after.Reason;
+            var duration = realtime ? after.RelativeMilliseconds : sample.Candidate.ElapsedMilliseconds;
+            if (duration is not null)
+                elapsed = (elapsed ?? 0) + duration;
+        }
+        return (matched, reason, elapsed);
+    }
+
+    private static string Classify(
+        ComparisonReport.Summary baseline,
+        string verdict,
+        bool compatible,
+        int matched,
+        int trials
+    ) => (baseline.Verdict, verdict) switch
+    {
+        _ when !compatible => Pair.Incompatible,
+        _ when baseline.Unrun == baseline.Trials || verdict == Verdict.Unrun => Pair.Unrun,
+        _ when matched != trials => Pair.Inconclusive,
+        (Verdict.Fail, Verdict.Pass) => Pair.Improvement,
+        (Verdict.Pass, Verdict.Fail) => Pair.Regression,
+        (Verdict.Pass, Verdict.Pass) or (Verdict.Fail, Verdict.Fail) => Pair.Unchanged,
+        _ => Pair.Inconclusive,
+    };
+
+    private static EvaluationUsage SummarizeUsage(
+        IReadOnlyList<ComparisonReport.Usage> usage,
+        int attempts,
+        int retries,
+        long? audioUnits
+    )
+    {
         var input = usage.Aggregate((long?)0, (sum, charge) => sum + charge.InputTokens);
         var output = usage.Aggregate((long?)0, (sum, charge) => sum + charge.OutputTokens);
-        return new(status, checks, pairs, new()
+        return new()
         {
             Requests = attempts,
             Retries = retries,
@@ -88,7 +117,7 @@ internal static class OperationalEvaluationReport
             TotalTokens = usage.Count == 0 ? null : input + output,
             EstimatedCost = usage.Count == 0 ? null : usage.Aggregate((decimal?)0, (sum, charge) => sum + charge.EstimatedCost),
             Currency = usage.FirstOrDefault()?.Currency,
-        });
+        };
     }
 
     private static TrialSummary.Check? Find(TrialSummary trial, ComparisonReport.Summary row) =>

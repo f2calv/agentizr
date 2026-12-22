@@ -16,7 +16,7 @@ public sealed partial class OperationalEvaluationHistory(
     private const string CursorParameter = "cursor";
     private const string RunParameter = "runId";
     private (string AppId, string AgentName, string? Cursor, string? RunId)? _loaded;
-    private EvaluationHistoryPage? _history;
+    private EvaluationHistoryPage? HistoryPage { get; set; }
     private EvaluationEvidence? _evidence;
     private ApiStatus? _status;
     private bool _deleting;
@@ -61,13 +61,13 @@ public sealed partial class OperationalEvaluationHistory(
     private Task ReloadAsync()
     {
         _status = null;
-        _history = null;
+        HistoryPage = null;
         _evidence = null;
         _deleting = false;
         return RunAsync(async token =>
         {
             if (RunId is null)
-                _history = await ResolveAsync(apiClient.GetEvaluationHistoryAsync(AppId, AgentName, Cursor, PageSize, token), token);
+                HistoryPage = await ResolveAsync(apiClient.GetEvaluationHistoryAsync(AppId, AgentName, Cursor, PageSize, token), token);
             else if (RunId is "" or "." or ".." or { Length: > 100 })
                 _status = ApiStatus.NotFound;
             else

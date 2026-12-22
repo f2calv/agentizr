@@ -2,32 +2,32 @@
 
 <MudPaper Class="pa-4 mt-3" Outlined="true">
     <MudText Typo="Typo.h6" HtmlTag="h2">Activation review for @CandidateVersion</MudText>
-    @if (_policy is null)
+    @if (PolicyResult is null)
     {
         <MudProgressLinear Indeterminate="true" aria-label="Loading activation policy" />
     }
-    else if (!_policy.IsSuccess)
+    else if (!PolicyResult.IsSuccess)
     {
-        <PageState Status="_policy.Status" OnRetry="OnRefresh" />
+        <PageState Status="PolicyResult.Status" OnRetry="OnRefresh" />
     }
-    else if (_policy.Value is { Configured: false, Policy: null, PolicyVersion: null or > 0 } absent)
+    else if (PolicyResult.Value is { Configured: false, Policy: null, PolicyVersion: null or > 0 } absent)
     {
         <MudText>@(absent.PolicyVersion is { } revision ? $"Activation policy removed at revision {revision}." : "No activation policy configured.")</MudText>
     }
-    else if (_policy.Value is { Configured: true, PolicyVersion: > 0, Policy.RequiredSuites.Count: > 0 } state)
+    else if (PolicyResult.Value is { Configured: true, PolicyVersion: > 0, Policy.RequiredSuites.Count: > 0 } state)
     {
         <MudText>Activation policy @state.PolicyVersion · Evidence must be within @state.Policy.FreshnessDays days.</MudText>
-        @if (_eligibility is null)
+        @if (EligibilityResult is null)
         {
             <MudProgressLinear Indeterminate="true" aria-label="Checking activation eligibility" />
         }
-        else if (!_eligibility.IsSuccess)
+        else if (!EligibilityResult.IsSuccess)
         {
-            <PageState Status="_eligibility.Status" OnRetry="OnRefresh" />
+            <PageState Status="EligibilityResult.Status" OnRetry="OnRefresh" />
         }
-        else if (_review is not null)
+        else if (Review is not null)
         {
-            @foreach (var item in _review.Requirements)
+            @foreach (var item in Review.Requirements)
             {
                 <MudText @key="(item.SuiteId, item.SuiteRevision, item.Modality)">
                     @item.SuiteId (@item.SuiteRevision) · @item.Modality:

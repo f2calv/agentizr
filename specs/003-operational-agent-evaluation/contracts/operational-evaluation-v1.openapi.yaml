@@ -151,6 +151,9 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid agent name or run identifier."
+          },
           "401": {
             "description": "Authentication is required."
           },

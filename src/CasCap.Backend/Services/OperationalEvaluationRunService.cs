@@ -93,17 +93,10 @@ public sealed class OperationalEvaluationRunService
         var status = Status.Cancelled;
         async Task<bool> CanDispatchAsync(CancellationToken cancellationToken)
         {
-            try
-            {
-                if (await _evidence.CanDispatchAsync(reservation, cancellationToken))
-                    return true;
-                if (_clock.GetUtcNow() >= reservation.ExecutionDeadline)
-                    status = Status.Partial;
-            }
-            catch (Exception ex) when (Unavailable(ex))
-            {
-                status = Status.Unavailable;
-            }
+            if (await DispatchStopReasonAsync(reservation, cancellationToken) is not { } reason)
+                return true;
+            if (reason != Status.Cancelled)
+                status = reason;
             await stop.CancelAsync();
             return false;
         }
@@ -117,24 +110,7 @@ public sealed class OperationalEvaluationRunService
             var limits = reservation.Admission.Limits;
             var guard = new OperationalEvaluationDispatch(limits.MaxRetries, CanDispatchAsync, limits.MaxAudioUnits);
             var work = _comparisons.RunConnectedAsync(new(plan.Execution, reservation.ExecutionDeadline), guard, stop.Token);
-            using var watch = CancellationTokenSource.CreateLinkedTokenSource(token);
-            try
-            {
-                while (!work.IsCompleted && !stop.IsCancellationRequested)
-                {
-                    var tick = Task.Delay(TimeSpan.FromSeconds(1), _clock, watch.Token);
-                    if (await Task.WhenAny(work, tick) == work || !await CanDispatchAsync(stop.Token))
-                        break;
-                    await emit(Event(reservation, EvaluationEventType.Progress, Status.Running), token);
-                }
-            }
-            finally
-            {
-                await watch.CancelAsync();
-                if (!work.IsCompleted)
-                    await stop.CancelAsync();
-                await ((Task)work).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            }
+            await MonitorAsync(work, reservation, CanDispatchAsync, emit, stop, token);
             if (await work is not { } completed)
                 return new(Status.Partial, [], [], null);
             var projection = OperationalEvaluationReport.Project(completed.Report, completed.Attempts, guard.Retries, guard.AudioUnits);
@@ -154,6 +130,49 @@ public sealed class OperationalEvaluationRunService
             or NotSupportedException or OperationCanceledException or System.ClientModel.ClientResultException or Azure.RequestFailedException)
         {
             return new(Status.Unavailable, [], [], null);
+        }
+    }
+
+    private async Task<string?> DispatchStopReasonAsync(EvaluationReservation reservation, CancellationToken token)
+    {
+        try
+        {
+            if (await _evidence.CanDispatchAsync(reservation, token))
+                return null;
+            return _clock.GetUtcNow() >= reservation.ExecutionDeadline ? Status.Partial : Status.Cancelled;
+        }
+        catch (Exception ex) when (Unavailable(ex))
+        {
+            return Status.Unavailable;
+        }
+    }
+
+    private async Task MonitorAsync(
+        Task work,
+        EvaluationReservation reservation,
+        Func<CancellationToken, Task<bool>> canDispatch,
+        Func<EvaluationEvent, CancellationToken, Task> emit,
+        CancellationTokenSource stop,
+        CancellationToken token
+    )
+    {
+        using var watch = CancellationTokenSource.CreateLinkedTokenSource(token);
+        try
+        {
+            while (!work.IsCompleted && !stop.IsCancellationRequested)
+            {
+                var tick = Task.Delay(TimeSpan.FromSeconds(1), _clock, watch.Token);
+                if (await Task.WhenAny(work, tick) == work || !await canDispatch(stop.Token))
+                    break;
+                await emit(Event(reservation, EvaluationEventType.Progress, Status.Running), token);
+            }
+        }
+        finally
+        {
+            await watch.CancelAsync();
+            if (!work.IsCompleted)
+                await stop.CancelAsync();
+            await work.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 

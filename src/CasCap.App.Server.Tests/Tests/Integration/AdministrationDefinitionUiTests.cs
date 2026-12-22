@@ -419,46 +419,9 @@ public sealed class AdministrationDefinitionUiTests
             var path = request.RequestUri!.AbsolutePath;
             Requests.Add($"{request.Method} {path}");
             if (path.EndsWith("/activation-policy", StringComparison.Ordinal))
-            {
-                Assert.True(request.Headers.CacheControl?.NoStore);
-                if (Scenario == "unknownPolicy")
-                    return new(HttpStatusCode.Forbidden);
-                if (Scenario is "none" or "removed")
-                    return Json(new ActivationPolicyState { Configured = false, PolicyVersion = Scenario == "none" ? null : 2 });
-                return Json(new ActivationPolicyState
-                {
-                    Configured = true,
-                    PolicyVersion = 1,
-                    Policy = new()
-                    {
-                        FreshnessDays = 7,
-                        Reason = "Regression checks",
-                        RequiredSuites = [new()
-                        {
-                            SuiteId = "sample-suite", SuiteRevision = "r1", Modality = "chat",
-                            MinimumPassRate = 1, MandatoryCheckIds = [], EvidenceOrigin = "scripted", ConditionsDigest = "digest",
-                        }],
-                    },
-                });
-            }
+                return GetActivationPolicy(request);
             if (path.EndsWith("/activation-eligibility", StringComparison.Ordinal))
-            {
-                Assert.True(request.Headers.CacheControl?.NoStore);
-                if (Scenario == "unavailable")
-                    return new(HttpStatusCode.ServiceUnavailable);
-                return Json(new ActivationEligibility
-                {
-                    CandidateVersion = Scenario == "candidateChanged" ? "v3" : "v2",
-                    ObservedActiveVersion = Scenario == "activeChanged" ? null : activeVersion,
-                    PolicyVersion = Scenario == "policyChanged" ? 2 : 1,
-                    Eligible = Scenario != "failed",
-                    Requirements = Scenario == "incomplete" ? [] : [new()
-                    {
-                        SuiteId = "sample-suite", SuiteRevision = "r1", Modality = Scenario == "wrongMode" ? "audio" : "chat",
-                        Eligible = Scenario is not ("failed" or "contradiction"), ReasonCodes = Scenario == "failed" ? ["missingEvidence"] : [],
-                    }],
-                });
-            }
+                return GetActivationEligibility(request);
             if (request.Method == HttpMethod.Post)
             {
                 using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
@@ -503,6 +466,49 @@ public sealed class AdministrationDefinitionUiTests
                 _ => LookupSuggestion(),
             };
             return response;
+        }
+
+        private HttpResponseMessage GetActivationPolicy(HttpRequestMessage request)
+        {
+            Assert.True(request.Headers.CacheControl?.NoStore);
+            if (Scenario == "unknownPolicy")
+                return new(HttpStatusCode.Forbidden);
+            if (Scenario is "none" or "removed")
+                return Json(new ActivationPolicyState { Configured = false, PolicyVersion = Scenario == "none" ? null : 2 });
+            return Json(new ActivationPolicyState
+            {
+                Configured = true,
+                PolicyVersion = 1,
+                Policy = new()
+                {
+                    FreshnessDays = 7,
+                    Reason = "Regression checks",
+                    RequiredSuites = [new()
+                    {
+                        SuiteId = "sample-suite", SuiteRevision = "r1", Modality = "chat",
+                        MinimumPassRate = 1, MandatoryCheckIds = [], EvidenceOrigin = "scripted", ConditionsDigest = "digest",
+                    }],
+                },
+            });
+        }
+
+        private HttpResponseMessage GetActivationEligibility(HttpRequestMessage request)
+        {
+            Assert.True(request.Headers.CacheControl?.NoStore);
+            if (Scenario == "unavailable")
+                return new(HttpStatusCode.ServiceUnavailable);
+            return Json(new ActivationEligibility
+            {
+                CandidateVersion = Scenario == "candidateChanged" ? "v3" : "v2",
+                ObservedActiveVersion = Scenario == "activeChanged" ? null : activeVersion,
+                PolicyVersion = Scenario == "policyChanged" ? 2 : 1,
+                Eligible = Scenario != "failed",
+                Requirements = Scenario == "incomplete" ? [] : [new()
+                {
+                    SuiteId = "sample-suite", SuiteRevision = "r1", Modality = Scenario == "wrongMode" ? "audio" : "chat",
+                    Eligible = Scenario is not ("failed" or "contradiction"), ReasonCodes = Scenario == "failed" ? ["missingEvidence"] : [],
+                }],
+            });
         }
 
         private HttpResponseMessage LookupSuggestion()

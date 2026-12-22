@@ -6,9 +6,9 @@ namespace CasCap.Client.Pages;
 public sealed partial class OperationalEvaluationEligibility(AdministrationApiClient apiClient) : CancellableComponentBase
 {
     private (string App, string Agent, string Candidate, string? Active)? _loaded;
-    private ApiResult<ActivationPolicyState>? _policy;
-    private ApiResult<ActivationEligibility>? _eligibility;
-    private ActivationEligibility? _review;
+    private ApiResult<ActivationPolicyState>? PolicyResult { get; set; }
+    private ApiResult<ActivationEligibility>? EligibilityResult { get; set; }
+    private ActivationEligibility? Review { get; set; }
     private bool _allowed;
 
     /// <summary>App being administered.</summary>
@@ -47,9 +47,9 @@ public sealed partial class OperationalEvaluationEligibility(AdministrationApiCl
             return Task.CompletedTask;
         _loaded = target;
         _allowed = false;
-        _policy = null;
-        _eligibility = null;
-        _review = null;
+        PolicyResult = null;
+        EligibilityResult = null;
+        Review = null;
         return RunAsync(LoadAsync, renew: true);
     }
 
@@ -57,7 +57,7 @@ public sealed partial class OperationalEvaluationEligibility(AdministrationApiCl
     {
         var policy = await apiClient.GetEvaluationActivationPolicyAsync(AppId, AgentName, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        _policy = policy;
+        PolicyResult = policy;
         if (policy.Value is { Configured: false, Policy: null, PolicyVersion: null or > 0 })
         {
             _allowed = true;
@@ -68,12 +68,12 @@ public sealed partial class OperationalEvaluationEligibility(AdministrationApiCl
 
         var result = await apiClient.GetEvaluationActivationEligibilityAsync(AppId, AgentName, CandidateVersion, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        _eligibility = result;
+        EligibilityResult = result;
         if (result.Value is not { Requirements: not null } review || review.CandidateVersion != CandidateVersion
             || review.ObservedActiveVersion != ObservedActiveVersion || review.PolicyVersion != state.PolicyVersion
             || !Matches(state.Policy.RequiredSuites, review.Requirements))
             return;
-        _review = review;
+        Review = review;
         _allowed = review.Eligible && review.Requirements.All(item => item.Eligible);
     }
 

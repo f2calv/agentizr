@@ -17,18 +17,18 @@ namespace CasCap.Controllers;
 public sealed class AdministrationOperationalEvaluationsController(OperationalEvaluationRunService runSvc) : ControllerBase
 {
     /// <inheritdoc cref="OperationalEvaluationRunService.List"/>
-    [HttpGet(OperationalEvaluationRoutes.Suites)]
+    [HttpGet(OperationalEvaluationRoutes.Suites, Name = "listOperationalEvaluationSuites")]
     public Ok<IReadOnlyList<EvaluationSuiteResponse>> Suites(string appId, string agentName)
         => TypedResults.Ok(runSvc.List());
 
     /// <inheritdoc cref="OperationalEvaluationRunService.PreviewAsync"/>
-    [HttpPost(OperationalEvaluationRoutes.Preview)]
+    [HttpPost(OperationalEvaluationRoutes.Preview, Name = "previewOperationalEvaluation")]
     public async Task<Results<Ok<EvaluationPreview>, NotFound, ValidationProblem>> PreviewAsync(
         string appId, [StringLength(200)] string agentName, EvaluationRequest request, CancellationToken cancellationToken)
         => OperationalEvaluationHttp.Preview(await runSvc.PreviewAsync(agentName, true, request, cancellationToken));
 
     /// <inheritdoc cref="OperationalEvaluationRunService.RunAsync"/>
-    [HttpPost(OperationalEvaluationRoutes.Run)]
+    [HttpPost(OperationalEvaluationRoutes.Run, Name = "runOperationalEvaluation")]
     [ProducesResponseType(typeof(EvaluationEvent), 200, "text/event-stream")]
     [ProducesResponseType(400)]
     [ProducesResponseType(404)]
@@ -38,7 +38,7 @@ public sealed class AdministrationOperationalEvaluationsController(OperationalEv
         => OperationalEvaluationHttp.StreamAsync(Response, runSvc, agentName, true, request, cancellationToken);
 
     /// <inheritdoc cref="OperationalEvaluationRunService.CancelAsync"/>
-    [HttpPost(OperationalEvaluationRoutes.Cancel)]
+    [HttpPost(OperationalEvaluationRoutes.Cancel, Name = "cancelOperationalEvaluation")]
     public async Task<Results<Accepted, NotFound>> CancelAsync(string appId, string agentName, string runId, CancellationToken cancellationToken)
         => await runSvc.CancelAsync(agentName, true, runId, cancellationToken)
             ? TypedResults.Accepted((string?)null) : TypedResults.NotFound();

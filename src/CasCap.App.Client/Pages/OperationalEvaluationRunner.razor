@@ -8,13 +8,13 @@
         <MudLink Href="@OperationalEvaluationHistory.Path(AppId, AgentName)">Evaluation history</MudLink>
     </MudStack>
     <MudText Typo="Typo.h4" HtmlTag="h1">Evaluation for @AgentName</MudText>
-    @if (_status is null)
+    @if (LoadStatus is null)
     {
         <MudProgressLinear Indeterminate="true" aria-label="Loading approved suites and versions" />
     }
-    else if (_status != ApiStatus.Success)
+    else if (LoadStatus != ApiStatus.Success)
     {
-        <PageState Status="_status.Value" OnRetry="LoadAsync" />
+        <PageState Status="LoadStatus.Value" OnRetry="LoadAsync" />
     }
     else if (_suite is null || _versions.Count < 2)
     {
@@ -95,9 +95,9 @@
         }
         <MudCheckBox T="bool" Label="Retain redacted evidence" Disabled="_busy" @bind-Value="_retain" @bind-Value:after="Invalidate" />
         <MudButton Tag="@("preview")" Variant="Variant.Outlined" Disabled="@(_busy || Invalid)" OnClick="PreviewAsync">Preview without inference</MudButton>
-        @if (_error is not null)
+        @if (ErrorMessage is not null)
         {
-            <MudAlert Severity="Severity.Error">@_error</MudAlert>
+            <MudAlert Severity="Severity.Error">@ErrorMessage</MudAlert>
         }
         @if (_preview is { } preview)
         {

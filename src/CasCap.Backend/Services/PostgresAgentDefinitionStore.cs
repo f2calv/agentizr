@@ -399,11 +399,7 @@ internal sealed class PostgresAgentDefinitionStore(
                 // Rejections commit only their audit. Successful audits share the pointer write below.
                 await dbContext.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
-                if (conflict)
-                    throw new AgentDefinitionActiveVersionConflictException();
-                throw new ValidationException(!audit.Eligible
-                    ? "Activation policy is not satisfied. Review current evidence and eligibility."
-                    : "Policy-backed activation requires an authenticated actor and a reason of up to 1000 characters.");
+                throw Rejection(audit, conflict);
             }
         }
         else if (conflict)
@@ -437,6 +433,15 @@ internal sealed class PostgresAgentDefinitionStore(
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
+    }
+
+    private static Exception Rejection(EvaluationDecisionEntity audit, bool conflict)
+    {
+        if (conflict)
+            return new AgentDefinitionActiveVersionConflictException();
+        return new ValidationException(!audit.Eligible
+            ? "Activation policy is not satisfied. Review current evidence and eligibility."
+            : "Policy-backed activation requires an authenticated actor and a reason of up to 1000 characters.");
     }
 
     private static EvaluationDecisionEntity Audit(EvaluationScope scope, EvaluationActivationEligibilityService.Decision decision,

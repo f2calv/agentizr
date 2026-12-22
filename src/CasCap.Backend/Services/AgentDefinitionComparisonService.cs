@@ -107,16 +107,9 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
         OperationalEvaluationDispatch? dispatch = null)
     {
         using var cooperative = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping, stop);
-        EvaluationBudget allowance;
-        try
-        {
-            allowance = approved.StartBudget(clock, dispatch is null ? disconnected : cooperative.Token, cooperative.Token);
-        }
-        catch (TimeoutException)
-        {
+        using var budget = TryStartBudget(approved, dispatch, disconnected, cooperative.Token);
+        if (budget is null)
             return null;
-        }
-        using var budget = allowance;
         var clients = dispatch is null ? factory : factory.ForRun(dispatch);
         var start = clock.GetTimestamp();
         var resolved = approved.Resolution;
@@ -143,8 +136,7 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
                     break;
             }
         }
-        catch (Exception ex) when (!disconnected.IsCancellationRequested && budget.StopReason is not null
-            && ex is OperationCanceledException or TimeoutException or InvalidOperationException or HttpRequestException)
+        catch (Exception ex) when (IsBudgetStop(ex, budget, disconnected))
         {
             status = budget.StopReason!;
         }
@@ -160,6 +152,27 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
             clock.GetElapsedTime(start), budget.Attempts, cells, shared);
     }
 
+    private EvaluationBudget? TryStartBudget(
+        EvaluationPreviewService.Approved approved,
+        OperationalEvaluationDispatch? dispatch,
+        CancellationToken disconnected,
+        CancellationToken cooperative
+    )
+    {
+        try
+        {
+            return approved.StartBudget(clock, dispatch is null ? disconnected : cooperative, cooperative);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsBudgetStop(Exception error, EvaluationBudget budget, CancellationToken disconnected) =>
+        !disconnected.IsCancellationRequested && budget.StopReason is not null
+        && error is OperationCanceledException or TimeoutException or InvalidOperationException or HttpRequestException;
+
     private static EvaluationReportBuilder.Charge? JudgeCharge(EvaluationComparisonPlanner.Resolution resolved,
         EvaluationComparisonOptions.Profile? profile, EvaluationJudge? judge, EvaluationBudget budget,
         List<EvaluationReportBuilder.CellEvidence> cells)
@@ -171,6 +184,13 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
             label += "-shared";
         return new(label, profile.Type.ToString(), budget.ReservedSpend - cells.Sum(c => c.Cost),
             profile.PricingRevision, judge?.Tokens?.Input, judge?.Tokens?.Output);
+    }
+
+    private static IEnumerable<(EvaluationCase Case, int Repetition)> PlannedTrials(EvaluationComparisonPlanner.Resolution resolved)
+    {
+        foreach (var item in resolved.Pack.Cases)
+            for (var i = 1; i <= resolved.Plan.TrialsPerCase; i++)
+                yield return (item, i);
     }
 
     private async Task<string> RunCellAsync(EvaluationComparisonPlanner.Resolution resolved,
@@ -185,37 +205,36 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
         var status = "complete";
         try
         {
-            foreach (var item in resolved.Pack.Cases)
-                for (var i = 1; i <= resolved.Plan.TrialsPerCase; i++)
+            foreach (var (item, repetition) in PlannedTrials(resolved))
+            {
+                disconnected.ThrowIfCancellationRequested();
+                if (!budget.CanStart(revision.ChatProfile?.MaximumCost ?? 0))
+                    return status;
+                if (resolved.Replay is { } replay)
                 {
-                    disconnected.ThrowIfCancellationRequested();
-                    if (!budget.CanStart(revision.ChatProfile?.MaximumCost ?? 0))
-                        return status;
-                    if (resolved.Replay is { } replay)
-                    {
-                        trials.Add(await replay.RunAsync(revision.Definition.Version, item, i, budget,
-                            dispatch ?? throw new InvalidOperationException("Replay requires a connected claim.")));
-                        continue;
-                    }
-                    var before = budget.ReservedSpend;
-                    EvaluationTrial trial;
-                    try
-                    {
-                        trial = await runner.RunAsync(revision.Definition, item, i, revision.Bindings,
-                            TimeSpan.FromSeconds(resolved.Plan.MaximumElapsedSeconds), budget.Token,
-                            comparisonFactory: clients, profile: revision.Profile, budget: budget);
-                    }
-                    finally
-                    {
-                        cost += budget.ReservedSpend - before;
-                    }
-                    var graded = await EvaluationTrialRunner.GradeAsync(item, trial, judge, calibration, disconnected, budget);
-                    trials.Add(graded);
-                    if (trial.Status is "unsupported" or "unavailable" or "timed-out" or "budget-limited" or "cancelled")
-                        return trial.Status;
-                    if (graded.Status == "incomplete")
-                        status = "partial";
+                    trials.Add(await replay.RunAsync(revision.Definition.Version, item, repetition, budget,
+                        dispatch ?? throw new InvalidOperationException("Replay requires a connected claim.")));
+                    continue;
                 }
+                var before = budget.ReservedSpend;
+                EvaluationTrial trial;
+                try
+                {
+                    trial = await runner.RunAsync(revision.Definition, item, repetition, revision.Bindings,
+                        TimeSpan.FromSeconds(resolved.Plan.MaximumElapsedSeconds), budget.Token,
+                        comparisonFactory: clients, profile: revision.Profile, budget: budget);
+                }
+                finally
+                {
+                    cost += budget.ReservedSpend - before;
+                }
+                var graded = await EvaluationTrialRunner.GradeAsync(item, trial, judge, calibration, disconnected, budget);
+                trials.Add(graded);
+                if (trial.Status is "unsupported" or "unavailable" or "timed-out" or "budget-limited" or "cancelled")
+                    return trial.Status;
+                if (graded.Status == "incomplete")
+                    status = "partial";
+            }
             return status;
         }
         finally

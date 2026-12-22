@@ -47,6 +47,7 @@ public sealed class OperationalEvaluationOpenApiTests
             foreach (var (method, operation) in methods!.AsObject())
             {
                 Assert.True(routes.Remove((path, method), out var api), $"{method} {path}");
+                Assert.Equal(operation!["operationId"]!.ToString(), api.ActionDescriptor.AttributeRouteInfo!.Name);
                 var admin = path.StartsWith("/admin/", StringComparison.Ordinal);
                 var metadata = api.ActionDescriptor.EndpointMetadata;
                 Assert.Equal(admin ? AdministrationPolicies.AppAdministrator : AgentRuntimePolicies.DefinitionActivate,

@@ -145,6 +145,11 @@ public sealed class EvaluationActivationEligibilityService
             return ["conditionsMismatch"];
         if (!Covered(suite, report))
             return ["incompleteChecks"];
+        return AssessChecks(rule, report);
+    }
+
+    private static List<string> AssessChecks(ActivationPolicyRequirement rule, EvaluationEvidence report)
+    {
         var reasons = new List<string>();
         if (report.Checks.Any(c => c.Mandatory && c.Verdict != Verdict.Pass)
             || rule.MandatoryCheckIds.Any(id => !report.Checks.Any(c => c.CheckId == id)

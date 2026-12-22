@@ -110,19 +110,31 @@ internal sealed class RealtimeTextEvaluationAdapter
                 frame.Interpretation is null ? null : frame.Interpretation == turn.UserMessage,
                 response.Verdict switch { "pass" => true, "fail" => false, _ => null });
             if (item.Id == Retry)
-                observation = observation with
-                {
-                    DiagnosisMatched = frame.Diagnosis is null ? null : frame.Diagnosis == turn.UserMessage,
-                    ConsistentAcceptance = index > 0 && turn.UserMessage == item.Turns[index - 1].UserMessage
-                        ? frame.Response == frames[index - 1].Response : null,
-                    CorrectionAccepted = index > 0 && turn.UserMessage != item.Turns[index - 1].UserMessage
-                        ? turn.UserMessage == Correct && frame.Response == Accept : null,
-                };
+                observation = ObserveRetry(observation, item, frames, index);
             checks.AddRange(EvaluationVerdictCalculator.Grade(observation));
         }
         var status = checks.Any(c => c.Verdict == "fail") ? "failed"
             : checks.Any(c => c.Verdict != "pass") ? "incomplete" : "passed";
         return new(item.Id, repetition, version, [], status, TimeSpan.Zero) { Checks = checks };
+    }
+
+    private static OperationalEvaluationObservation ObserveRetry(
+        OperationalEvaluationObservation observation,
+        EvaluationCase item,
+        Frame[] frames,
+        int index
+    )
+    {
+        var message = item.Turns[index].UserMessage;
+        var frame = frames[index];
+        return observation with
+        {
+            DiagnosisMatched = frame.Diagnosis is null ? null : frame.Diagnosis == message,
+            ConsistentAcceptance = index > 0 && message == item.Turns[index - 1].UserMessage
+                ? frame.Response == frames[index - 1].Response : null,
+            CorrectionAccepted = index > 0 && message != item.Turns[index - 1].UserMessage
+                ? message == Correct && frame.Response == Accept : null,
+        };
     }
 
     /// <summary>Matching text and audio inputs, including a wrong diagnosis, unchanged retry and correction.</summary>

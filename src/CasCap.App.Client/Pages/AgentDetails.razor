@@ -59,7 +59,7 @@ else
     @if (SelectedVersion is { } candidate && candidate != ActiveVersion && _selected?.Value?.DefinitionVersion == candidate
         && _catalogue?.PublicationSupported == true && _active is { IsSuccess: true } or { Status: ApiStatus.NotFound })
     {
-        <OperationalEvaluationEligibility @key="_reviewRevision" AppId="@AppId" AgentName="@AgentName" CandidateVersion="@candidate"
+        <OperationalEvaluationEligibility @key="ReviewRevision" AppId="@AppId" AgentName="@AgentName" CandidateVersion="@candidate"
                                           ObservedActiveVersion="@ActiveVersion" Disabled="!CanChange"
                                           OnActivate="ActivateAsync" OnRefresh="ReloadAsync" />
     }

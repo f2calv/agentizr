@@ -216,9 +216,7 @@ public sealed class AdministrationApiClient(HttpClient httpClient, Administratio
         await foreach (var item in SseParser.Create(stream).EnumerateAsync(token))
         {
             var update = JsonSerializer.Deserialize<EvaluationEvent>(item.Data, JsonSerializerOptions.Web);
-            if (update is null || string.IsNullOrWhiteSpace(update.RunId) || update.RunId is "." or ".."
-                || item.EventType != "message" && item.EventType != update.Event
-                || (runId is null ? update.Event != EvaluationEventType.RunAccepted : update.RunId != runId))
+            if (update is null || !IsValidRunEvent(update, item.EventType, runId))
                 return new(ApiStatus.Failed);
             if (update.Event == EvaluationEventType.Terminal)
                 return update.Report is { } report && report.RunId == runId && report.ExecutionStatus == update.ExecutionStatus
@@ -229,6 +227,15 @@ public sealed class AdministrationApiClient(HttpClient httpClient, Administratio
             await progress(update);
         }
         return new(ApiStatus.Unavailable);
+    }
+
+    private static bool IsValidRunEvent(EvaluationEvent update, string eventType, string? runId)
+    {
+        if (string.IsNullOrWhiteSpace(update.RunId) || update.RunId is "." or "..")
+            return false;
+        if (eventType != "message" && eventType != update.Event)
+            return false;
+        return runId is null ? update.Event == EvaluationEventType.RunAccepted : update.RunId == runId;
     }
 
     /// <summary>Reads one page of retained evaluations using the previous page's opaque continuation cursor.</summary>

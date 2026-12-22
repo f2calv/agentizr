@@ -23,7 +23,7 @@ public partial class AgentDetails(
     private ApiResult<AgentDefinitionSnapshotResponse>? _selected;
     private ProviderCatalogueResponse? _catalogue;
     private bool _busy;
-    private int _reviewRevision;
+    private int ReviewRevision { get; set; }
 
     /// <summary>Gets or sets the app selected by the route.</summary>
     [Parameter]
@@ -77,7 +77,7 @@ public partial class AgentDetails(
     private Task ReloadAsync() => RunAsync(
         async cancellationToken =>
         {
-            _reviewRevision++;
+            ReviewRevision++;
             _history = null;
             _selected = null;
             _active = null;
