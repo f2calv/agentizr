@@ -51,7 +51,8 @@ out="$HOME/.cache/agentizr-001/build"
 dotnet test --project src/CasCap.AgentRuntime.Evaluation.Tests/CasCap.AgentRuntime.Evaluation.Tests.csproj \
   --artifacts-path "$out"
 dotnet test --project src/CasCap.Backend.Tests/CasCap.Backend.Tests.csproj \
-  --artifacts-path "$out" --filter-class CasCap.Tests.Unit.AgentDefinitionEvaluatorTests
+  --artifacts-path "$out" --filter-class CasCap.Tests.Unit.AgentDefinitionEvaluatorTests \
+  CasCap.Tests.Unit.EvaluationReplayTests CasCap.Tests.Unit.EvaluationToolBindingTests
 dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj \
   --artifacts-path "$out" --filter-class CasCap.IntegrationTests.AgentDefinitionAdministrationProtocolTests \
   CasCap.IntegrationTests.AdministrationApiTests
@@ -59,7 +60,8 @@ dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj
 
 ### Pre-consolidation evidence
 
-At `04b8473`, production sources matched `93ce0f1`. The three commands above passed
+At `04b8473`, production sources matched `93ce0f1`. With only the first Backend class
+selected (the replay and binding suites did not yet exist), the commands above passed
 38 Evaluation, 6 Backend and 39 server tests. With the additional compatibility tests on
 `e6a2d36` and unchanged production code, Backend passed 10 and server passed 41, none
 skipped. Reruns used `--no-restore` and, for the final test-only counter change,
@@ -72,6 +74,16 @@ scope and missing actor. Standalone evaluation and a refused activation left his
 separate passing activation added one entry. The browser route also rejected a bearer-only
 request, wrong app assignment and missing antiforgery token. These results cover synthetic
 in-memory hosts and scripted calls, not live identity providers, discovery or storage.
+
+### Offline tool policy
+
+The legacy path permits tenant-local date/time, provider and agent catalogue reads.
+Replay uses fixtures instead, including for those built-ins and delegated agents. Remote
+snapshots are synthetic evidence, not authorization. The binder applies the same include,
+exclude and read-only rules as normal operation; unknown hints are not read-only. New live
+comparisons require explicit discovery permission per source and independent resolution.
+An unverified source cannot silently fall back to a snapshot. No live calls are needed to
+exercise the replay and binding tests.
 
 ### Synthetic preview and approval
 
@@ -86,6 +98,16 @@ manifest. No live discovery is allowed here.
   "limits": {"maxProviderRequests": 8, "maxElapsedSeconds": 30, "maxEstimatedSpend": 0, "currency": "USD"},
   "pack": {
     "schemaVersion": 1, "packId": "ordered", "revision": "r1",
+    "toolSurfaces": {
+      "v1": {"schemaVersion": 1, "declarations": [
+        {"sourceIndex": 1, "readOnly": true, "name": "lookup", "description": "Read value",
+          "inputSchema": {"type": "object"}, "availability": "available"}
+      ]},
+      "v2": {"schemaVersion": 1, "declarations": [
+        {"sourceIndex": 1, "readOnly": true, "name": "lookup", "description": "Read value",
+          "inputSchema": {"type": "object"}, "availability": "available"}
+      ]}
+    },
     "cases": [{
       "id": "two-reads", "metadata": {"category": "sequence"},
       "turns": [{

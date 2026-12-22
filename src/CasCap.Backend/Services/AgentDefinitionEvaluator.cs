@@ -1,10 +1,4 @@
 using CasCap.AgentRuntime.Contracts.V1;
-using CasCap.Common.Extensions;
-using CasCap.Common.Services;
-using Microsoft.Extensions.AI;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace CasCap.Services;
@@ -15,13 +9,10 @@ namespace CasCap.Services;
 /// scenario fixtures, actuating tools are recorded and sandboxed, and only the runtime's read-only built-ins run.
 /// </summary>
 internal sealed class AgentDefinitionEvaluator(
-    IEvaluationAgentFactory agentFactory,
+    EvaluationTrialRunner runner,
     ILoggerFactory loggerFactory,
-    IServiceProvider serviceProvider,
-    IAgentDefinitionStore definitionStore,
-    AgentRuntimeBuiltInTools builtInTools,
+    EvaluationToolBinder binder,
     IProviderCredentialStore credentialStore,
-    IMcpCredentialStore mcpCredentialStore,
     IOptions<AgentDefinitionPolicyConfig> policyConfig)
 {
     private static readonly TimeSpan RegexValidationTimeout = TimeSpan.FromSeconds(1);
@@ -80,12 +71,18 @@ internal sealed class AgentDefinitionEvaluator(
         var toolLeases = new List<IAsyncDisposable>();
         try
         {
-            var toolSurface = await ComposeToolSurfaceAsync(definition, toolLeases, logger, cancellationToken);
+            var toolSurface = await binder.BindAsync(definition, toolLeases, cancellationToken, legacy: true);
+            var configured = definition with { Provider = provider };
             var runs = new List<AgentEvaluationRunResponse>();
             foreach (var scenario in request.Scenarios)
             {
+                var item = new EvaluationCase(scenario.Id, [new(scenario.Question, [])]);
                 for (var repetition = 1; repetition <= request.Repetitions; repetition++)
-                    runs.Add(await RunAsync(definition, provider, toolSurface, scenario, repetition, timeout, logger, cancellationToken));
+                {
+                    var trial = await runner.RunAsync(configured, item, repetition, toolSurface, timeout,
+                        cancellationToken, scenario.ToolResponses);
+                    runs.Add(Grade(definition.Name, trial, scenario));
+                }
             }
 
             var passedRuns = runs.Count(run => run.Passed);
@@ -115,154 +112,30 @@ internal sealed class AgentDefinitionEvaluator(
         }
     }
 
-    private async ValueTask<AgentEvaluationRunResponse> RunAsync(
-        AgentDefinition definition,
-        ProviderConfig provider,
-        IReadOnlyList<(AIFunction Tool, ToolDisposition Disposition)> toolSurface,
-        AgentEvaluationScenarioRequest scenario,
-        int repetition,
-        TimeSpan timeout,
-        ILogger logger,
-        CancellationToken cancellationToken)
+    private static AgentEvaluationRunResponse Grade(
+        string agentName, EvaluationTrial trial, AgentEvaluationScenarioRequest scenario)
     {
-        var recorder = new EvaluationRecorder();
-        var tools = toolSurface
-            .Select(entry => (AITool)new FixtureToolFunction(
-                entry.Tool,
-                definition.Name,
-                entry.Disposition,
-                scenario.ToolResponses.TryGetValue(entry.Tool.Name, out var fixture)
-                    ? _ => fixture
-                    : null,
-                recorder))
-            .ToList();
-
-        var answer = string.Empty;
-        string? error = null;
-        var stopwatch = Stopwatch.StartNew();
-        try
-        {
-            var (agent, instructions) = agentFactory.Create(provider, definition.Agent, tools);
-            var result = await agent.RunAnalysisAsync(
-                provider,
-                definition.Agent,
-                AgentExtensions.BuildChatMessage(scenario.Question),
-                AgentExtensions.BuildChatOptions(definition.Agent, instructions),
-                timeout: timeout,
-                cancellationToken: cancellationToken,
-                logger: logger);
-            answer = result.OutputText;
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            error = $"{ex.GetType().Name}: {ex.Message}";
-        }
-        stopwatch.Stop();
-
-        var toolCalls = recorder.ToolCalls;
+        var observation = trial.Observations.Single();
+        var error = observation.Error;
+        var answer = observation.Answer;
+        var toolCalls = observation.Calls;
         var (answerPassed, toolSelectionPassed, reasons) = AgentEvaluationGrader.Grade(
-            MapScenario(definition.Name, scenario),
+            MapScenario(agentName, scenario),
             answer,
             toolCalls);
         return new AgentEvaluationRunResponse
         {
             ScenarioId = scenario.Id,
-            Repetition = repetition,
+            Repetition = trial.Repetition,
             Passed = error is null && answerPassed && toolSelectionPassed,
             AnswerPassed = answerPassed,
             ToolSelectionPassed = toolSelectionPassed,
             Answer = answer,
             FailureReasons = error is null ? reasons : [$"run failed: {error}", .. reasons],
             ToolCalls = toolCalls.Select(call => call.ToolName).ToArray(),
-            ElapsedMilliseconds = stopwatch.ElapsedMilliseconds,
+            ElapsedMilliseconds = (long)trial.Elapsed.TotalMilliseconds,
             Error = error,
         };
-    }
-
-    /// <summary>
-    /// Composes the definition's model-facing tools with the disposition that decides how each is sandboxed.
-    /// Built-ins are tenant-scoped and read-only, so they run for real via the pass-through disposition.
-    /// </summary>
-    private async ValueTask<IReadOnlyList<(AIFunction Tool, ToolDisposition Disposition)>> ComposeToolSurfaceAsync(
-        AgentDefinition definition,
-        List<IAsyncDisposable> toolLeases,
-        ILogger logger,
-        CancellationToken cancellationToken)
-    {
-        var tools = new List<AITool>();
-        var dispositions = new Dictionary<string, ToolDisposition>(StringComparer.OrdinalIgnoreCase);
-
-        void Add(IEnumerable<AITool> candidates, string source, Func<AITool, ToolDisposition> classify)
-        {
-            var before = tools.Count;
-            CommonAgentExecutor.AddUniqueTools(tools, candidates, source, logger);
-            foreach (var tool in tools.Skip(before))
-                dispositions[tool.Name] = classify(tool);
-        }
-
-        if (definition.Agent.IncludeRuntimeContext)
-            Add(await builtInTools.CreateAsync(definition, cancellationToken), "runtime built-ins", _ => ToolDisposition.Delegation);
-        foreach (var source in definition.Agent.Tools)
-        {
-            if (source.Service is not null)
-            {
-                Add(
-                    AgentExtensions.CreateToolsForAgent(
-                        serviceProvider,
-                        definition.Agent with { Tools = [source] },
-                        deferResolution: true,
-                        logger: logger),
-                    "service tools",
-                    _ => ToolDisposition.Query);
-                continue;
-            }
-
-            if (source.Endpoint is not null)
-            {
-                Add(
-                    await CommonAgentExecutor.CreateRemoteToolsAsync(
-                        definition.Agent.Name,
-                        source,
-                        tools,
-                        mcpCredentialStore,
-                        toolLeases,
-                        logger,
-                        cancellationToken),
-                    "remote MCP tools",
-                    tool => CommonAgentExecutor.IsReadOnlyRemoteTool(tool) ? ToolDisposition.Query : ToolDisposition.SideEffect);
-                continue;
-            }
-
-            if (source.Agent is not null)
-                Add([await CreateDelegationDeclarationAsync(source, logger, cancellationToken)], "delegation", _ => ToolDisposition.Query);
-        }
-
-        return tools
-            .OfType<AIFunction>()
-            .Select(tool => (tool, dispositions[tool.Name]))
-            .ToArray();
-    }
-
-    /// <summary>
-    /// Declares a delegation tool with the production name, description and schema. It is never invoked:
-    /// the scenario fixture stands in for the sub-agent, so one definition is evaluated in isolation.
-    /// </summary>
-    private async ValueTask<AITool> CreateDelegationDeclarationAsync(
-        ToolSource source,
-        ILogger logger,
-        CancellationToken cancellationToken)
-    {
-        var agentName = source.Agent!;
-        var delegated = await definitionStore.GetAsync(agentName, cancellationToken)
-            ?? throw new InvalidOperationException($"Delegated agent '{agentName}' is not available to the current tenant.");
-        var declaration = AIFunctionFactory.Create(
-            ([Description("The task or question to pass to this specialist agent.")] string task) => string.Empty,
-            new AIFunctionFactoryOptions
-            {
-                Name = $"invoke_{agentName.ToSnakeCase()}",
-                Description = delegated.Agent.Description,
-            });
-        return AgentExtensions.FilterTools([declaration], source, logger).Single();
     }
 
     private static AgentEvaluationScenario MapScenario(string agentName, AgentEvaluationScenarioRequest scenario) => new()

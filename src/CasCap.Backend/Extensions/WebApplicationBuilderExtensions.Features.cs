@@ -110,6 +110,8 @@ public static partial class WebApplicationBuilderExtensions
         builder.Services.AddScoped<AgentExecutionCoordinator>();
         builder.Services.AddScoped<AgentSessionControlService>();
         builder.Services.AddScoped<IEvaluationAgentFactory, EvaluationAgentFactory>();
+        builder.Services.AddScoped<EvaluationToolBinder>();
+        builder.Services.AddScoped<EvaluationTrialRunner>();
         builder.Services.AddScoped<AgentDefinitionEvaluator>();
         builder.Services.AddScoped<AgentDefinitionAdministrationService>();
         builder.Services.AddScoped<AgentDiscoveryService>();

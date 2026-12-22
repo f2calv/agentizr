@@ -161,30 +161,43 @@ public sealed class AgentDefinitionEvaluatorTests
 
     private static AgentDefinitionEvaluator CreateEvaluator(IEvaluationAgentFactory factory)
     {
+        var binder = CreateBinder();
+        return new AgentDefinitionEvaluator(
+            new EvaluationTrialRunner(factory, binder, NullLoggerFactory.Instance),
+            NullLoggerFactory.Instance,
+            binder,
+            new NullCredentialStore(),
+            Options.Create(new AgentDefinitionPolicyConfig()));
+    }
+
+    internal static EvaluationToolBinder CreateBinder(string tenant = "tenant-a")
+    {
         var definitionStore = new StaticDefinitionStore(Specialist);
         var builtInTools = new AgentRuntimeBuiltInTools(
             NullLogger<AgentRuntimeBuiltInTools>.Instance,
             Options.Create(new AgentRuntimeConfig
             {
-                Tenants = new Dictionary<string, TenantAgentConfig> { ["tenant-a"] = new() },
+                Tenants = new Dictionary<string, TenantAgentConfig> { [tenant] = new() },
             }),
             TimeProvider.System,
-            new StaticTenantContext(),
+            new StaticTenantContext(tenant),
             definitionStore);
-        return new AgentDefinitionEvaluator(
-            factory,
-            NullLoggerFactory.Instance,
-            new ServiceCollection().BuildServiceProvider(),
+        return new EvaluationToolBinder(
+            new EmptyProvider(),
             definitionStore,
             builtInTools,
             new NullCredentialStore(),
-            new NullCredentialStore(),
-            Options.Create(new AgentDefinitionPolicyConfig()));
+            NullLogger<EvaluationToolBinder>.Instance);
     }
 
-    private sealed class StaticTenantContext : ITenantContext
+    private sealed class EmptyProvider : IServiceProvider
     {
-        public string TenantId => "tenant-a";
+        public object? GetService(Type serviceType) => null;
+    }
+
+    private sealed class StaticTenantContext(string tenant) : ITenantContext
+    {
+        public string TenantId => tenant;
     }
 
     private sealed class StaticDefinitionStore(params AgentDefinition[] definitions) : IAgentDefinitionStore

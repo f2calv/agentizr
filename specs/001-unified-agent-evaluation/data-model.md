@@ -10,7 +10,7 @@ The authenticated tenant is derived from validated claims and is not a request f
 | `schemaVersion` | Integer | Required; reject unsupported versions before inference. |
 | `packId` | String | Required nonblank identifier. The caller owns catalog uniqueness. |
 | `revision` | String | The caller owns immutability. The stateless service verifies the canonical content digest, not historical uniqueness. |
-| `toolSurfaces` | Manifests keyed by definition version | Required offline for tools not locally known. Each carries `schemaVersion: 1` and `declarations` with unique names, descriptions, input schemas and availability. Reject unsupported versions or ambiguous bindings. Live preview resolves actual declarations. |
+| `toolSurfaces` | Manifests keyed by definition version | Required offline for remote tools. Each carries `schemaVersion: 1` and `declarations` with unique names, descriptions, input schemas, availability, one-based `sourceIndex` into the revision's tools and `readOnly` (true only for an explicit read-only hint). Apply normal selection and exclusions; fixtures never grant permission. Reject unsupported versions or ambiguous bindings. Live preview resolves actual declarations independently. |
 | `cases` | Ordered list of `Case` | 1–50 cases; identifiers are nonblank and unique. Reject the entire pack if any case is invalid. |
 
 ## Case

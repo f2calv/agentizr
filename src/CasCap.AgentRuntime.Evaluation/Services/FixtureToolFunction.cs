@@ -26,6 +26,9 @@ public sealed class FixtureToolFunction(
     JsonElement? schemaOverride = null)
     : DelegatingAIFunction(innerFunction)
 {
+    /// <summary>Consume turn-local responses instead of the legacy callback.</summary>
+    public bool OrderedResponses { get; init; }
+
     /// <summary>Returned in place of executing a side-effect tool.</summary>
     public static readonly IReadOnlyDictionary<string, object> SandboxResponse = new Dictionary<string, object>
     {
@@ -54,6 +57,8 @@ public sealed class FixtureToolFunction(
     {
         var argumentsJson = JsonSerializer.Serialize(
             arguments.ToDictionary(a => a.Key, a => a.Value), JsonSerializerOptions);
+        if (OrderedResponses && disposition == ToolDisposition.Query)
+            return recorder.RecordQuery(agentKey, Name, argumentsJson);
         recorder.Add(new RecordedToolCall(agentKey, Name, disposition, argumentsJson,
             disposition is not ToolDisposition.Query || responder is not null));
 

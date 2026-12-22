@@ -127,7 +127,9 @@ trial, then supply results from different pack revisions to the matching check o
   execute seeded history or accept a caller-supplied tenant in place of authenticated scope.
 - **FR-005**: Offer the same eligible tools, names, descriptions, input rules and deferred
   availability as normal operation under identical permissions. Reject ambiguous bindings
-  before inference. Keep evaluation overrides local to the run.
+  before inference. Offline remote declarations identify the one-based source in the
+  immutable definition and carry its read-only hint. Reapply normal filtering; live
+  discovery must establish eligibility independently. Keep evaluation overrides local to the run.
 - **FR-006**: Simulate queries and delegation with supplied responses. Record attempted
   actions but never perform external actions, writes or live delegation. Disclose any real
   discovery needs and explicitly permitted built-in reads. Offline replay needs neither

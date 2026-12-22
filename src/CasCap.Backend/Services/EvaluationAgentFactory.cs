@@ -11,6 +11,9 @@ internal sealed class EvaluationAgentFactory(
     IProviderCredentialStore credentialStore) : IEvaluationAgentFactory
 {
     /// <inheritdoc/>
+    public bool IsOffline => false;
+
+    /// <inheritdoc/>
     public (AIAgent Agent, string Instructions) Create(ProviderConfig provider, AgentConfig agent, List<AITool> tools)
     {
         var httpClient = httpClientFactory.CreateClient(nameof(CommonAgentExecutor));

@@ -298,12 +298,22 @@ components:
             $ref: "#/components/schemas/Case"
     ToolDeclaration:
       type: object
+      description: Offline remote MCP declaration. Never use the snapshot as live authority.
       required:
+        - sourceIndex
+        - readOnly
         - name
         - description
         - inputSchema
         - availability
       properties:
+        sourceIndex:
+          type: integer
+          minimum: 1
+          description: One-based position in the immutable definition's tools list. Must select a remote source.
+        readOnly:
+          type: boolean
+          description: True only for an explicit read-only hint. Otherwise treat the tool as a potential write.
         name:
           type: string
         description:

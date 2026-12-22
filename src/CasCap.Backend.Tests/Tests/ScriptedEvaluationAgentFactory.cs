@@ -13,6 +13,9 @@ internal sealed class ScriptedEvaluationAgentFactory(params Func<ChatResponse>[]
     private readonly ConcurrentQueue<ConcurrentQueue<ChatMessage[]>> _scripts = new();
     private int _sessions;
 
+    /// <inheritdoc/>
+    public bool IsOffline => true;
+
     /// <summary>Counts session creation independently of client and model calls.</summary>
     public int SessionCount => Volatile.Read(ref _sessions);
 

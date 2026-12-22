@@ -291,7 +291,7 @@ public static partial class AgentExtensions
     /// collecting attachments produced by tools and sub-agents. When omitted a fresh scope is
     /// created for the run.
     /// </param>
-    public static async Task<AgentRunResult> RunAnalysisAsync(
+    public static Task<AgentRunResult> RunAnalysisAsync(
         this AIAgent agent,
         ProviderConfig provider,
         AgentConfig agentConfig,
@@ -301,7 +301,22 @@ public static partial class AgentExtensions
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default,
         ILogger? logger = null,
-        AgentRunScope? scope = null)
+        AgentRunScope? scope = null) =>
+        agent.RunAnalysisWithHistoryAsync(provider, agentConfig, message, chatOptions, session, timeout, cancellationToken, logger, scope, null);
+
+    /// <summary>Supplies context with the first user message without executing the context as separate turns.</summary>
+    public static async Task<AgentRunResult> RunAnalysisWithHistoryAsync(
+        this AIAgent agent,
+        ProviderConfig provider,
+        AgentConfig agentConfig,
+        ChatMessage message,
+        ChatOptions chatOptions,
+        AgentSession? session,
+        TimeSpan? timeout,
+        CancellationToken cancellationToken,
+        ILogger? logger,
+        AgentRunScope? scope,
+        IReadOnlyList<ChatMessage>? history)
     {
         logger ??= NullLogger.Instance;
         var sw = Stopwatch.StartNew();
@@ -325,7 +340,9 @@ public static partial class AgentExtensions
 
             AgentRunOptions agentRunOptions = new ChatClientAgentRunOptions(chatOptions);
 
-            var response = await agent.RunAsync(message, session, agentRunOptions, timeoutCts.Token).ConfigureAwait(false);
+            var response = history is { Count: > 0 }
+                ? await agent.RunAsync([.. history, message], session, agentRunOptions, timeoutCts.Token).ConfigureAwait(false)
+                : await agent.RunAsync(message, session, agentRunOptions, timeoutCts.Token).ConfigureAwait(false);
 
             var elapsed = sw.Elapsed;
             // Build output text from assistant text content only — exclude FunctionCallContent /
