@@ -144,13 +144,13 @@ No separate setup changes are required: all planned projects and runtime boundar
 
 ### Tests for User Story 5
 
-- [ ] T047 [P] [US5] Add an isolated `WebApplicationFactory<Program>` lifecycle test covering approved preview, broken and corrected candidates, evidence retrieval, policy rejection, and separate activation in `src/CasCap.App.Server.Tests/Tests/Integration/OperationalEvaluationLifecycleTests.cs`.
-- [ ] T048 [P] [US5] Add acceptance coverage for recovery after startup, coalesced maintenance cadence, bounded interruption, and cross-replica terminal/deletion protection in `src/CasCap.Backend.Tests/Tests/Integration/EvaluationEvidenceMaintenanceTests.cs`.
+- [X] T047 [P] [US5] Add an isolated `WebApplicationFactory<Program>` lifecycle test covering approved preview, broken and corrected candidates, evidence retrieval, policy rejection, and separate activation in `src/CasCap.App.Server.Tests/Tests/Integration/OperationalEvaluationLifecycleTests.cs`.
+- [X] T048 [P] [US5] Add acceptance coverage for recovery after startup, coalesced maintenance cadence, bounded interruption, and cross-replica terminal/deletion protection in `src/CasCap.Backend.Tests/Tests/Integration/EvaluationEvidenceMaintenanceTests.cs`.
 
 ### Implementation and evidence for User Story 5
 
-- [ ] T049 [US5] Update `specs/003-operational-agent-evaluation/quickstart.md` with the implemented synthetic suite registration, isolated persistence setup, focused test selectors, migration ordering, history/policy enablement, recovery, rollback, and safe policy removal; keep live text/audio approval and actual results separate from scripted evidence.
-- [ ] T050 [US5] Add an epic-criteria verification matrix with verification method and status for `SC-001` through `SC-006` in `specs/003-operational-agent-evaluation/quickstart.md`; mark live-provider acceptance unverified unless separately approved and actually completed.
+- [X] T049 [US5] Update `specs/003-operational-agent-evaluation/quickstart.md` with the implemented synthetic suite registration, isolated persistence setup, focused test selectors, migration ordering, history/policy enablement, recovery, rollback, and safe policy removal; keep live text/audio approval and actual results separate from scripted evidence.
+- [X] T050 [US5] Add an epic-criteria verification matrix with verification method and status for `SC-001` through `SC-006` in `specs/003-operational-agent-evaluation/quickstart.md`; mark live-provider acceptance unverified unless separately approved and actually completed.
   Map each criterion of #41 and #52-55 to tasks and evidence. Pin the two consumer-parity answer keys and independently reviewed realtime expectations by revision before replay, never derive expected results from the tested grader. Include browser verification of selection, progress, cancellation, duplicate clicks, history and result agreement, and record outstanding consumer sign-off separately.
 
 **Checkpoint**: The whole flow is reproducible with synthetic data, isolated persistence, explicit status for each success criterion, and no implied live-provider approval.

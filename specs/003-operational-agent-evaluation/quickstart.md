@@ -16,6 +16,31 @@ tests, connect to a provider, apply migrations, or enable retention/policy setti
 - Live text/audio acceptance requires separate operator approval, a supported configured
   provider, bounded pricing and resource limits, and an approved synthetic suite.
 
+## Register and review a suite
+
+Apply `20261222165356_OperationalEvaluation` before deploying the new PostgreSQL writer,
+even with history off: every connected execution consumes a one-use claim. Local comparison
+without operational claims remains available. Under `CasCap:OperationalEvaluationOptions`:
+
+- `HistoryEnabled` defaults to false. Set it to true and select retention on the request
+  to save evidence. `RetentionDays` defaults to 30 (1–90).
+- Omit `Suites` for `chat-smoke` revision `1` and `realtime-replay` revision `1`.
+  To replace them, supply a **single string** containing a JSON array of
+  [approved suites](../../src/CasCap.Backend/Models/ApprovedEvaluationSuite.cs), not
+  flattened configuration keys. `[]` disables the catalog. Validate a new immutable revision
+  and its expected answers independently. The server computes the fixture digest.
+- In administration, open an agent, select **Run evaluation**, two distinct published
+  versions (candidate inactive), suite, modality and limits, then preview. Only confirm
+  after reviewing the resolved profile, evidence origin and cumulative cost. `chat-smoke`
+  uses configured model profiles and **can incur charges**. Use the lifecycle test below
+  for scripted chat; it replaces the provider transport, not just the evidence label.
+- For offline realtime replay use the `scripted` profile, zero retries, 30 seconds and zero
+  estimated spend. The full text suite needs 18 requests; synthetic audio needs 54 requests
+  and 54000 cumulative milliseconds. Both versions receive the same fixed event traces.
+  PCM tones and scripted transcript events test the grading path, not speech recognition,
+  microphone behaviour or either definition's performance. Live realtime providers without
+  enforceable bounds are refused; there is no fallback to chat.
+
 ## Scripted lifecycle scenarios
 
 Use the reviewed server-approved synthetic suite revisions. Keep real conversations, recordings,
@@ -59,19 +84,33 @@ protocol tests by their fully qualified class names; do not broaden to live-prov
 credential-dependent cases.
 
 ```bash
-dotnet test --project src/CasCap.AgentRuntime.Evaluation.Tests/CasCap.AgentRuntime.Evaluation.Tests.csproj \
-  --configuration Debug \
-  --filter-class CasCap.AgentRuntime.Evaluation.Tests.Unit.OperationalEvaluationTests
+export AppConfig__KeyVaultName=skip
+dotnet test --project src/CasCap.AgentRuntime.Evaluation.Tests -c Release \
+  --filter-class CasCap.AgentRuntime.Evaluation.Tests.Unit.RealtimeTextEvaluationTests \
+  CasCap.AgentRuntime.Evaluation.Tests.Unit.SyntheticAudioEvaluationTests \
+  CasCap.AgentRuntime.Evaluation.Tests.Unit.OperationalEvaluationModalityReportTests
 
-dotnet test --project src/CasCap.Backend.Tests/CasCap.Backend.Tests.csproj \
-  --configuration Debug \
-  --filter-class CasCap.Tests.Unit.EvaluationLifecycleTests CasCap.Tests.Unit.EvaluationRetentionTests \
+dotnet test --project src/CasCap.Backend.Tests -c Release \
+  --filter-class CasCap.Tests.Unit.OperationalEvaluationPlannerTests CasCap.Tests.Unit.EvaluationEvidenceTests \
   CasCap.Tests.Unit.EvaluationActivationPolicyTests
+```
 
-dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj \
-  --configuration Debug \
+For the following integration checks first confirm the PostgreSQL port and Compose project
+are unused, and that test settings target only the local disposable service. The fixture
+creates, migrates and drops its own database. Stop only the service started for this run.
+
+```bash
+export AppConfig__KeyVaultName=skip
+docker compose -p agentizr003 up -d --wait postgres || exit 1
+trap 'docker compose -p agentizr003 stop postgres' EXIT
+dotnet test --project src/CasCap.Backend.Tests -c Release \
+  --filter-class CasCap.Tests.Integration.EvaluationEvidenceMaintenanceTests \
+  CasCap.Tests.Integration.PostgresEvaluationActivationPolicyTests || exit 1
+dotnet test --project src/CasCap.App.Server.Tests -c Release \
   --filter-class CasCap.IntegrationTests.OperationalEvaluationProtocolTests \
-  CasCap.IntegrationTests.EvaluationActivationPolicyProtocolTests
+  CasCap.IntegrationTests.OperationalEvaluationLifecycleTests \
+  CasCap.IntegrationTests.EvaluationActivationPolicyProtocolTests \
+  CasCap.Tests.Integration.PostgresOperationalEvaluationEvidenceTests
 ```
 
 For persistence changes, include isolated PostgreSQL integration coverage for unique run
@@ -80,8 +119,10 @@ Validate the SQLite adapter if the shared persistence mapping or provider family
 Use an injected clock to verify startup recovery, coalesced missed maintenance occurrences,
 bounded stale-run interruption, and that concurrent replicas cannot replace terminal or
 deleted evidence.
-The commands above are validation targets for implementation; these tests have not been run
-as part of planning.
+Maintenance runs at startup and each UTC quarter hour. A run still pending five minutes
+after its execution deadline is interrupted on the next pass, never redispatched.
+Review access and eligibility expire immediately. Monitor bounded purge batches and
+investigate any physical deletion backlog approaching 24 hours.
 
 ## Expected outcomes
 
@@ -105,5 +146,36 @@ deletion paths are available; enable policies only after owners review suite ver
 mandatory checks, modality requirements and freshness. Before rollback, stop new evaluation
 calls and apply an explicit audited configuration removal before any incompatible
 downgrade. Never expose an older, policy-unaware writer while policy is required.
-Do not restore evidence after deletion or
-expiry.
+Do not restore evidence after deletion or expiry.
+
+Set `ActivationPolicies` under the same options section in trusted deployment configuration.
+Supply one [revision](../../src/CasCap.Backend/Models/EvaluationActivationPolicyConfig.cs)
+per app and agent: `AppId`, `AgentName`, increasing `PolicyVersion`, `ChangeKind`, verified
+`ActorId`, safe `Reason` code, `FreshnessDays` and `RequiredSuites`. Each rule pins suite ID,
+revision, modality, evidence origin and exact conditions digest from the reviewed full run,
+plus `MinimumPassRate` and `MandatoryCheckIds`. Never use scripted evidence as live acceptance.
+Review a new digest for a different candidate. Apply `create`, then `update` on every replica.
+Deleting configuration does not revoke a stored policy: mismatched replicas fail closed.
+Use a higher `remove` revision with no requirements or freshness, verify the applied version
+and audit history, then disable retention if appropriate. Use a higher `recover` revision
+with complete reviewed rules to restore enforcement; never rewrite prior decisions.
+
+## Acceptance evidence
+
+| Outcome | Check | Status |
+| --- | --- | --- |
+| SC-001 | Assignment denial, scoped PostgreSQL reads/deletes, replay and concurrent completion | Passed for tested routes and stores; no production claim |
+| SC-002 | Lifecycle fixture expects one regression and one improvement; streamed and retained checks agree | Partial: independent consumer answer-key review outstanding |
+| SC-003 | Typed administration lifecycle, component confirmation/cancel, limits and tool isolation | Partial: two consumer packs and browser operator walkthrough outstanding |
+| SC-004 | Scripted timing, missing recognition, retry and correction fixtures | Partial: consumer-specific recall, translation and control continuity require owner verification; live text/audio unverified |
+| SC-005 | Transactional activation races, rollback, explicit acceptance and policy-free compatibility | Passed in isolated PostgreSQL and HTTP tests |
+| SC-006 | Epic mapping below | Recorded; no live model calls or deployments |
+
+| Epic #41 criterion | Verification and remaining gap |
+| --- | --- |
+| Matched improvement and regression | Scripted comparison protocol and retained lifecycle passed |
+| Recall, translation and control continuity | Delivery 002 parity fixtures; independent consumer acceptance pending |
+| Precise diagnosis and forbidden actions | Scripted wrong diagnosis and replay sandbox tested; domain-specific contrast pending |
+| Redaction and compatibility | Offline replay, assignment, lifecycle and single-question protocol checks |
+| Unified runner parity | Delivery 002 migration evidence; owner review still required |
+| Experiments, realtime and governance | Offline planner, isolated history, administration and policy checks; live realtime unsupported without hard bounds |
