@@ -4,12 +4,43 @@ using System.Text.Json;
 
 namespace CasCap.Services;
 
-/// <summary>Runs an approved pair sequentially. No active pointer, history or persistent session participates.</summary>
+/// <summary>Runs approved cells sequentially. No active pointer, history or persistent session participates.</summary>
 internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService previews, EvaluationTrialRunner runner,
     EvaluationAgentFactory factory, IOptions<EvaluationComparisonOptions> options, TimeProvider clock, IHostApplicationLifetime lifetime)
 {
     private static readonly string SourceRevision = typeof(AgentDefinitionComparisonService).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "GitCommit")?.Value ?? "unknown";
+
+    /// <summary>Revalidates an experiment before starting the shared comparison loop.</summary>
+    internal async Task<(ExperimentReport? Report, string? Error, bool Unsupported, bool Missing)> ExecuteExperimentAsync(
+        string agentName, bool administration, RunExperimentRequest approval, CancellationToken disconnected,
+        CancellationToken stop = default)
+    {
+        disconnected.ThrowIfCancellationRequested();
+        if (approval?.Request is null || string.IsNullOrWhiteSpace(approval.PreviewDigest))
+            return (null, "The request and preview digest are required.", false, false);
+        (EvaluationPreviewService.Approved Plan, ExperimentPreview Preview)? checkedPlan;
+        try
+        {
+            checkedPlan = await previews.RevalidateExperimentAsync(agentName, administration, approval, disconnected);
+        }
+        catch (KeyNotFoundException)
+        {
+            return (null, null, false, true);
+        }
+        catch (Exception ex) when (ex is OptionsValidationException or NotSupportedException or HttpRequestException
+            or ValidationException or ArgumentException or JsonException or OverflowException)
+        {
+            return (null, null, false, false);
+        }
+        if (checkedPlan is not { } plan)
+            return (null, null, false, false);
+        var evidence = await RunCellsAsync(plan.Plan, disconnected, stop);
+        if (evidence is null)
+            return (null, null, false, false);
+        return (EvaluationReportBuilder.BuildExperiment(plan.Plan.Resolution.Pack, plan.Preview,
+            approval.Request.Factor, approval.Request.Groups, evidence), null, false, false);
+    }
 
     internal async Task<(ComparisonReport? Report, string? Error, bool Unsupported, bool Missing)> ExecuteAsync(
         string agentName, bool administration, RunComparisonRequest approval, CancellationToken disconnected,
@@ -39,12 +70,41 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
         }
         if (approved is null)
             return (null, null, false, false);
+        var evidence = await RunCellsAsync(approved, disconnected, stop);
+        if (evidence is null)
+            return (null, null, false, false);
+        var resolved = approved.Resolution;
+        var charges = new List<EvaluationReportBuilder.Charge>();
+        foreach (var (index, cell) in evidence.Cells.Index())
+        {
+            if (!cell.Started)
+                continue;
+            var revision = resolved.Revisions[index];
+            charges.Add(new(revision.Definition.Version, revision.Profile.Type.ToString(), cell.Cost, revision.Profile.PricingRevision));
+        }
+        if (evidence.Judge is { } shared)
+            charges.Add(shared);
+        return (EvaluationReportBuilder.Build(SourceRevision, resolved.Pack, resolved.Plan,
+            [.. evidence.Cells.SelectMany(c => c.Trials)], evidence.Status, evidence.Elapsed, charges), null, false, false);
+    }
+
+    private async Task<EvaluationReportBuilder.ExperimentEvidence?> RunCellsAsync(
+        EvaluationPreviewService.Approved approved, CancellationToken disconnected, CancellationToken stop)
+    {
         using var cooperative = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping, stop);
-        using var budget = approved.StartBudget(clock, disconnected, cooperative.Token);
+        EvaluationBudget allowance;
+        try
+        {
+            allowance = approved.StartBudget(clock, disconnected, cooperative.Token);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+        using var budget = allowance;
         var start = clock.GetTimestamp();
         var resolved = approved.Resolution;
-        var trials = new List<EvaluationTrial>();
-        var charges = new List<EvaluationReportBuilder.Charge>();
+        var cells = new List<EvaluationReportBuilder.CellEvidence>();
         var status = "complete";
         EvaluationJudge? judge = null;
         EvaluationAgentFactory.ComparisonClient? judgeLease = null;
@@ -60,6 +120,8 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
             }
             foreach (var revision in resolved.Revisions)
             {
+                var cellStart = clock.GetTimestamp();
+                var trials = new List<EvaluationTrial>();
                 var cost = 0m;
                 try
                 {
@@ -98,7 +160,7 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
                 }
                 finally
                 {
-                    charges.Add(new(revision.Definition.Version, revision.Profile.Type.ToString(), cost, revision.Profile.PricingRevision));
+                    cells.Add(new(trials, cost, (long)clock.GetElapsedTime(cellStart).TotalMilliseconds));
                 }
                 if (budget.StopReason is not null || status is not ("complete" or "partial"))
                     break;
@@ -114,16 +176,18 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
             judgeLease?.Dispose();
         }
         disconnected.ThrowIfCancellationRequested();
+        EvaluationReportBuilder.Charge? shared = null;
         if (judgeProfile is not null)
         {
             var label = "judge";
             while (resolved.Plan.Conditions.Any(c => c.Revision == label))
                 label += "-shared";
-            charges.Add(new(label, judgeProfile.Type.ToString(), budget.ReservedSpend - charges.Sum(c => c.Estimate),
-                judgeProfile.PricingRevision));
+            shared = new(label, judgeProfile.Type.ToString(), budget.ReservedSpend - cells.Sum(c => c.Cost),
+                judgeProfile.PricingRevision);
         }
-        var report = EvaluationReportBuilder.Build(SourceRevision, resolved.Pack, resolved.Plan, trials,
-            budget.StopReason ?? status, clock.GetElapsedTime(start), charges);
-        return (report, null, false, false);
+        while (cells.Count < resolved.Revisions.Count)
+            cells.Add(new([], 0, 0, Started: false));
+        return new(SourceRevision, resolved.Plan.PackDigest, resolved.Plan.TrialsPerCase, budget.StopReason ?? status,
+            clock.GetElapsedTime(start), budget.Attempts, cells, shared);
     }
 }

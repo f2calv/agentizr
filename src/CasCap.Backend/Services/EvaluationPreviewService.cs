@@ -7,8 +7,51 @@ namespace CasCap.Services;
 internal sealed class EvaluationPreviewService(EvaluationComparisonPlanner planner, EvaluationApproval approval,
     ITenantContext tenant, IActorContext actor, TimeProvider clock, IOptions<EvaluationComparisonOptions> options)
 {
-    private string Scope(string agentName, bool administration, ComparisonRequest request) =>
+    private string Scope<T>(string agentName, bool administration, T request) =>
         EvaluationApproval.Digest(new { tenant.TenantId, actor.ActorId, agentName, administration, request });
+
+    /// <summary>Only a fully supported selection can receive approval for the scoped plan.</summary>
+    internal async Task<(ExperimentPreview? Preview, string? Error, bool Unsupported)> PreviewExperimentAsync(
+        string agentName, bool administration, ExperimentRequest request, CancellationToken token)
+    {
+        try
+        {
+            var resolved = await planner.ResolveExperimentAsync(agentName, request, token);
+            if (resolved is null)
+                return (null, null, false);
+            if (!resolved.Preview.Ready || resolved.Execution is null)
+                return (resolved.Preview, null, true);
+            var expiry = clock.GetUtcNow().AddSeconds(options.Value.ApprovalSeconds);
+            var digest = approval.Create(Scope(agentName, administration, request), resolved.Execution.Fingerprint, expiry);
+            return (resolved.Preview with { PreviewDigest = digest, ExpiresAt = expiry }, null, false);
+        }
+        catch (ValidationException ex)
+        {
+            return (null, ex.Message, false);
+        }
+        catch (Exception ex) when (ex is ArgumentException or JsonException or OverflowException)
+        {
+            return (null, "Invalid experiment inputs or tool bindings.", false);
+        }
+        catch (Exception ex) when (ex is NotSupportedException or OptionsValidationException or HttpRequestException)
+        {
+            return (null, "Experiment configuration unavailable.", true);
+        }
+    }
+
+    /// <summary>Recheck scope before resolving tools, then verify effective conditions and expiry.</summary>
+    internal async Task<(Approved Plan, ExperimentPreview Preview)?> RevalidateExperimentAsync(
+        string agentName, bool administration, RunExperimentRequest run, CancellationToken token)
+    {
+        if (approval.Read(run.PreviewDigest, Scope(agentName, administration, run.Request)) is not { } proof)
+            return null;
+        var resolved = await planner.ResolveExperimentAsync(agentName, run.Request, token)
+            ?? throw new KeyNotFoundException("A scoped experiment revision is no longer available.");
+        if (!resolved.Preview.Ready || resolved.Execution is not { } execution
+            || execution.Fingerprint != proof.Plan || proof.ExpiresAt <= clock.GetUtcNow())
+            return null;
+        return (new(execution, proof.ExpiresAt), resolved.Preview);
+    }
 
     internal async Task<(ComparisonPreview? Preview, string? Error, bool Unsupported)> PreviewAsync(
         string agentName, bool administration, ComparisonRequest request, CancellationToken token)

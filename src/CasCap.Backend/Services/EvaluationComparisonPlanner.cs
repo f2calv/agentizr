@@ -5,8 +5,8 @@ using static CasCap.Services.EvaluationApproval;
 
 namespace CasCap.Services;
 
-/// <summary>Re-resolves both revisions and their effective tools without constructing an inference client.</summary>
-internal sealed class EvaluationComparisonPlanner(
+/// <summary>Resolves comparisons and experiments without constructing an inference client.</summary>
+internal sealed partial class EvaluationComparisonPlanner(
     IAgentDefinitionAdministrationStore store, AgentDefinitionAdministrationService administration,
     EvaluationToolBinder binder, IOptions<EvaluationComparisonOptions> configuration, IProviderCredentialStore credentials)
 {
@@ -16,24 +16,24 @@ internal sealed class EvaluationComparisonPlanner(
         NumberHandling = JsonNumberHandling.Strict,
     };
 
+    /// <summary>One immutable definition with its effective evaluation-only settings and tool declarations.</summary>
     internal sealed record Revision(AgentDefinition Definition, EvaluationComparisonOptions.Profile Profile,
         IReadOnlyList<EvaluationToolBinder.Binding> Bindings);
 
+    /// <summary>Ordered executable inputs and their exact approval identity.</summary>
     internal sealed record Resolution(ComparisonPreview.ResolvedPlan Plan, string Fingerprint, EvaluationPack Pack,
         IReadOnlyList<Revision> Revisions, EvaluationRubricCatalog? Rubrics);
 
+    /// <summary>Resolves the original two-revision comparison.</summary>
     internal async Task<Resolution?> ResolveAsync(string agentName, ComparisonRequest request, CancellationToken cancellationToken)
     {
         var options = configuration.Value;
         var limits = request.Limits;
         if (string.IsNullOrWhiteSpace(request.BaselineVersion) || request.BaselineVersion.Length > 100
             || string.IsNullOrWhiteSpace(request.CandidateVersion) || request.CandidateVersion.Length > 100
-            || request.BaselineVersion == request.CandidateVersion || request.TrialsPerCase is < 1 or > 20
+            || request.BaselineVersion == request.CandidateVersion
             || request.CommonProfile is not null && string.IsNullOrWhiteSpace(request.CommonProfile)
-            || limits is null || limits.Currency != options.Currency || limits.MaxProviderRequests < 1
-            || limits.MaxProviderRequests > options.MaximumRequests || limits.MaxElapsedSeconds < 1
-            || limits.MaxElapsedSeconds > options.MaximumSeconds || limits.MaxEstimatedSpend < 0
-            || limits.MaxEstimatedSpend > options.MaximumSpend)
+            || !ValidLimits(options, limits, request.TrialsPerCase))
             throw new ValidationException("Invalid comparison revisions, profile, trials or limits.");
         var pack = Map(request.Pack);
         if (EvaluationPackValidator.Validate(pack) is { } error)
@@ -46,93 +46,146 @@ internal sealed class EvaluationComparisonPlanner(
             throw new ValidationException("The candidate must be inactive.");
 
         var snapshots = new[] { baseline, candidate };
-        var revisions = new List<Revision>();
-        var conditions = new List<ComparisonPreview.Condition>();
-        var capabilities = new HashSet<string>(StringComparer.Ordinal) { "text" };
-        var discovery = new HashSet<string>(StringComparer.Ordinal);
-        var prices = new List<EvaluationComparisonOptions.Profile>();
-        var turns = pack.Cases.SelectMany(c => c.Turns).ToArray();
+        var work = new Work(pack, request.TrialsPerCase, limits);
+        await ResolveJudgeAsync(work, snapshots.Length, cancellationToken);
+        foreach (var snapshot in snapshots)
+        {
+            var revision = await ResolveProviderAsync(snapshot.Definition, request.CommonProfile, work.Catalog, cancellationToken);
+            var bindings = await BindAsync(revision.Definition, work, request.AllowedDiscovery, false, cancellationToken);
+            work.Add(revision with { Bindings = bindings }, request.CommonProfile);
+        }
+        if (!work.Discovery.SetEquals(request.AllowedDiscovery ?? []))
+            throw new ValidationException("Unknown discovery operation.");
+        var plan = work.Build(request.Pack, options.ApprovalSeconds);
+        return new(plan, Digest(new { request, snapshots, plan, prices = work.Prices, work.Catalog?.Options, options.ApprovalSeconds }),
+            pack, work.Revisions, work.Catalog);
+    }
+
+    private static bool ValidLimits(EvaluationComparisonOptions options, ExecutionLimits limits, int trials) =>
+        trials is >= 1 and <= 20 && limits is not null && limits.Currency == options.Currency
+        && limits.MaxProviderRequests >= 1 && limits.MaxProviderRequests <= options.MaximumRequests
+        && limits.MaxElapsedSeconds >= 1 && limits.MaxElapsedSeconds <= options.MaximumSeconds
+        && limits.MaxEstimatedSpend >= 0 && limits.MaxEstimatedSpend <= options.MaximumSpend;
+
+    private async Task ResolveJudgeAsync(Work work, int count, CancellationToken cancellationToken)
+    {
+        var options = configuration.Value;
+        var turns = work.Pack.Cases.SelectMany(c => c.Turns);
         var rubricKeys = turns.SelectMany(t => t.Checks).Select(c => c.Rule).OfType<EvaluationCheck.Rubric>().ToArray();
-        EvaluationRubricCatalog? catalog = null;
-        var rubricRevisions = new List<string>();
-        var minimumCalls = 0;
-        var minimumSpend = 0m;
         if (rubricKeys.Length > 0)
         {
             var judge = options.Judge ?? throw new NotSupportedException("No configured judge.");
-            catalog = new(judge);
+            var catalog = new EvaluationRubricCatalog(judge);
             if (!options.Profiles.TryGetValue(judge.Judge, out var profile) || profile.Revision != judge.ModelRevision)
                 throw new NotSupportedException("Unsupported judge revision.");
             await CheckCredentialsAsync(judge.Judge, profile, cancellationToken);
-            prices.Add(profile);
-            capabilities.Add("independent-judge");
-            minimumCalls = checked(rubricKeys.Length * request.TrialsPerCase * 2);
+            var minimumCalls = checked(rubricKeys.Length * work.Trials * count);
             foreach (var key in rubricKeys.Distinct())
             {
                 var rule = catalog.Resolve(key);
                 minimumCalls = checked(minimumCalls + rule.Examples.Count);
-                rubricRevisions.Add($"{rule.Id}:{rule.Revision}:{rule.CalibrationRevision}");
+                work.RubricRevisions.Add($"{rule.Id}:{rule.Revision}:{rule.CalibrationRevision}");
             }
-            minimumSpend = minimumCalls * profile.MaximumCost!.Value;
+            work.Catalog = catalog;
+            work.Capabilities.Add("independent-judge");
+            work.Reserve(profile, minimumCalls);
         }
-        foreach (var snapshot in snapshots)
+    }
+
+    private async Task<Revision> ResolveProviderAsync(AgentDefinition definition, string? commonProfile,
+        EvaluationRubricCatalog? catalog, CancellationToken cancellationToken)
+    {
+        var options = configuration.Value;
+        var name = commonProfile ?? definition.Agent.Provider;
+        if (!options.Profiles.TryGetValue(name, out var profile) || commonProfile is not null && !profile.AllowOverride
+            || options.Judge?.Judge == name && catalog is not null)
+            throw new NotSupportedException("Unavailable comparison profile.");
+        var provider = definition.Provider;
+        if (commonProfile is null)
         {
-            var definition = snapshot.Definition;
-            var name = request.CommonProfile ?? definition.Agent.Provider;
-            if (!options.Profiles.TryGetValue(name, out var profile) || request.CommonProfile is not null && !profile.AllowOverride
-                || options.Judge?.Judge == name && catalog is not null)
-                throw new NotSupportedException("Unavailable comparison profile.");
+            if (provider.Type != profile.Type || provider.ModelName != profile.Model
+                || provider.Endpoint != profile.Endpoint || definition.Agent.MaximumOutputTokens > profile.MaximumOutputTokens)
+                throw new NotSupportedException("Published settings are not covered by the profile.");
+        }
+        else
+            provider = new() { Type = profile.Type, Endpoint = profile.Endpoint, ModelName = profile.Model };
+        if (provider.UseResponsesApi || definition.Agent.JsonOutput is not null)
+            throw new NotSupportedException("Only bounded text chat is supported.");
+        await CheckCredentialsAsync(name, profile, cancellationToken);
+        var agent = definition.Agent with
+        {
+            Provider = name,
+            MaximumOutputTokens = commonProfile is null
+                ? definition.Agent.MaximumOutputTokens ?? profile.MaximumOutputTokens : profile.MaximumOutputTokens,
+        };
+        return new(definition with { Agent = agent, Provider = provider }, profile, []);
+    }
+
+    private async Task<IReadOnlyList<EvaluationToolBinder.Binding>> BindAsync(AgentDefinition definition,
+        Work work, IReadOnlyList<string>? consent, bool offline, CancellationToken token)
+    {
+        if (await administration.ValidateDelegationGraphAsync(definition, [], 0, token) is not null)
+            throw new ValidationException("Invalid delegation graph.");
+        var allowed = new HashSet<int>();
+        for (var i = 0; !offline && i < definition.Agent.Tools.Length; i++)
+        {
+            if (definition.Agent.Tools[i].Endpoint is null)
+                continue;
+            var operation = DiscoveryOperation(definition, i);
+            if (consent?.Contains(operation, StringComparer.Ordinal) != true)
+                throw new ValidationException("Remote discovery requires explicit permission.");
+            allowed.Add(i + 1);
+            work.Discovery.Add(operation);
+        }
+        var leases = new List<IAsyncDisposable>();
+        try
+        {
+            return await binder.BindAsync(definition, leases, token, offline ? work.Pack : null, allowed);
+        }
+        finally
+        {
+            foreach (var lease in leases)
+                await lease.DisposeAsync();
+        }
+    }
+
+    private static string DiscoveryOperation(AgentDefinition definition, int index) => $"{definition.Version}:tools/list:{index + 1}";
+
+    private sealed class Work(EvaluationPack pack, int trials, ExecutionLimits limits)
+    {
+        public EvaluationPack Pack => pack;
+        public int Trials => trials;
+        public EvaluationRubricCatalog? Catalog { get; set; }
+        public List<string> RubricRevisions { get; } = [];
+        public HashSet<string> Capabilities { get; } = ["text"];
+        public HashSet<string> Discovery { get; } = [];
+        public List<Revision> Revisions { get; } = [];
+        public List<ComparisonPreview.Condition> Conditions { get; } = [];
+        public List<EvaluationComparisonOptions.Profile> Prices { get; } = [];
+        public int MinimumCalls { get; private set; }
+        public decimal MinimumSpend { get; private set; }
+
+        public void Reserve(EvaluationComparisonOptions.Profile profile, int calls)
+        {
+            Prices.Add(profile);
+            MinimumCalls = checked(MinimumCalls + calls);
+            MinimumSpend += calls * profile.MaximumCost!.Value;
+        }
+
+        public ComparisonPreview.Condition Add(Revision revision, string? commonProfile)
+        {
+            var (definition, profile, bindings) = revision;
+            var agent = definition.Agent;
             var provider = definition.Provider;
-            if (request.CommonProfile is null)
-            {
-                if (provider.Type != profile.Type || provider.ModelName != profile.Model
-                    || provider.Endpoint != profile.Endpoint || definition.Agent.MaximumOutputTokens > profile.MaximumOutputTokens)
-                    throw new NotSupportedException("Published settings are not covered by the profile.");
-            }
-            else
-                provider = new() { Type = profile.Type, Endpoint = profile.Endpoint, ModelName = profile.Model };
-            if (provider.UseResponsesApi || definition.Agent.JsonOutput is not null)
-                throw new NotSupportedException("Only bounded text chat is supported.");
-            await CheckCredentialsAsync(name, profile, cancellationToken);
-            var agent = definition.Agent with
-            {
-                Provider = name,
-                MaximumOutputTokens = request.CommonProfile is null
-                    ? definition.Agent.MaximumOutputTokens ?? profile.MaximumOutputTokens : profile.MaximumOutputTokens,
-            };
-            definition = definition with { Agent = agent, Provider = provider };
-            if (await administration.ValidateDelegationGraphAsync(definition, [], 0, cancellationToken) is not null)
-                throw new ValidationException("Invalid delegation graph.");
-            var allowed = new HashSet<int>();
-            for (var i = 0; i < agent.Tools.Length; i++)
-            {
-                if (agent.Tools[i].Endpoint is null)
-                    continue;
-                var operation = $"{definition.Version}:tools/list:{i + 1}";
-                if (request.AllowedDiscovery?.Contains(operation, StringComparer.Ordinal) != true)
-                    throw new ValidationException("Remote discovery requires explicit permission.");
-                allowed.Add(i + 1);
-                discovery.Add(operation);
-            }
-            var leases = new List<IAsyncDisposable>();
-            IReadOnlyList<EvaluationToolBinder.Binding> bindings;
-            try
-            {
-                bindings = await binder.BindAsync(definition, leases, cancellationToken, allowedDiscovery: allowed);
-            }
-            finally
-            {
-                foreach (var lease in leases)
-                    await lease.DisposeAsync();
-            }
+            var name = agent.Provider;
             if (bindings.Count > 0)
             {
                 if (!profile.Tools)
                     throw new NotSupportedException("Tool use is not supported by this profile.");
-                capabilities.Add("fixture-tools");
+                Capabilities.Add("fixture-tools");
             }
             if (bindings.Any(b => b.BuiltIn))
-                capabilities.Add("runtime-built-ins:fixture-only");
+                Capabilities.Add("runtime-built-ins:fixture-only");
             EvaluationTrialRunner.ValidateFixtures(pack, bindings);
             var surface = bindings.Select(b => new
             {
@@ -144,28 +197,33 @@ internal sealed class EvaluationComparisonPlanner(
                 b.DiscoverySource,
                 b.BuiltIn,
             }).ToArray();
-            revisions.Add(new(definition, profile, bindings));
-            prices.Add(profile);
-            minimumCalls = checked(minimumCalls + turns.Length * request.TrialsPerCase);
-            minimumSpend += turns.Length * request.TrialsPerCase * profile.MaximumCost!.Value;
-            conditions.Add(new(definition.Version, profile.Type.ToString(), profile.Model, request.CommonProfile,
+            Revisions.Add(revision);
+            Reserve(profile, pack.Cases.Sum(c => c.Turns.Count) * trials);
+            var condition = new ComparisonPreview.Condition(definition.Version, profile.Type.ToString(), profile.Model, commonProfile,
                 Digest(surface), profile.Revision, Digest(new { agent.MaximumOutputTokens, provider.ReasoningEffort, name }),
-                "text", "evaluation-v1", rubricRevisions));
+                "text", "evaluation-v1", RubricRevisions);
+            Conditions.Add(condition);
+            return condition;
         }
-        if (!discovery.SetEquals(request.AllowedDiscovery ?? []))
-            throw new ValidationException("Unknown discovery operation.");
-        var effectiveSeconds = Math.Min(limits.MaxElapsedSeconds, options.ApprovalSeconds);
-        if (minimumCalls > limits.MaxProviderRequests || minimumSpend > limits.MaxEstimatedSpend)
-            throw new ValidationException(FormattableString.Invariant(
-                $"Minimum: {minimumCalls} requests and {minimumSpend} {limits.Currency} in conservative reservations."));
-        var assumptions = prices.Select(p => FormattableString.Invariant(
-            $"{p.Type} {p.Model} ({p.Revision}): {p.MaximumCost} {limits.Currency} per attempt, {p.MaximumInputBytes} input bytes, {p.MaximumOutputTokens} output tokens.")).ToList();
-        assumptions.Add($"Minimum {minimumCalls} requests; tool loops, retries and grading share the same limits.");
-        var plan = new ComparisonPreview.ResolvedPlan(pack.Cases.Count, request.TrialsPerCase, limits.MaxProviderRequests,
-            effectiveSeconds, Math.Min(limits.MaxEstimatedSpend, limits.MaxProviderRequests * prices.Max(p => p.MaximumCost!.Value)),
-            [.. capabilities], limits.Currency, assumptions, string.Join(",", prices.Select(p => p.PricingRevision)),
-            [.. discovery], Digest(request.Pack), conditions);
-        return new(plan, Digest(new { request, snapshots, plan, prices, catalog?.Options, options.ApprovalSeconds }), pack, revisions, catalog);
+
+        public ComparisonPreview.ResolvedPlan Build(CasePack original, int approvalSeconds, bool ready = true, bool bundled = false)
+        {
+            var effectiveSeconds = Math.Min(limits.MaxElapsedSeconds, approvalSeconds);
+            if (ready && (MinimumCalls > limits.MaxProviderRequests || MinimumSpend > limits.MaxEstimatedSpend))
+                throw new ValidationException(FormattableString.Invariant(
+                    $"Minimum: {MinimumCalls} requests and {MinimumSpend} {limits.Currency} in conservative reservations."));
+            var assumptions = Prices.Select(p => FormattableString.Invariant(
+                $"{p.Type} {p.Model} ({p.Revision}): {p.MaximumCost} {limits.Currency} per attempt, {p.MaximumInputBytes} input bytes, {p.MaximumOutputTokens} output tokens.")).ToList();
+            assumptions.Add(ready ? $"Minimum {MinimumCalls} requests; tool loops, retries and grading share the same limits."
+                : "Unsupported cells prevent complete cost estimates.");
+            if (bundled)
+                assumptions.Add("Each profile is a provider, model and generation-settings bundle, not a model-only change.");
+            var maximum = ready ? Math.Min(limits.MaxEstimatedSpend, limits.MaxProviderRequests * Prices.Max(p => p.MaximumCost!.Value))
+                : limits.MaxEstimatedSpend;
+            return new(pack.Cases.Count, trials, limits.MaxProviderRequests, effectiveSeconds, maximum,
+                [.. Capabilities], limits.Currency, assumptions, string.Join(",", Prices.Select(p => p.PricingRevision)),
+                [.. Discovery], Digest(original), Conditions);
+        }
     }
 
     private async Task CheckCredentialsAsync(string name, EvaluationComparisonOptions.Profile profile, CancellationToken token)
@@ -201,6 +259,8 @@ internal sealed class EvaluationComparisonPlanner(
 
     private static EvaluationCheck MapCheck(CasePack.Check check)
     {
+        if (check.Constraint.ValueKind != JsonValueKind.Object)
+            throw new ValidationException("Expected a constraint object.");
         EvaluationCheck.Constraint? rule = check.Kind switch
         {
             "answer" => check.Constraint.Deserialize<EvaluationCheck.Answer>(Strict),

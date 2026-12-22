@@ -32,6 +32,16 @@ public sealed class AgentDefinitionApiService
         _definitionJsonOptions = definitionJsonOptions ?? JsonSerializerOptions.Web;
     }
 
+    /// <summary>Previews all requested experiment cells without invoking any model.</summary>
+    public Task<(ExperimentPreview? Preview, string? Error, bool Unsupported)> PreviewExperimentAsync(
+        string agentName, ExperimentRequest request, CancellationToken cancellationToken) =>
+        _preview.PreviewExperimentAsync(agentName, _browser, request, cancellationToken);
+
+    /// <summary>Runs a scoped, approved experiment without activating a definition.</summary>
+    public Task<(ExperimentReport? Report, string? Error, bool Unsupported, bool Missing)> RunExperimentAsync(
+        string agentName, RunExperimentRequest request, CancellationToken cancellationToken) =>
+        _comparisons.ExecuteExperimentAsync(agentName, _browser, request, cancellationToken);
+
     /// <summary>Previews a scoped comparison without invoking any model.</summary>
     public Task<(ComparisonPreview? Preview, string? Error, bool Unsupported)> PreviewAsync(
         string agentName, ComparisonRequest request, CancellationToken cancellationToken) =>

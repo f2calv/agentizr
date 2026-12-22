@@ -1,6 +1,6 @@
 # Quickstart: Consumer Evaluation Parity and Controlled Model Experiments
 
-Use the shared evaluation path and synthetic evidence only. This guide describes validation to run after implementation; no tests, provider calls, or services are started by planning.
+Use the shared evaluation path and synthetic evidence only. The commands below use scripted transports, not live models.
 
 ## Prerequisites
 
@@ -11,7 +11,20 @@ Use the shared evaluation path and synthetic evidence only. This guide describes
 
 ## Offline parity proof
 
-Add two independently usable, versioned synthetic packs: one exercising direct and simulated delegated tool behavior, and one exercising conversation controls, recall, feedback and retries. Keep reviewed expected verdicts alongside each fixture. For each family, execute the baseline and deliberate negative mutations through the same pack validation, runner, fixture isolation, grader, budget and report path.
+Run the two versioned synthetic packs independently. Each includes expected verdicts for the baseline and deliberate negative mutations through shared validation, execution, isolation, grading and reporting.
+
+Use the `tool-calls-v1` and `conversation-controls-v1` families under
+`src/CasCap.AgentRuntime.Evaluation.Tests/Tests/TestData/consumer-parity/`.
+Run the parity classes below before considering any model experiment. Review the
+[expectation mapping](parity-crosswalk.md) alongside the answer keys.
+
+For an existing two-revision report, validate group definitions against the pack with
+`EvaluationGroupValidator.Validate` before requesting work. Pass only one revision's
+summaries to `EvaluationReportBuilder.ScoreGroups` at a time. A member names one
+case and a check unique across its turns. For a 95% rule set `minimumPassRate` to
+`0.95`; for a separate safety group set only `zeroTolerance` to `true`. Reuse the
+same trials. Missing evidence cannot pass either rule. Keep the original checks until
+the owner accepts both the mapping and observed results.
 
 The focused checks must prove:
 
@@ -35,23 +48,23 @@ Using scripted responses, preview and execute a reference with at least two alte
 
 ## Focused test commands
 
-After implementation and explicit approval to run tests, use the existing MTP-native runner from the repository root. Add focused cases to the existing test projects; keep these selections offline and verify that the runner discovers a non-zero number of tests.
+After explicit approval, run these commands from the repository root. The server tests require the Key Vault skip sentinel even with an in-memory host. In PowerShell, use `--environment AppConfig__KeyVaultName=skip` on the server test command instead of the Bash assignment.
 
 ```bash
 dotnet test --project src/CasCap.AgentRuntime.Evaluation.Tests/CasCap.AgentRuntime.Evaluation.Tests.csproj \
   --configuration Debug \
-  --filter-class CasCap.AgentRuntime.Evaluation.Tests.Unit.EvaluationGroupTests CasCap.AgentRuntime.Evaluation.Tests.Unit.ConsumerParityPackTests
+  --filter-class CasCap.AgentRuntime.Evaluation.Tests.Unit.EvaluationGroupTests CasCap.AgentRuntime.Evaluation.Tests.Unit.ConsumerParityPackTests CasCap.AgentRuntime.Evaluation.Tests.Unit.AgentEvaluationReportTests
 
 dotnet test --project src/CasCap.Backend.Tests/CasCap.Backend.Tests.csproj \
   --configuration Debug \
-  --filter-class CasCap.Tests.Unit.ConsumerParityComparisonTests CasCap.Tests.Unit.EvaluationExperimentPlannerTests CasCap.Tests.Unit.EvaluationExperimentTests CasCap.Tests.Unit.EvaluationBudgetTests
+  --filter-class CasCap.Tests.Unit.ConsumerParityComparisonTests CasCap.Tests.Unit.EvaluationExperimentPlannerTests CasCap.Tests.Unit.EvaluationExperimentTests CasCap.Tests.Unit.EvaluationBudgetTests CasCap.Tests.Unit.EvaluationJudgeTests
 
-dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj \
+AppConfig__KeyVaultName=skip dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj \
   --configuration Debug \
-  --filter-class CasCap.IntegrationTests.EvaluationExperimentProtocolTests CasCap.IntegrationTests.ComparisonReportTests
+  --filter-class CasCap.IntegrationTests.EvaluationExperimentProtocolTests CasCap.IntegrationTests.ComparisonReportTests CasCap.IntegrationTests.AgentDefinitionAdministrationProtocolTests
 ```
 
-Use the actual fully qualified test class names established during implementation. Protocol tests must verify machine bearer authorization, app-administrator cookie assignment, antiforgery, approval expiry and unchanged legacy comparison/activation behavior. Do not broaden to live tests or start services without separate approval.
+Use `PreviewExperimentAsync` with the reference version, factor and alternatives. For `supported-setting`, target `maximumOutputTokens` with distinct positive limits inside the configured profile cap. Inspect every cell, confound and shared ceiling. A non-ready preview has no approval. After operator approval, call `RunExperimentAsync` with the unchanged request and preview digest on the same tenant, actor, agent and authorization surface. Re-preview after expiry or drift. Render the returned report with `ComparisonReportFormatter.ToMarkdown`; do not rerun to generate another format.
 
 ## Adoption, sign-off and rollback
 
