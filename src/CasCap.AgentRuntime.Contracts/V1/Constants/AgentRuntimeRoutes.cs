@@ -75,6 +75,12 @@ public static class AgentRuntimeRoutes
     /// <summary>Gets the route for evaluating an immutable definition version against fixture scenarios.</summary>
     public const string DefinitionEvaluation = "/definitions/{definitionVersion}/evaluate";
 
+    /// <summary>Preview a bounded comparison without running either revision.</summary>
+    public const string ComparisonPreview = Comparisons + "/preview";
+
+    /// <summary>Execute an approved comparison.</summary>
+    public const string Comparisons = Definitions + "/comparisons";
+
     /// <summary>Gets the route for deactivating the active definition.</summary>
     public const string DefinitionDeactivation = "/definitions/active/deactivate";
 

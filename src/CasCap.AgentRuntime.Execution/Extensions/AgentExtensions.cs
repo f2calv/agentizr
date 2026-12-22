@@ -136,7 +136,24 @@ public static partial class AgentExtensions
         bool enableSensitiveTelemetryData = false,
         ILoggerFactory? loggerFactory = null,
         SessionCompactionConfig? sessionCompaction = null,
-        Func<AgentStructuredResponse, CancellationToken, ValueTask>? onStructuredResponse = null)
+        Func<AgentStructuredResponse, CancellationToken, ValueTask>? onStructuredResponse = null) =>
+        CreateAgentCore(provider, agentConfig, httpClient, tools, configureChatClient, configureAgent, instructionsAssembly,
+            aiConfig, otelSourceName, tokenCredential, enableSensitiveTelemetryData, loggerFactory, sessionCompaction,
+            onStructuredResponse, false);
+
+    /// <summary>Routes comparison attempts, including Azure SDK retries, through the supplied budget guard.</summary>
+    public static (IChatClient chatClient, AIAgent agent, string instructions) CreateComparisonAgent(
+        ProviderConfig provider, AgentConfig agentConfig, HttpClient httpClient, IEnumerable<AITool> tools,
+        TokenCredential? tokenCredential) =>
+        CreateAgentCore(provider, agentConfig, httpClient, tools, null, null, null, null, null, tokenCredential,
+            false, null, null, null, true);
+
+    private static (IChatClient chatClient, AIAgent agent, string instructions) CreateAgentCore(
+        ProviderConfig provider, AgentConfig agentConfig, HttpClient? httpClient, IEnumerable<AITool>? tools,
+        Action<ChatClientBuilder>? configureChatClient, Action<AIAgentBuilder>? configureAgent,
+        Assembly? instructionsAssembly, AIConfig? aiConfig, string? otelSourceName, TokenCredential? tokenCredential,
+        bool enableSensitiveTelemetryData, ILoggerFactory? loggerFactory, SessionCompactionConfig? sessionCompaction,
+        Func<AgentStructuredResponse, CancellationToken, ValueTask>? onStructuredResponse, bool comparison)
     {
         var agentLogger = loggerFactory?.CreateLogger(nameof(AgentExtensions)) ?? NullLogger.Instance;
         var suppliedHttpClient = httpClient;
@@ -170,12 +187,13 @@ public static partial class AgentExtensions
                 ?? throw new InvalidOperationException(
                     $"Agent '{agentConfig.Name}' requires an {nameof(ProviderConfig.Endpoint)} for {nameof(AgentType.AzureOpenAI)}.");
 
+            var options = new AzureOpenAIClientOptions { NetworkTimeout = Timeout.InfiniteTimeSpan };
+            if (comparison)
+                options.Transport = new HttpClientPipelineTransport(httpClient);
             var azureClient = tokenCredential is not null
-                ? new AzureOpenAIClient(endpoint, tokenCredential,
-                    new AzureOpenAIClientOptions { NetworkTimeout = Timeout.InfiniteTimeSpan })
+                ? new AzureOpenAIClient(endpoint, tokenCredential, options)
                 : provider.ApiKey is not null
-                ? new AzureOpenAIClient(endpoint, new ApiKeyCredential(provider.ApiKey),
-                    new AzureOpenAIClientOptions { NetworkTimeout = Timeout.InfiniteTimeSpan })
+                ? new AzureOpenAIClient(endpoint, new ApiKeyCredential(provider.ApiKey), options)
                 : throw new InvalidOperationException(
                     $"Agent '{agentConfig.Name}' requires either a {nameof(TokenCredential)} or {nameof(ProviderConfig.ApiKey)} for {nameof(AgentType.AzureOpenAI)}.");
 
@@ -291,7 +309,7 @@ public static partial class AgentExtensions
     /// collecting attachments produced by tools and sub-agents. When omitted a fresh scope is
     /// created for the run.
     /// </param>
-    public static async Task<AgentRunResult> RunAnalysisAsync(
+    public static Task<AgentRunResult> RunAnalysisAsync(
         this AIAgent agent,
         ProviderConfig provider,
         AgentConfig agentConfig,
@@ -301,7 +319,22 @@ public static partial class AgentExtensions
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default,
         ILogger? logger = null,
-        AgentRunScope? scope = null)
+        AgentRunScope? scope = null) =>
+        agent.RunAnalysisWithHistoryAsync(provider, agentConfig, message, chatOptions, session, timeout, cancellationToken, logger, scope, null);
+
+    /// <summary>Supplies context with the first user message without executing the context as separate turns.</summary>
+    public static async Task<AgentRunResult> RunAnalysisWithHistoryAsync(
+        this AIAgent agent,
+        ProviderConfig provider,
+        AgentConfig agentConfig,
+        ChatMessage message,
+        ChatOptions chatOptions,
+        AgentSession? session,
+        TimeSpan? timeout,
+        CancellationToken cancellationToken,
+        ILogger? logger,
+        AgentRunScope? scope,
+        IReadOnlyList<ChatMessage>? history)
     {
         logger ??= NullLogger.Instance;
         var sw = Stopwatch.StartNew();
@@ -325,7 +358,9 @@ public static partial class AgentExtensions
 
             AgentRunOptions agentRunOptions = new ChatClientAgentRunOptions(chatOptions);
 
-            var response = await agent.RunAsync(message, session, agentRunOptions, timeoutCts.Token).ConfigureAwait(false);
+            var response = history is { Count: > 0 }
+                ? await agent.RunAsync([.. history, message], session, agentRunOptions, timeoutCts.Token).ConfigureAwait(false)
+                : await agent.RunAsync(message, session, agentRunOptions, timeoutCts.Token).ConfigureAwait(false);
 
             var elapsed = sw.Elapsed;
             // Build output text from assistant text content only — exclude FunctionCallContent /

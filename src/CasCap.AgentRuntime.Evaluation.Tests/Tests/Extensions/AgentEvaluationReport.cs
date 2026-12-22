@@ -22,26 +22,6 @@ internal static class AgentEvaluationReport
             .GroupBy(r => (r.ScenarioId, r.ProviderKey, r.ModelName, r.InstructionVariant, r.ToolSurfaceVariant))
             .Select(g => Summarise(g.Key, [.. g]))];
 
-    /// <summary>
-    /// Returns the 95% Wilson score interval for a binomial proportion, which stays meaningful for the small
-    /// sample sizes typical of model evaluation.
-    /// </summary>
-    /// <param name="successes">Number of successes.</param>
-    /// <param name="trials">Number of trials.</param>
-    /// <param name="z">Standard normal quantile; <c>1.96</c> gives a 95% interval.</param>
-    public static (double Lower, double Upper) WilsonInterval(int successes, int trials, double z = 1.96)
-    {
-        if (trials == 0)
-            return (0d, 1d);
-
-        var p = (double)successes / trials;
-        var z2 = z * z;
-        var denominator = 1 + (z2 / trials);
-        var centre = (p + (z2 / (2 * trials))) / denominator;
-        var halfWidth = z * Math.Sqrt((p * (1 - p) / trials) + (z2 / (4d * trials * trials))) / denominator;
-        return (Math.Max(0d, centre - halfWidth), Math.Min(1d, centre + halfWidth));
-    }
-
     /// <summary>Renders summaries as a Markdown table, one row per model and variant combination.</summary>
     /// <param name="summaries">The summaries to render.</param>
     public static string ToMarkdown(IEnumerable<AgentEvaluationSummary> summaries)
@@ -110,19 +90,20 @@ internal static class AgentEvaluationReport
         string referenceProviderKey, IReadOnlyDictionary<string, List<TimeSpan>>? plainChat = null)
     {
         var cellMedians = runs
-            .GroupBy(r => (r.ProviderKey, Cell: (r.ScenarioId, r.InstructionVariant, r.ToolSurfaceVariant)))
+            .GroupBy(r => (r.ProviderKey, r.ModelName, Cell: (r.ScenarioId, r.InstructionVariant, r.ToolSurfaceVariant)))
             .ToDictionary(g => g.Key, g => Percentile([.. g.Select(r => r.Elapsed)], 0.5));
+        var reference = cellMedians.Where(c => c.Key.ProviderKey == referenceProviderKey)
+            .GroupBy(c => c.Key.Cell).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single().Value);
 
-        return [.. runs
-            .GroupBy(r => (r.ProviderKey, r.ModelName))
+        return [.. EvaluationStatistics.ByProvider(runs, r => r.ProviderKey, r => r.ModelName)
             .Select(g =>
             {
                 var providerRuns = g.ToList();
                 var inputTokens = providerRuns.Where(r => r.InputTokens is not null).Select(r => (double)r.InputTokens!.Value).ToList();
                 var outputTokens = providerRuns.Where(r => r.OutputTokens is not null).Select(r => (double)r.OutputTokens!.Value).ToList();
                 var ratios = cellMedians
-                    .Where(c => c.Key.ProviderKey == g.Key.ProviderKey)
-                    .Select(c => (Provider: c.Value, Reference: cellMedians.GetValueOrDefault((referenceProviderKey, c.Key.Cell))))
+                    .Where(c => c.Key.ProviderKey == g.Key.ProviderKey && c.Key.ModelName == g.Key.ModelName)
+                    .Select(c => (Provider: c.Value, Reference: reference.GetValueOrDefault(c.Key.Cell)))
                     .Where(c => c.Provider > TimeSpan.Zero && c.Reference > TimeSpan.Zero)
                     .Select(c => c.Reference.TotalSeconds / c.Provider.TotalSeconds)
                     .ToList();
@@ -253,7 +234,7 @@ internal static class AgentEvaluationReport
         IReadOnlyList<AgentEvaluationRun> runs)
     {
         var passed = runs.Count(r => r.Passed);
-        var (lower, upper) = WilsonInterval(passed, runs.Count);
+        var (lower, upper) = EvaluationStatistics.WilsonInterval(passed, runs.Count)!;
         var elapsed = runs.Select(r => r.Elapsed).Order().ToList();
         var inputTokens = runs.Where(r => r.InputTokens is not null).Select(r => (double)r.InputTokens!.Value).ToList();
         var outputTokens = runs.Where(r => r.OutputTokens is not null).Select(r => (double)r.OutputTokens!.Value).ToList();

@@ -109,7 +109,23 @@ public static partial class WebApplicationBuilderExtensions
         builder.Services.AddScoped<IAgentExecutor, CommonAgentExecutor>();
         builder.Services.AddScoped<AgentExecutionCoordinator>();
         builder.Services.AddScoped<AgentSessionControlService>();
-        builder.Services.AddScoped<IEvaluationAgentFactory, EvaluationAgentFactory>();
+        builder.Services.AddHttpClient(nameof(EvaluationBudgetHandler))
+            .RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+        builder.Services.AddScoped<EvaluationAgentFactory>();
+        builder.Services.AddScoped<IEvaluationAgentFactory>(services => services.GetRequiredService<EvaluationAgentFactory>());
+        builder.Services.AddScoped<EvaluationToolBinder>();
+        builder.Services.AddOptions<EvaluationComparisonOptions>()
+            .BindConfiguration(EvaluationComparisonOptions.ConfigurationSectionName)
+            .ValidateDataAnnotations()
+            .Validate(o => o.Profiles.All(p => !string.IsNullOrWhiteSpace(p.Key) && p.Value is { Supported: true }),
+                "Invalid comparison model or pricing profile.");
+        builder.Services.AddDataProtection();
+        builder.Services.AddScoped<EvaluationApproval>();
+        builder.Services.AddScoped<EvaluationComparisonPlanner>();
+        builder.Services.AddScoped<EvaluationPreviewService>();
+        builder.Services.AddScoped<AgentDefinitionComparisonService>();
+        builder.Services.AddScoped<EvaluationTrialRunner>();
         builder.Services.AddScoped<AgentDefinitionEvaluator>();
         builder.Services.AddScoped<AgentDefinitionAdministrationService>();
         builder.Services.AddScoped<AgentDiscoveryService>();

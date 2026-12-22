@@ -1,3 +1,5 @@
+using CasCap.AgentRuntime.Contracts.V1;
+
 namespace CasCap.AgentRuntime.Evaluation.Tests.Unit;
 
 /// <summary>Tests for evaluation reports: cross-model summaries, session files and visible-thinking detection.</summary>
@@ -10,10 +12,69 @@ public sealed class AgentEvaluationReportTests
     [InlineData(3, 5, 0.231, 0.882)]
     public void WilsonInterval(int successes, int trials, double lower, double upper)
     {
-        var (Lower, Upper) = AgentEvaluationReport.WilsonInterval(successes, trials);
+        var (Lower, Upper) = EvaluationStatistics.WilsonInterval(successes, trials)!;
 
         Assert.Equal(lower, Lower, 0.001);
         Assert.Equal(upper, Upper, 0.001);
+    }
+
+    private static readonly ComparisonPreview.Condition Baseline =
+        new("a", "edge", "chat", null, "tools", "1", "settings", "text", "1", ["review-1"]);
+
+    [Theory]
+    [InlineData("pass", "fail", "regression")]
+    [InlineData("fail", "pass", "fix")]
+    [InlineData("pass", "pass", "unchanged")]
+    [InlineData("fail", "fail", "unchanged")]
+    public void Build_PairsByRepetitionAndDistinguishesUnknownEvidence(string before, string after, string expected)
+    {
+        var check = new EvaluationCheck("ok", "mandatory", new EvaluationCheck.Answer(["ok"]));
+        var pack = new EvaluationPack(1, "sample", "r1", [new("case", [new("question", [check])])]);
+        var plan = new ComparisonPreview.ResolvedPlan(1, 2, 4, 60, 0, ["text"], "USD", ["free"], "1", [],
+            "digest", [Baseline, Baseline with { Revision = "b" }]);
+        static EvaluationTrial Trial(string version, string verdict) => new("case", 1, version,
+            [new(1, false, "private-answer", [], null)], verdict == "pass" ? "passed" : "failed", TimeSpan.Zero)
+        {
+            Checks = [new(1, "ok", verdict, "matched")],
+        };
+        var report = EvaluationReportBuilder.Build("source", pack, plan, [Trial("b", after), Trial("a", before)],
+            "partial", TimeSpan.Zero, []);
+        Assert.Equal(expected, report.Pairs[0].Classification);
+        Assert.Equal("inconclusive", report.Pairs[1].Classification);
+        Assert.Null(report.Pairs[1].Candidate.ElapsedMilliseconds);
+        Assert.All(report.Summaries, s =>
+        {
+            Assert.Equal(2, s.Trials);
+            Assert.Equal(1, s.Unrun);
+            Assert.Equal(1, s.Passed + s.Failed);
+            Assert.Equal(s.Failed, s.MandatoryViolations);
+            Assert.Equal(s.Failed == 1 ? "fail" : "inconclusive", s.Verdict);
+        });
+        Assert.All(report.UsageAndCost, u => Assert.Null(u.InputTokens));
+        Assert.DoesNotContain("private-answer", JsonSerializer.Serialize(report), StringComparison.Ordinal);
+        var empty = EvaluationReportBuilder.Build("source", pack, plan, [], "cancelled", TimeSpan.Zero, []);
+        Assert.All(empty.Summaries, s =>
+        {
+            Assert.Null(s.Wilson95);
+            Assert.Null(s.ObservedPassRate);
+        });
+        var mismatched = EvaluationReportBuilder.Build("source", pack, plan with
+        {
+            Conditions = [Baseline, Baseline with { Revision = "b", ModelRevision = null }],
+        }, [Trial("a", before), Trial("b", after)], "partial", TimeSpan.Zero, []);
+        Assert.Equal(2, mismatched.UnmatchedPairs);
+        Assert.Equal("unmatched", mismatched.Pairs[0].Classification);
+    }
+
+    [Fact]
+    public void Match_RejectsDifferentPacksAndUnknownModelRevisions()
+    {
+        var other = Baseline with { Revision = "b", ModelRevision = null, ToolSurfaceDigest = "different" };
+        var differences = EvaluationPairMatcher.Differences(Baseline, other, "one", "two", "a", "b");
+        Assert.Contains("modelRevision", differences);
+        Assert.Contains("packDigest", differences);
+        Assert.Contains("fixtureDigest", differences);
+        Assert.Contains("toolSurfaceDigest", differences);
     }
 
     [Fact]

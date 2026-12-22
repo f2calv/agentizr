@@ -1,4 +1,7 @@
+using CasCap.Constants;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 using System.Text.Json;
 
 namespace CasCap.IntegrationTests;
@@ -185,6 +188,131 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
         Assert.Contains(nameof(PublishAgentDefinitionRequest.Definition), problem.Errors.Keys);
     }
 
+    internal static ComparisonRequest PreviewRequest() => new("base", "next",
+        new(1, "sample", "1", [new("case", [new("question",
+            [new("answer", "answer", "mandatory", JsonSerializer.SerializeToElement(new { expectedNumber = 42 }))])])]),
+        new(40, 30, 0, "USD"));
+
+    [Fact]
+    public async Task CompareAsync_RequiresExactApprovalAndReportsAFixAndRegressionWithoutActivation()
+    {
+        using var host = new AgentDefinitionAdministrationWebApplicationFactory
+        {
+            Reply = attempt => attempt <= 2 ? "42 private-marker" : "7 private-marker",
+        };
+        using var http = host.CreateClient();
+        var client = new AgentDefinitionAdminClient(http);
+        var token = TestContext.Current.CancellationToken;
+        foreach (var version in new[] { "base", "next" })
+            await client.PublishAsync("compare", AgentDefinitionTestData.CreatePublishRequest(version, "model"), token);
+        var first = PreviewRequest();
+        var second = new CasePack.Case("another", [new("private-question",
+            [new("answer", "answer", "mandatory", JsonSerializer.SerializeToElement(new { expectedNumber = 7 }))])]);
+        var request = first with { Pack = first.Pack with { Cases = [first.Pack.Cases[0], second] } };
+        var preview = await client.PreviewComparisonAsync("compare", request, token);
+        Assert.Equal(0, host.ComparisonAttempts);
+        var stale = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            client.RunComparisonAsync("compare", new(request with { TrialsPerCase = 2 }, preview.PreviewDigest), token));
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        using var missing = await http.PostAsJsonAsync("/api/v1/agents/compare/definitions/comparisons", request, token);
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        Assert.Equal(0, host.ComparisonAttempts);
+        var report = await client.RunComparisonAsync("compare", new(request, preview.PreviewDigest), token);
+        Assert.Equal("complete", report.Status);
+        Assert.Equal(["regression", "fix"], report.Pairs.Select(p => p.Classification));
+        Assert.Equal(4, host.ComparisonAttempts);
+        Assert.Equal(2, report.MatchedPairs);
+        Assert.All(report.UsageAndCost, u =>
+        {
+            Assert.Equal(0m, u.EstimatedCost);
+            Assert.Equal(6, u.InputTokens);
+            Assert.Equal(2, u.OutputTokens);
+        });
+        Assert.DoesNotContain("private-", JsonSerializer.Serialize(report), StringComparison.Ordinal);
+        Assert.DoesNotContain("private-", ComparisonReportFormatter.ToMarkdown(report), StringComparison.Ordinal);
+        Assert.Null(await client.GetActiveAsync("compare", token));
+        Assert.Empty(await client.GetActivationHistoryAsync("compare", 10, token));
+    }
+
+    [Fact]
+    public async Task PreviewAsync_ValidatesScopeBoundsAndInactivityWithoutInference()
+    {
+        using var host = new AgentDefinitionAdministrationWebApplicationFactory();
+        using var http = host.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        var client = new AgentDefinitionAdminClient(http);
+        const string path = "/api/v1/agents/preview/definitions/comparisons/preview";
+        var request = PreviewRequest();
+        using var missing = await http.PostAsJsonAsync(path, request, token);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        foreach (var version in new[] { "base", "next", "unsupported" })
+            await client.PublishAsync("preview", AgentDefinitionTestData.CreatePublishRequest(version,
+                version == "unsupported" ? "unknown" : "model"), token);
+        using var response = await http.PostAsJsonAsync(path, request, token);
+        response.EnsureSuccessStatusCode();
+        var preview = await response.Content.ReadFromJsonAsync<ComparisonPreview>(token);
+        Assert.Equal(1, preview!.Plan.TrialsPerCase);
+        Assert.Equal(2, preview.Plan.Conditions.Count);
+        Assert.NotEmpty(preview.PreviewDigest);
+        using var scope = host.Services.CreateScope();
+        var plans = scope.ServiceProvider.GetRequiredService<EvaluationPreviewService>();
+        Assert.NotNull(await plans.RevalidateAsync("preview", false, request, preview.PreviewDigest, token));
+        Assert.Null(await plans.RevalidateAsync("preview", true, request, preview.PreviewDigest, token));
+        Assert.Null(await plans.RevalidateAsync("preview", false, request with { TrialsPerCase = 2 }, preview.PreviewDigest, token));
+        Assert.Null(await plans.RevalidateAsync("preview", false, request with { AllowedDiscovery = ["unapproved"] }, preview.PreviewDigest, token));
+        using var twenty = await http.PostAsJsonAsync(path, request with { TrialsPerCase = 20 }, token);
+        twenty.EnsureSuccessStatusCode();
+        var turn = request.Pack.Cases[0].Turns[0];
+        var checks = Enumerable.Range(1, 51).Select(i => turn.Checks[0] with { Id = $"check-{i}" }).ToArray();
+        var oversized = request.Pack with { Cases = [new("case", [turn with { Checks = checks }])] };
+        foreach (var invalid in new[]
+        {
+            request with { TrialsPerCase = 0 }, request with { TrialsPerCase = 21 },
+            request with { Pack = request.Pack with { Cases = [] } },
+            request with { Pack = oversized },
+        })
+        {
+            using var rejected = await http.PostAsJsonAsync(path, invalid, token);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        }
+        using var shortfall = await http.PostAsJsonAsync(path, request with { Limits = new(1, 30, 0, "USD") }, token);
+        Assert.Equal(HttpStatusCode.BadRequest, shortfall.StatusCode);
+        Assert.Contains("2 requests", await shortfall.Content.ReadAsStringAsync(token), StringComparison.Ordinal);
+        using var unsupported = await http.PostAsJsonAsync(path, request with { CandidateVersion = "unsupported" }, token);
+        Assert.Equal(HttpStatusCode.NotImplemented, unsupported.StatusCode);
+        using var spoof = await http.PostAsJsonAsync(path, new
+        {
+            request.BaselineVersion,
+            request.CandidateVersion,
+            request.Pack,
+            request.Limits,
+            tenant = "other",
+        }, token);
+        Assert.Equal(HttpStatusCode.BadRequest, spoof.StatusCode);
+        await client.ActivateAsync("preview", "next", new ActivateAgentDefinitionRequest { ChangeReason = "gate" }, token);
+        using var active = await http.PostAsJsonAsync(path, request, token);
+        Assert.Equal(HttpStatusCode.BadRequest, active.StatusCode);
+        Assert.Equal(0, host.EvaluationFactory.SessionCount);
+        Assert.Equal(0, host.ComparisonAttempts);
+    }
+
+    [Fact]
+    public async Task EvaluationPolicy_RejectsReadOnlyAndActorlessCallers()
+    {
+        using var host = TenantSecurityStartupTests.CreateAuthenticatedFactory("Development");
+        var authorization = host.Services.GetRequiredService<IAuthorizationService>();
+        var identity = new ClaimsIdentity("synthetic");
+        var caller = new ClaimsPrincipal(identity);
+        identity.AddClaim(new Claim("scp", AgentRuntimePermissions.DefinitionRead));
+        identity.AddClaim(new Claim("sub", "operator"));
+        Assert.False((await authorization.AuthorizeAsync(caller, null, AgentRuntimePolicies.DefinitionActivate)).Succeeded);
+        identity.RemoveClaim(identity.FindFirst("scp")!);
+        identity.AddClaim(new Claim("scp", AgentRuntimePermissions.DefinitionActivate));
+        Assert.True((await authorization.AuthorizeAsync(caller, null, AgentRuntimePolicies.DefinitionActivate)).Succeeded);
+        identity.RemoveClaim(identity.FindFirst("sub")!);
+        Assert.False((await authorization.AuthorizeAsync(caller, null, AgentRuntimePolicies.DefinitionActivate)).Succeeded);
+    }
+
     [Fact]
     public async Task EvaluateDefinition_GradesAnInactiveVersionWithoutActivatingIt()
     {
@@ -201,10 +329,14 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
         var missing = await client.EvaluateAsync("evaluated", "missing", CreateEvaluation(42), cancellationToken);
 
         Assert.True(passing?.Passed);
+        Assert.Equal("candidate", passing!.DefinitionVersion);
+        Assert.Equal(1d, passing.MinimumPassRate);
+        Assert.Equal("answer", Assert.Single(passing.Runs).ScenarioId);
         Assert.Equal("The answer is 42.", Assert.Single(passing!.Runs).Answer);
         Assert.False(failing?.Passed);
         Assert.Null(missing);
         Assert.Null(await client.GetActiveAsync("evaluated", cancellationToken));
+        Assert.Empty(await client.GetActivationHistoryAsync("evaluated", 10, cancellationToken));
     }
 
     [Fact]
@@ -223,6 +355,7 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
             new ActivateAgentDefinitionRequest { ChangeReason = "gate", Evaluation = CreateEvaluation(7) },
             cancellationToken);
         var activeAfterRefusal = await client.GetActiveAsync("gated", cancellationToken);
+        Assert.Empty(await client.GetActivationHistoryAsync("gated", 10, cancellationToken));
         var activated = await client.ActivateAsync(
             "gated",
             "candidate",
@@ -234,9 +367,10 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
         Assert.Null(activeAfterRefusal);
         Assert.True(activated);
         Assert.Equal("candidate", (await client.GetActiveAsync("gated", cancellationToken))?.DefinitionVersion);
+        Assert.Single(await client.GetActivationHistoryAsync("gated", 10, cancellationToken));
     }
 
-    private static EvaluateAgentDefinitionRequest CreateEvaluation(double expected) => new()
+    internal static EvaluateAgentDefinitionRequest CreateEvaluation(double expected) => new()
     {
         Scenarios =
         [

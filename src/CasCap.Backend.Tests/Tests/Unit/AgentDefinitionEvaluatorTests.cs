@@ -1,3 +1,4 @@
+using CasCap.AgentRuntime.Evaluation.Services;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
@@ -12,6 +13,65 @@ public sealed class AgentDefinitionEvaluatorTests
     private static readonly AgentDefinition Root = AgentDefinitionTestData.CreateDefinition(
         "root",
         tools: [new ToolSource { Agent = Specialist.Name }]);
+
+    [Fact]
+    public void Validate_PreservesLegacyLimitsAndDefaults()
+    {
+        var scenario = CreateRequest(new()).Scenarios[0];
+        var request = new EvaluateAgentDefinitionRequest { Scenarios = [scenario] };
+        Assert.Equal(1, request.Repetitions);
+        Assert.Equal(1d, request.MinimumPassRate);
+        Assert.Null(AgentDefinitionEvaluator.Validate(request));
+        var scenarios = Enumerable.Range(1, 50).Select(i => scenario with { Id = $"case-{i}" }).ToArray();
+        Assert.Null(AgentDefinitionEvaluator.Validate(request with { Scenarios = scenarios, Repetitions = 10 }));
+        Assert.NotNull(AgentDefinitionEvaluator.Validate(request with { Scenarios = [] }));
+        Assert.NotNull(AgentDefinitionEvaluator.Validate(request with { Scenarios = [.. scenarios, scenario] }));
+        foreach (var repetitions in new[] { 0, 11 })
+            Assert.NotNull(AgentDefinitionEvaluator.Validate(request with { Repetitions = repetitions }));
+        foreach (var rate in new[] { -0.1, 1.1, double.NaN })
+            Assert.NotNull(AgentDefinitionEvaluator.Validate(request with { MinimumPassRate = rate }));
+    }
+
+    [Theory]
+    [InlineData(0.5, true)]
+    [InlineData(0.51, false)]
+    public async Task EvaluateAsync_GradesTheWholeBatchIncludingCallsWithoutFixtures(double minimum, bool passed)
+    {
+        var factory = new ScriptedEvaluationAgentFactory(
+            ScriptedEvaluationAgentFactory.CallTool("invoke_specialist", new() { ["task"] = "read" }),
+            ScriptedEvaluationAgentFactory.Answer("42"));
+        var first = CreateRequest(new() { Number = 42 }).Scenarios[0] with
+        {
+            ToolResponses = new Dictionary<string, JsonElement>(),
+            RequiredToolGroups = [["alternative", "invoke_specialist"]],
+        };
+        var second = first with { Id = "forbidden", ForbiddenTools = ["invoke_specialist"] };
+        var result = await CreateEvaluator(factory).EvaluateAsync(Root, new()
+        {
+            Scenarios = [first, second],
+            MinimumPassRate = minimum,
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0.5, result.PassRate);
+        Assert.Equal(passed, result.Passed);
+        Assert.True(result.Runs[0].Passed);
+        Assert.False(result.Runs[1].ToolSelectionPassed);
+        Assert.Equal(2, factory.AgentCount);
+        Assert.Equal(2, factory.SessionCount);
+        Assert.Equal(4, factory.RequestCount);
+    }
+
+    [Fact]
+    public async Task FixtureToolFunction_NeverInvokesAWriteEvenWithAFixture()
+    {
+        var writes = 0;
+        var recorder = new EvaluationRecorder();
+        var tool = new FixtureToolFunction(AIFunctionFactory.Create(() => ++writes, "write"),
+            "root", ToolDisposition.SideEffect, _ => ++writes, recorder);
+        await tool.InvokeAsync([], TestContext.Current.CancellationToken);
+        Assert.Equal(0, writes);
+        Assert.Equal(ToolDisposition.SideEffect, Assert.Single(recorder.ToolCalls).Disposition);
+    }
 
     [Fact]
     public async Task EvaluateAsync_PassesWhenTheAnswerUsesTheDelegationFixture()
@@ -101,30 +161,43 @@ public sealed class AgentDefinitionEvaluatorTests
 
     private static AgentDefinitionEvaluator CreateEvaluator(IEvaluationAgentFactory factory)
     {
+        var binder = CreateBinder();
+        return new AgentDefinitionEvaluator(
+            new EvaluationTrialRunner(factory, binder, NullLoggerFactory.Instance),
+            NullLoggerFactory.Instance,
+            binder,
+            new NullCredentialStore(),
+            Options.Create(new AgentDefinitionPolicyConfig()));
+    }
+
+    internal static EvaluationToolBinder CreateBinder(string tenant = "tenant-a")
+    {
         var definitionStore = new StaticDefinitionStore(Specialist);
         var builtInTools = new AgentRuntimeBuiltInTools(
             NullLogger<AgentRuntimeBuiltInTools>.Instance,
             Options.Create(new AgentRuntimeConfig
             {
-                Tenants = new Dictionary<string, TenantAgentConfig> { ["tenant-a"] = new() },
+                Tenants = new Dictionary<string, TenantAgentConfig> { [tenant] = new() },
             }),
             TimeProvider.System,
-            new StaticTenantContext(),
+            new StaticTenantContext(tenant),
             definitionStore);
-        return new AgentDefinitionEvaluator(
-            factory,
-            NullLoggerFactory.Instance,
-            new ServiceCollection().BuildServiceProvider(),
+        return new EvaluationToolBinder(
+            new EmptyProvider(),
             definitionStore,
             builtInTools,
             new NullCredentialStore(),
-            new NullCredentialStore(),
-            Options.Create(new AgentDefinitionPolicyConfig()));
+            NullLogger<EvaluationToolBinder>.Instance);
     }
 
-    private sealed class StaticTenantContext : ITenantContext
+    private sealed class EmptyProvider : IServiceProvider
     {
-        public string TenantId => "tenant-a";
+        public object? GetService(Type serviceType) => null;
+    }
+
+    private sealed class StaticTenantContext(string tenant) : ITenantContext
+    {
+        public string TenantId => tenant;
     }
 
     private sealed class StaticDefinitionStore(params AgentDefinition[] definitions) : IAgentDefinitionStore
@@ -133,7 +206,7 @@ public sealed class AgentDefinitionEvaluatorTests
             ValueTask.FromResult(definitions.FirstOrDefault(definition => definition.Name == agentName));
     }
 
-    private sealed class NullCredentialStore : IProviderCredentialStore, IMcpCredentialStore
+    internal sealed class NullCredentialStore : IProviderCredentialStore, IMcpCredentialStore
     {
         public ValueTask<string?> GetApiKeyAsync(string providerName, CancellationToken cancellationToken) =>
             ValueTask.FromResult<string?>(null);

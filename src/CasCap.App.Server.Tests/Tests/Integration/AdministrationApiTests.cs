@@ -210,6 +210,109 @@ public sealed class AdministrationApiTests(AgentDefinitionAdministrationWebAppli
     }
 
     [Fact]
+    public async Task PreviewAsync_RequiresAssignedCookieAndAntiforgery()
+    {
+        using var host = new AdministrationSignInWebApplicationFactory();
+        using var client = host.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        var path = AdministrationRoutes.Format(AdministrationRoutes.ComparisonPreview, AppId, "preview");
+        var request = AgentDefinitionAdministrationProtocolTests.PreviewRequest();
+        using var bearer = host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        bearer.DefaultRequestHeaders.Authorization = new("Bearer", "synthetic");
+        using var anonymous = await bearer.PostAsJsonAsync(path, request, token);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        using var other = host.CreateClient();
+        await AdministrationTestClient.PrepareAsync(other, AdministrationSignInWebApplicationFactory.OtherAppAdministrator);
+        using var denied = await other.PostAsJsonAsync(path, request, token);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        await AdministrationTestClient.PrepareAsync(client, AdministrationSignInWebApplicationFactory.DefaultAppAdministrator);
+        foreach (var version in new[] { "base", "next" })
+        {
+            using var published = await client.PostAsJsonAsync(AdministrationRoutes.Format(AdministrationRoutes.Definitions, AppId, "preview"),
+                AgentDefinitionTestData.CreatePublishRequest(version, "model"), token);
+            published.EnsureSuccessStatusCode();
+        }
+        using var response = await client.PostAsJsonAsync(path, request, token);
+        response.EnsureSuccessStatusCode();
+        var preview = await response.Content.ReadFromJsonAsync<ComparisonPreview>(token);
+        Assert.Equal(2, preview!.Plan.Conditions.Count);
+        Assert.Equal(0, host.EvaluationFactory.SessionCount);
+        var execution = AdministrationRoutes.Format(AdministrationRoutes.Comparisons, AppId, "preview");
+        var approved = new RunComparisonRequest(request, preview.PreviewDigest);
+        using var noCookie = await bearer.PostAsJsonAsync(execution, approved, token);
+        Assert.Equal(HttpStatusCode.Unauthorized, noCookie.StatusCode);
+        using var forbidden = await other.PostAsJsonAsync(execution, approved, token);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        using var crossApp = await other.PostAsJsonAsync(
+            AdministrationRoutes.Format(AdministrationRoutes.Comparisons, "other", "preview"), approved, token);
+        Assert.Equal(HttpStatusCode.Conflict, crossApp.StatusCode);
+        using var stale = await client.PostAsJsonAsync(execution, new RunComparisonRequest(request, "stale"), token);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal(0, host.ComparisonAttempts);
+        using var completed = await client.PostAsJsonAsync(execution, approved, token);
+        completed.EnsureSuccessStatusCode();
+        Assert.Equal("complete", (await completed.Content.ReadFromJsonAsync<ComparisonReport>(token))!.Status);
+        Assert.Equal(2, host.ComparisonAttempts);
+        host.Reply = _ => throw new HttpRequestException("synthetic unavailable");
+        using var partial = await client.PostAsJsonAsync(execution, approved, token);
+        partial.EnsureSuccessStatusCode();
+        var report = await partial.Content.ReadFromJsonAsync<ComparisonReport>(token);
+        Assert.Equal("unavailable", report!.Status);
+        Assert.Equal("unrun", Assert.Single(report.Pairs).Candidate.Status);
+        Assert.Empty((await client.GetFromJsonAsync<AgentDefinitionActivationResponse[]>(
+            AdministrationRoutes.Format(AdministrationRoutes.DefinitionActivations, AppId, "preview"), token))!);
+        client.DefaultRequestHeaders.Remove(AdministrationRoutes.AntiforgeryHeaderName);
+        using var unsafeExecution = await client.PostAsJsonAsync(execution, approved, token);
+        Assert.Equal(HttpStatusCode.BadRequest, unsafeExecution.StatusCode);
+        using var unprotected = await client.PostAsJsonAsync(path, request, token);
+        Assert.Equal(HttpStatusCode.BadRequest, unprotected.StatusCode);
+    }
+
+    [Fact]
+    public async Task Evaluation_RequiresAssignedCookieAndAntiforgeryAndNeverActivatesImplicitly()
+    {
+        using var host = new AdministrationSignInWebApplicationFactory();
+        using var client = host.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        const string agent = "review";
+        var route = AdministrationRoutes.Format(AdministrationRoutes.DefinitionEvaluation, AppId, agent, "v1");
+        var activation = AdministrationRoutes.Format(AdministrationRoutes.DefinitionActivation, AppId, agent, "v1");
+        var history = AdministrationRoutes.Format(AdministrationRoutes.DefinitionActivations, AppId, agent);
+        var evaluation = AgentDefinitionAdministrationProtocolTests.CreateEvaluation(42);
+        using var bearer = host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        bearer.DefaultRequestHeaders.Authorization = new("Bearer", "synthetic");
+        using var anonymous = await bearer.PostAsJsonAsync(route, evaluation, token);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        using var other = host.CreateClient();
+        await AdministrationTestClient.PrepareAsync(other, AdministrationSignInWebApplicationFactory.OtherAppAdministrator);
+        using var denied = await other.PostAsJsonAsync(route, evaluation, token);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        await AdministrationTestClient.PrepareAsync(client, AdministrationSignInWebApplicationFactory.DefaultAppAdministrator);
+        using var published = await client.PostAsJsonAsync(
+            AdministrationRoutes.Format(AdministrationRoutes.Definitions, AppId, agent),
+            AgentDefinitionTestData.CreatePublishRequest("v1", "model"), token);
+        published.EnsureSuccessStatusCode();
+        using var response = await client.PostAsJsonAsync(route, evaluation, token);
+        response.EnsureSuccessStatusCode();
+        Assert.True((await response.Content.ReadFromJsonAsync<AgentEvaluationResponse>(token))?.Passed);
+        var request = new AdministrationActivationRequest
+        {
+            ChangeReason = "gate",
+            ExpectedActiveVersion = null,
+            Evaluation = AgentDefinitionAdministrationProtocolTests.CreateEvaluation(7),
+        };
+        using var refused = await client.PutAsJsonAsync(activation, request, token);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Empty((await client.GetFromJsonAsync<AgentDefinitionActivationResponse[]>(history, token))!);
+        using var accepted = await client.PutAsJsonAsync(activation, request with { Evaluation = evaluation }, token);
+        Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
+        Assert.Single((await client.GetFromJsonAsync<AgentDefinitionActivationResponse[]>(history, token))!);
+        client.DefaultRequestHeaders.Remove(AdministrationRoutes.AntiforgeryHeaderName);
+        using var unprotected = await client.PostAsJsonAsync(route, evaluation, token);
+        Assert.Equal(HttpStatusCode.BadRequest, unprotected.StatusCode);
+    }
+
+    [Fact]
     public async Task Mutation_RequiresAntiforgeryToken()
     {
         using var client = factory.CreateClient();

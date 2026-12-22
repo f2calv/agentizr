@@ -7,18 +7,40 @@ namespace CasCap.Services;
 public sealed class AgentDefinitionApiService
 {
     private readonly AgentDefinitionAdministrationService _administrationSvc;
+    private readonly EvaluationPreviewService _preview;
+    private readonly AgentDefinitionComparisonService _comparisons;
+    private readonly bool _browser;
     private readonly JsonSerializerOptions _definitionJsonOptions;
 
     /// <summary>Creates the DTO service without exposing internal administration dependencies.</summary>
     /// <param name="administrationSvc">The definition administration service.</param>
+    /// <param name="preview">The scoped comparison preview service.</param>
+    /// <param name="comparisons">Runs explicitly approved comparisons.</param>
+    /// <param name="browser">Binds approval to the browser administration channel.</param>
     /// <param name="definitionJsonOptions">Serializes snapshot definitions; defaults to web options with numeric enums.</param>
     internal AgentDefinitionApiService(
         AgentDefinitionAdministrationService administrationSvc,
+        EvaluationPreviewService preview,
+        AgentDefinitionComparisonService comparisons,
+        bool browser = false,
         JsonSerializerOptions? definitionJsonOptions = null)
     {
         _administrationSvc = administrationSvc;
+        _preview = preview;
+        _comparisons = comparisons;
+        _browser = browser;
         _definitionJsonOptions = definitionJsonOptions ?? JsonSerializerOptions.Web;
     }
+
+    /// <summary>Previews a scoped comparison without invoking any model.</summary>
+    public Task<(ComparisonPreview? Preview, string? Error, bool Unsupported)> PreviewAsync(
+        string agentName, ComparisonRequest request, CancellationToken cancellationToken) =>
+        _preview.PreviewAsync(agentName, _browser, request, cancellationToken);
+
+    /// <summary>Executes an approved comparison and returns redacted evidence only.</summary>
+    public Task<(ComparisonReport? Report, string? Error, bool Unsupported, bool Missing)> CompareAsync(
+        string agentName, RunComparisonRequest request, CancellationToken cancellationToken) =>
+        _comparisons.ExecuteAsync(agentName, _browser, request, cancellationToken);
 
     /// <summary>Publishes an immutable agent definition without activating it.</summary>
     public async Task<AgentDefinitionPublicationResult> PublishAsync(

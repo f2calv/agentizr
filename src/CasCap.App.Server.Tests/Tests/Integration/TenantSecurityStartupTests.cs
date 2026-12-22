@@ -110,6 +110,8 @@ public sealed class TenantSecurityStartupTests
             ["GetActiveAgentDefinitionV1"] = AgentRuntimePolicies.DefinitionRead,
             ["GetAgentDefinitionVersionV1"] = AgentRuntimePolicies.DefinitionRead,
             ["EvaluateAgentDefinitionV1"] = AgentRuntimePolicies.DefinitionActivate,
+            ["PreviewAgentDefinitionComparisonV1"] = AgentRuntimePolicies.DefinitionActivate,
+            ["RunAgentDefinitionComparisonV1"] = AgentRuntimePolicies.DefinitionActivate,
             ["ActivateAgentDefinitionV1"] = AgentRuntimePolicies.DefinitionActivate,
             ["GetAgentDefinitionActivationHistoryV1"] = AgentRuntimePolicies.DefinitionRead,
             ["DeactivateAgentDefinitionV1"] = AgentRuntimePolicies.DefinitionActivate,
@@ -125,8 +127,8 @@ public sealed class TenantSecurityStartupTests
             ["GetAgentKnowledgePassageV1"] = AgentRuntimePolicies.KnowledgeSearch,
         };
 
-        Assert.Equal(29, protectedEndpoints.Count(endpoint => !AdministrationAccessService.IsAdministrationEndpoint(endpoint.Metadata)));
-        Assert.Equal(26, protectedEndpoints.Count(endpoint => AdministrationAccessService.IsAdministrationEndpoint(endpoint.Metadata)));
+        Assert.Equal(31, protectedEndpoints.Count(endpoint => !AdministrationAccessService.IsAdministrationEndpoint(endpoint.Metadata)));
+        Assert.Equal(28, protectedEndpoints.Count(endpoint => AdministrationAccessService.IsAdministrationEndpoint(endpoint.Metadata)));
         // Session description, sign-in and sign-out must be reachable before an administrator signs in.
         Assert.Equal(3, sessionEndpoints.Length);
         Assert.All(sessionEndpoints, endpoint => Assert.Empty(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()));
@@ -223,7 +225,7 @@ public sealed class TenantSecurityStartupTests
         Assert.IsType<PostgresAgentSessionStore>(scope.ServiceProvider.GetRequiredService<IAgentSessionStore>());
     }
 
-    private static WebApplicationFactory<Program> CreateAuthenticatedFactory(string environment) =>
+    internal static WebApplicationFactory<Program> CreateAuthenticatedFactory(string environment) =>
         new TenantSecurityWebApplicationFactory(environment, includeTenantMappings: true);
 
     /// <summary>

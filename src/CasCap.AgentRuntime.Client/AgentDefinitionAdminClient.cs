@@ -9,6 +9,26 @@ namespace CasCap.AgentRuntime.Client;
 public sealed class AgentDefinitionAdminClient(HttpClient httpClient) : IAgentDefinitionAdminClient
 {
     /// <inheritdoc/>
+    public async Task<ComparisonPreview> PreviewComparisonAsync(
+        string agentName, ComparisonRequest request, CancellationToken cancellationToken)
+    {
+        using var response = await httpClient.PostAsJsonAsync(
+            BuildPath(agentName, AgentRuntimeRoutes.ComparisonPreview), request, cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await ReadRequiredAsync<ComparisonPreview>(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public async Task<ComparisonReport> RunComparisonAsync(
+        string agentName, RunComparisonRequest request, CancellationToken cancellationToken)
+    {
+        using var response = await httpClient.PostAsJsonAsync(
+            BuildPath(agentName, AgentRuntimeRoutes.Comparisons), request, cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await ReadRequiredAsync<ComparisonReport>(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
     public async Task<AgentDefinitionSnapshotResponse> PublishAsync(
         string agentName,
         PublishAgentDefinitionRequest request,

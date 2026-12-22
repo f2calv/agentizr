@@ -7,6 +7,62 @@ namespace CasCap.AgentRuntime.Evaluation.Tests.Unit;
 [Trait("Category", "Agent Evaluation")]
 public sealed class AgentEvaluationToolTests
 {
+    [Theory]
+    [InlineData("pass", "matched")]
+    [InlineData("missing", "argument-missing")]
+    [InlineData("wrong", "argument-value")]
+    [InlineData("type", "argument-type")]
+    [InlineData("extra", "too-many-calls")]
+    [InlineData("few", "too-few-calls")]
+    [InlineData("name", "required-tool")]
+    [InlineData("alternative", "alternative-tool")]
+    [InlineData("forbidden", "forbidden-tool")]
+    [InlineData("reversed", "tool-order")]
+    [InlineData("interleaved", "tool-order")]
+    [InlineData("absent", "fixture-missing")]
+    [InlineData("wrong-response", "fixture-value")]
+    public void ToolChecks_MutateOnlyOneTurn(string mutation, string reason)
+    {
+        var one = JsonSerializer.SerializeToElement(1);
+        var two = JsonSerializer.SerializeToElement(2);
+        var rule = new EvaluationCheck.Tool(["lookup"], ["display", "show"], ["write"], 3, 3,
+            [new("lookup", "item.count", one)], [new("lookup", "display")], [new("lookup", 2)]);
+        var check = new EvaluationCheck("sequence", "mandatory", rule);
+        var turn = new EvaluationTurn("read twice", [check], new Dictionary<string, JsonElement[]> { ["lookup"] = [one, two] });
+        var read = new RecordedToolCall("agent", "lookup", ToolDisposition.Query,
+            """{"item":{"count":1,"extra":"private-value"}}""", true)
+        {
+            FixtureResponse = one,
+        };
+        var second = read with { FixtureResponse = two };
+        var display = read with { ToolName = "display" };
+        RecordedToolCall[] calls = mutation switch
+        {
+            "missing" => [read, second with { ArgumentsJson = "{}" }, display],
+            "wrong" => [read, second with { ArgumentsJson = """{"item":{"count":99}}""" }, display],
+            "type" => [read, second with { ArgumentsJson = """{"item":{"count":"1"}}""" }, display],
+            "extra" => [read, second, display, display],
+            "few" => [read, display],
+            "name" => [display, display, display],
+            "alternative" => [read, second, read],
+            "forbidden" => [read, second, display with { ToolName = "write", Disposition = ToolDisposition.SideEffect }],
+            "reversed" => [display, read, second],
+            "interleaved" => [read, display, second],
+            "absent" => [read, second with { FixtureFound = false }, display],
+            "wrong-response" => [read, read, display],
+            _ => [read, second, display],
+        };
+        var observation = new TurnObservation(2, false, "plausible", calls, null);
+        var verdict = AgentEvaluationGrader.Grade(turn, observation, check);
+        Assert.Equal(reason, verdict.Reason);
+        Assert.Equal(2, verdict.TurnIndex);
+        Assert.Equal("sequence", verdict.CheckId);
+        Assert.Equal(mutation == "pass", verdict.Verdict == "pass");
+        Assert.DoesNotContain("private-value", JsonSerializer.Serialize(calls), StringComparison.Ordinal);
+        var adjacent = observation with { TurnIndex = 3, Calls = [read, second, display] };
+        Assert.Equal("pass", AgentEvaluationGrader.Grade(turn, adjacent, check).Verdict);
+    }
+
     [McpServerToolType]
     public sealed class OrderMcpQueryService
     {

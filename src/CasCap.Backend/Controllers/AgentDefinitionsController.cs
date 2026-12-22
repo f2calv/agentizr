@@ -73,6 +73,45 @@ public sealed class AgentDefinitionsController(AgentDefinitionApiService definit
             ? TypedResults.Ok(snapshot)
             : TypedResults.NotFound();
 
+    /// <inheritdoc cref="AgentDefinitionApiService.CompareAsync"/>
+    [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.Comparisons, Name = "RunAgentDefinitionComparisonV1")]
+    [Authorize(Policy = AgentRuntimePolicies.DefinitionActivate)]
+    [EndpointSummary("Runs one explicitly approved comparison without activation")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status501NotImplemented)]
+    [ResponseCache(NoStore = true)]
+    public async Task<Results<Ok<ComparisonReport>, NotFound, Conflict, ValidationProblem, StatusCodeHttpResult>> CompareAsync(
+        [StringLength(200, MinimumLength = 1)] string agentName,
+        [FromBody, Required] RunComparisonRequest request, CancellationToken cancellationToken) =>
+        (await definitionApiSvc.CompareAsync(agentName, request, cancellationToken)) switch
+        {
+            { Error: { } error } => TypedResults.ValidationProblem(new Dictionary<string, string[]> { [nameof(request)] = [error] }),
+            { Unsupported: true } => TypedResults.StatusCode(StatusCodes.Status501NotImplemented),
+            { Missing: true } => TypedResults.NotFound(),
+            { Report: { } report } => TypedResults.Ok(report),
+            _ => TypedResults.Conflict(),
+        };
+
+    /// <inheritdoc cref="AgentDefinitionApiService.PreviewAsync"/>
+    [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.ComparisonPreview, Name = "PreviewAgentDefinitionComparisonV1")]
+    [Authorize(Policy = AgentRuntimePolicies.DefinitionActivate)]
+    [EndpointSummary("Previews a scoped comparison without model calls")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status501NotImplemented)]
+    [ResponseCache(NoStore = true)]
+    public async Task<Results<Ok<ComparisonPreview>, NotFound, ValidationProblem, StatusCodeHttpResult>> PreviewAsync(
+        [StringLength(200, MinimumLength = 1)] string agentName,
+        [FromBody, Required] ComparisonRequest request, CancellationToken cancellationToken) =>
+        (await definitionApiSvc.PreviewAsync(agentName, request, cancellationToken)) switch
+        {
+            { Error: { } error } => TypedResults.ValidationProblem(new Dictionary<string, string[]> { [nameof(request)] = [error] }),
+            { Unsupported: true } => TypedResults.StatusCode(StatusCodes.Status501NotImplemented),
+            { Preview: { } preview } => TypedResults.Ok(preview),
+            _ => TypedResults.NotFound(),
+        };
+
     /// <inheritdoc cref="AgentDefinitionApiService.EvaluateAsync"/>
     [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.DefinitionEvaluation, Name = "EvaluateAgentDefinitionV1")]
     [Authorize(Policy = AgentRuntimePolicies.DefinitionActivate)]

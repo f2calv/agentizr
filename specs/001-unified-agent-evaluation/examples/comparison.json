@@ -1,0 +1,51 @@
+{
+  "baselineVersion": "base",
+  "candidateVersion": "next",
+  "trialsPerCase": 1,
+  "allowedDiscovery": [],
+  "limits": {
+    "maxProviderRequests": 4,
+    "maxElapsedSeconds": 30,
+    "maxEstimatedSpend": 0,
+    "currency": "USD"
+  },
+  "pack": {
+    "schemaVersion": 1,
+    "packId": "arithmetic",
+    "revision": "1",
+    "cases": [
+      {
+        "id": "multiply",
+        "turns": [
+          {
+            "userMessage": "What is six times seven?",
+            "checks": [
+              {
+                "id": "product",
+                "kind": "answer",
+                "importance": "mandatory",
+                "constraint": { "expectedNumber": 42 }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "subtract",
+        "turns": [
+          {
+            "userMessage": "What is ten minus three?",
+            "checks": [
+              {
+                "id": "difference",
+                "kind": "answer",
+                "importance": "mandatory",
+                "constraint": { "expectedNumber": 7 }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -349,7 +349,7 @@ internal sealed class AgentDefinitionAdministrationService(
             + $"below the required rate of {result.MinimumPassRate:P0}. {string.Join(" | ", failures)}";
     }
 
-    private async ValueTask<string?> ValidateDelegationGraphAsync(
+    internal async ValueTask<string?> ValidateDelegationGraphAsync(
         AgentDefinition definition,
         HashSet<string> path,
         int depth,

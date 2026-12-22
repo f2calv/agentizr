@@ -28,6 +28,7 @@ repos:
   - id: check-added-large-files
     args: [--maxkb=150]
   - id: end-of-file-fixer
+    exclude: ^\.specify/workflows/workflow-registry\.json$
   - id: trailing-whitespace
 - repo: https://gitlab.com/bmares/check-json5
   rev: v1.0.1
@@ -43,6 +44,7 @@ repos:
     exclude: |
       (?x)(
         (^|/)devcontainer-lock\.json$|
+        ^\.specify/(init-options|integration|integrations/[^/]+\.manifest|memory/\.constitution-template|workflows/workflow-registry)\.json$|
         (^|/)package-lock\.json$|
         (^|/)\.config/dotnet-tools\.json$
       )
@@ -50,4 +52,6 @@ repos:
   rev: v0.50.1
   hooks:
   - id: markdownlint
+    # Preserve generated skills and templates; lint the constitution and feature specs.
+    exclude: ^(\.github/skills/speckit-[^/]+/|\.specify/templates/)
     args: ["--disable", "MD013", "--disable", "MD034", "--"]
