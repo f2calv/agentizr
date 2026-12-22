@@ -46,7 +46,7 @@ provider or explicitly allowed read-only discovery is disclosed in preview. Resu
 transcripts, tool arguments, credentials, headers, and raw framework payloads.
 
 **Scale/Scope**: Synthetic text conversations only; at most 50 cases per pack, 50 scripted turns
-per case, and 1–20 trials per case per revision (default 1). Existing single-evaluation validation
+per case, 50 checks per turn and 1–20 trials per case per revision (default 1). Existing single-evaluation validation
 and its 1–10 repetition limit remain unchanged. Voice, stored history, administration screens,
 domain-specific packs, consumer migration, and new activation policy are out of scope.
 

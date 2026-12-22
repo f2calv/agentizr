@@ -3,32 +3,35 @@ namespace CasCap.AgentRuntime.Evaluation.Services;
 /// <summary>Validates the entire pack before binding or inference. Diagnostics use positions, not supplied text.</summary>
 public static class EvaluationPackValidator
 {
+    /// <summary>Maximum number of cases per pack, turns per case or checks per turn.</summary>
+    public const int MaximumItems = 50;
+
     /// <summary>Returns the first public-safe failure, or null for a valid pack.</summary>
     public static string? Validate(EvaluationPack pack)
     {
         if (pack.SchemaVersion != 1 || !Identifier(pack.PackId) || !Identifier(pack.Revision))
             return "Invalid pack identity or schema version.";
-        if (pack.Cases is not { Count: >= 1 and <= 50 })
-            return "Expected 1 to 50 cases.";
+        if (pack.Cases is not { Count: >= 1 and <= MaximumItems })
+            return $"Expected 1 to {MaximumItems} cases.";
         if (pack.ToolSurfaces?.Any(entry => !Identifier(entry.Key) || !ValidManifest(entry.Value)) == true)
             return "Invalid tool manifest.";
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = 0; i < pack.Cases.Count; i++)
+        foreach (var (i, item) in pack.Cases.Index())
         {
-            var item = pack.Cases[i];
             var location = $"case {i + 1}";
             if (item is null || !Identifier(item.Id) || !ids.Add(item.Id))
                 return $"{location}: missing or duplicate identifier.";
             if (item.History?.Any(m => m is null || m.Role is not ("assistant" or "user") || !Text(m.Content)) == true)
                 return $"{location}: invalid history.";
-            if (item.Turns is not { Count: >= 1 and <= 50 })
-                return $"{location}: expected 1 to 50 turns.";
-            for (var j = 0; j < item.Turns.Count; j++)
+            if (item.Turns is not { Count: >= 1 and <= MaximumItems })
+                return $"{location}: expected 1 to {MaximumItems} turns.";
+            foreach (var (j, turn) in item.Turns.Index())
             {
-                var turn = item.Turns[j];
                 var position = $"{location}, turn {j + 1}";
                 if (turn is null || !Text(turn.UserMessage) || turn.Checks is not { Count: > 0 })
                     return $"{position}: missing message or checks.";
+                if (turn.Checks.Count > MaximumItems)
+                    return $"{position}: expected at most {MaximumItems} checks.";
                 if (turn.ExpectedContinuation is not (null or "complete" or "follow-up-required")
                     || turn.ExpectedContinuation == "follow-up-required" && j + 1 == item.Turns.Count)
                     return $"{position}: invalid continuation.";
@@ -36,9 +39,8 @@ public static class EvaluationPackValidator
                     || p.Value.Any(v => v.ValueKind == JsonValueKind.Undefined)) == true)
                     return $"{position}: invalid fixture list.";
                 var checks = new HashSet<string>(StringComparer.Ordinal);
-                for (var k = 0; k < turn.Checks.Count; k++)
+                foreach (var (k, check) in turn.Checks.Index())
                 {
-                    var check = turn.Checks[k];
                     if (check is null || !Identifier(check.Id) || !checks.Add(check.Id) || !ValidCheck(check, turn))
                         return $"{position}, check {k + 1}: invalid or contradictory rule.";
                 }

@@ -178,10 +178,18 @@ internal sealed class EvaluationComparisonPlanner(
 
     private static EvaluationPack Map(CasePack pack)
     {
-        if (pack?.Cases is null || pack.Cases.Any(c => c?.Turns is null || c.History?.Any(m => m is null) == true
-            || c.Turns.Any(t => t?.Checks is null || t.Checks.Any(k => k is null)))
+        const int maximum = EvaluationPackValidator.MaximumItems;
+        if (pack?.Cases is not { Count: >= 1 and <= maximum }
             || pack.ToolSurfaces?.Values.Any(m => m?.Declarations is null || m.Declarations.Any(d => d is null)) == true)
             throw new ValidationException("Invalid case pack.");
+        foreach (var (i, item) in pack.Cases.Index())
+        {
+            if (item?.Turns is not { Count: >= 1 and <= maximum } || item.History?.Any(m => m is null) == true)
+                throw new ValidationException($"case {i + 1}: invalid history or turn count.");
+            foreach (var (j, turn) in item.Turns.Index())
+                if (turn?.Checks is not { Count: >= 1 and <= maximum } || turn.Checks.Any(k => k is null))
+                    throw new ValidationException($"case {i + 1}, turn {j + 1}: expected 1 to {maximum} checks.");
+        }
         return new(pack.SchemaVersion, pack.PackId, pack.Revision, pack.Cases.Select(c => new EvaluationCase(c.Id,
             c.Turns.Select(t => new EvaluationTurn(t.UserMessage, t.Checks.Select(MapCheck).ToArray(),
                 t.ToolResponses, t.ExpectedContinuation)).ToArray(),

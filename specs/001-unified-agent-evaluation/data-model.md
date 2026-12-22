@@ -28,7 +28,7 @@ The authenticated tenant is derived from validated claims and is not a request f
 | --- | --- | --- |
 | `userMessage` | String | Required, bounded text. A separate message begins each evaluated turn. |
 | `toolResponses` | Tool name to nonempty ordered list | Index from one per tool per turn per trial. Every invocation consumes one entry. Missing or exhausted lists yield missing evidence, never a real lookup or repeated response. |
-| `checks` | Nonempty ordered list of `Check` | Reject empty constraint lists, blank names and missing expectations. Each `requiredFixtureResponses` entry references a tool name and one-based invocation in this turn. Reject unresolved references before inference; require an observed hit at that index. |
+| `checks` | Ordered list of 1–50 `Check` entries | Reject empty constraint lists, blank names and missing expectations. Each `requiredFixtureResponses` entry references a tool name and one-based invocation in this turn. Reject unresolved references before inference; require an observed hit at that index. |
 | `expectedContinuation` | Optional rule | Declares whether a response is complete or requires another scripted user turn; supports pause/unfinished-answer scenarios without grading prematurely. |
 
 ## Check and verdict

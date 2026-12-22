@@ -8,6 +8,19 @@ public sealed class EvaluationPackTests
     private static readonly EvaluationCase Case = new("first", [Turn]);
 
     [Fact]
+    public void Validate_BoundsChecksAndPreservesNestedPositions()
+    {
+        var checks = Enumerable.Range(1, 50).Select(i => Check with { Id = $"check-{i}" }).ToArray();
+        string? Validate(EvaluationCheck[] rules) => EvaluationPackValidator.Validate(new(1, "sample", "r1",
+            [Case, new("second", [Turn, Turn with { Checks = rules }])]));
+
+        Assert.Null(Validate(checks));
+        Assert.Contains("case 2, turn 2", Validate([.. checks, Check]), StringComparison.Ordinal);
+        checks[^1] = checks[0];
+        Assert.Contains("case 2, turn 2, check 50", Validate(checks), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Validate_RejectsImpossibleCombinationsAcrossChecks()
     {
         var first = new EvaluationCheck.Tool(MustPrecede: [new("read", "show")]);

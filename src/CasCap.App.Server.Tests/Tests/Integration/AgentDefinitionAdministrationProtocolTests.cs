@@ -262,10 +262,14 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
         Assert.Null(await plans.RevalidateAsync("preview", false, request with { AllowedDiscovery = ["unapproved"] }, preview.PreviewDigest, token));
         using var twenty = await http.PostAsJsonAsync(path, request with { TrialsPerCase = 20 }, token);
         twenty.EnsureSuccessStatusCode();
+        var turn = request.Pack.Cases[0].Turns[0];
+        var checks = Enumerable.Range(1, 51).Select(i => turn.Checks[0] with { Id = $"check-{i}" }).ToArray();
+        var oversized = request.Pack with { Cases = [new("case", [turn with { Checks = checks }])] };
         foreach (var invalid in new[]
         {
             request with { TrialsPerCase = 0 }, request with { TrialsPerCase = 21 },
             request with { Pack = request.Pack with { Cases = [] } },
+            request with { Pack = oversized },
         })
         {
             using var rejected = await http.PostAsJsonAsync(path, invalid, token);

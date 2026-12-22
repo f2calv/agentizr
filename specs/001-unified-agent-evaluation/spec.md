@@ -120,7 +120,7 @@ trial, then supply results from different pack revisions to the matching check o
   Evaluation alone must never change the active version.
 - **FR-003**: Authors must be able to version a pack of independent cases with optional
   synthetic history and ordered follow-ups. Before inference reject unsupported revisions,
-  duplicate or blank case identities, invalid roles, excessive turns, unresolved references,
+  duplicate or blank case identities, invalid roles, more than 50 turns per case or 50 checks per turn, unresolved references,
   missing expectations and conflicting rules with a reason identifying the affected case.
 - **FR-004**: Preserve context only within a trial. Record observations per evaluated turn.
   Start clean across cases, repetitions, tenants and revisions. Never use live session state,
