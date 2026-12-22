@@ -250,7 +250,7 @@ public sealed class EvaluationExperimentPlannerTests
         }
     }
 
-    private sealed class ScopedStore(AgentDefinition reference, AgentDefinition candidate) : IAgentDefinitionAdministrationStore
+    internal sealed class ScopedStore(AgentDefinition reference, AgentDefinition candidate) : IAgentDefinitionAdministrationStore
     {
         public ValueTask<AgentDefinitionSnapshotItem?> GetActiveAsync(string agentName, CancellationToken cancellationToken) =>
             GetVersionAsync(agentName, reference.Version, cancellationToken);

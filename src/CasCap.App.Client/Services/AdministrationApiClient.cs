@@ -1,5 +1,8 @@
+using CasCap.AgentRuntime.Contracts.V1.Constants;
+using Microsoft.AspNetCore.Components.WebAssembly.Http;
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.ServerSentEvents;
 using System.Text.Json;
 
 namespace CasCap.Client.Services;
@@ -8,6 +11,8 @@ namespace CasCap.Client.Services;
 /// <remarks>Mutations carry the session's antiforgery token. Nothing here retries a mutation after an unknown outcome.</remarks>
 public sealed class AdministrationApiClient(HttpClient httpClient, AdministrationSessionState sessionState)
 {
+    private const string EventStream = "text/event-stream";
+
     /// <summary>Loads the session description and caches it, including its antiforgery token.</summary>
     public async Task<ApiResult<AdministrationSessionResponse>> GetSessionAsync(CancellationToken cancellationToken)
     {
@@ -142,6 +147,61 @@ public sealed class AdministrationApiClient(HttpClient httpClient, Administratio
                 + $"?filter={filter}&page={page}&pageSize={pageSize}",
             cancellationToken);
 
+    /// <summary>Lists approved suites in this scope.</summary>
+    public Task<ApiResult<EvaluationSuiteResponse[]>> GetEvaluationSuitesAsync(
+        string appId, string agentName, CancellationToken cancellationToken
+    ) => SendAsync<EvaluationSuiteResponse[]>(new(HttpMethod.Get,
+        AdministrationRoutes.Format(OperationalEvaluationRoutes.Suites, appId, agentName)), cancellationToken, noStore: true);
+
+    /// <summary>Resolves pinned conditions and limits without inference.</summary>
+    public Task<ApiResult<EvaluationPreview>> PreviewEvaluationAsync(
+        string appId, string agentName, EvaluationRequest request, CancellationToken cancellationToken
+    ) => SendMutationAsync<EvaluationPreview>(HttpMethod.Post,
+        AdministrationRoutes.Format(OperationalEvaluationRoutes.Preview, appId, agentName), request, cancellationToken, noStore: true);
+
+    /// <summary>Streams progress until one terminal comparison arrives; never reconnects.</summary>
+    public Task<ApiResult<EvaluationEvidence>> RunEvaluationAsync(
+        string appId,
+        string agentName,
+        RunEvaluationRequest request,
+        Func<EvaluationEvent, Task> progress,
+        CancellationToken cancellationToken
+    ) => SendMutationAsync<EvaluationEvidence>(HttpMethod.Post,
+        AdministrationRoutes.Format(OperationalEvaluationRoutes.Run, appId, agentName), request, cancellationToken,
+        noStore: true, readStream: (response, token) => ReadRunAsync(response, progress, token));
+
+    /// <summary>Requests cancellation without disconnecting from the terminal report.</summary>
+    public Task<ApiResult<bool>> CancelEvaluationAsync(
+        string appId, string agentName, string runId, CancellationToken cancellationToken
+    ) => SendMutationAsync<bool>(HttpMethod.Post,
+        OperationalEvaluationRoutes.RunPath(OperationalEvaluationRoutes.Cancel, appId, agentName, runId),
+        null, cancellationToken, noStore: true);
+
+    private static async Task<ApiResult<EvaluationEvidence>> ReadRunAsync(
+        HttpResponseMessage response, Func<EvaluationEvent, Task> progress, CancellationToken token)
+    {
+        if (response.Content.Headers.ContentType?.MediaType != EventStream)
+            return new(ApiStatus.Failed);
+        await using var stream = await response.Content.ReadAsStreamAsync(token);
+        string? runId = null;
+        await foreach (var item in SseParser.Create(stream).EnumerateAsync(token))
+        {
+            var update = JsonSerializer.Deserialize<EvaluationEvent>(item.Data, JsonSerializerOptions.Web);
+            if (update is null || string.IsNullOrWhiteSpace(update.RunId) || update.RunId is "." or ".."
+                || item.EventType != "message" && item.EventType != update.Event
+                || (runId is null ? update.Event != EvaluationEventType.RunAccepted : update.RunId != runId))
+                return new(ApiStatus.Failed);
+            if (update.Event == EvaluationEventType.Terminal)
+                return update.Report is { } report && report.RunId == runId && report.ExecutionStatus == update.ExecutionStatus
+                    ? new(ApiStatus.Success, report) : new(ApiStatus.Failed);
+            if (runId is not null && update.Event != EvaluationEventType.Progress)
+                return new(ApiStatus.Failed);
+            runId = update.RunId;
+            await progress(update);
+        }
+        return new(ApiStatus.Unavailable);
+    }
+
     /// <summary>Reads one page of retained evaluations using the previous page's opaque continuation cursor.</summary>
     public Task<ApiResult<EvaluationHistoryPage>> GetEvaluationHistoryAsync(
         string appId,
@@ -150,11 +210,11 @@ public sealed class AdministrationApiClient(HttpClient httpClient, Administratio
         int pageSize,
         CancellationToken cancellationToken
     ) =>
-        GetAsync<EvaluationHistoryPage>(
+        SendAsync<EvaluationHistoryPage>(new(HttpMethod.Get,
             AdministrationRoutes.Format(OperationalEvaluationRoutes.History, appId, agentName)
                 + $"?pageSize={pageSize}"
-                + (string.IsNullOrEmpty(cursor) ? string.Empty : $"&cursor={Uri.EscapeDataString(cursor)}"),
-            cancellationToken);
+                + (string.IsNullOrEmpty(cursor) ? string.Empty : $"&cursor={Uri.EscapeDataString(cursor)}")),
+            cancellationToken, noStore: true);
 
     /// <summary>Reads the currently available redacted evidence for one retained run.</summary>
     public Task<ApiResult<EvaluationEvidence>> GetEvaluationEvidenceAsync(
@@ -163,7 +223,9 @@ public sealed class AdministrationApiClient(HttpClient httpClient, Administratio
         string runId,
         CancellationToken cancellationToken
     ) =>
-        GetAsync<EvaluationEvidence>(OperationalEvaluationRoutes.EvidencePath(appId, agentName, runId), cancellationToken);
+        SendAsync<EvaluationEvidence>(new(HttpMethod.Get,
+            OperationalEvaluationRoutes.RunPath(OperationalEvaluationRoutes.Evidence, appId, agentName, runId)),
+            cancellationToken, noStore: true);
 
     /// <summary>Deletes one retained run with antiforgery protection and no automatic retry.</summary>
     public Task<ApiResult<bool>> DeleteEvaluationEvidenceAsync(
@@ -174,9 +236,9 @@ public sealed class AdministrationApiClient(HttpClient httpClient, Administratio
     ) =>
         SendMutationAsync<bool>(
             HttpMethod.Delete,
-            OperationalEvaluationRoutes.EvidencePath(appId, agentName, runId),
+            OperationalEvaluationRoutes.RunPath(OperationalEvaluationRoutes.Evidence, appId, agentName, runId),
             body: null,
-            cancellationToken);
+            cancellationToken, noStore: true);
 
     /// <summary>Suggests an unused version, checking snapshots outside the bounded history window too.</summary>
     /// <remarks>A concurrent publication can still claim the suggestion; publication returns a conflict in that case.</remarks>
@@ -302,26 +364,50 @@ public sealed class AdministrationApiClient(HttpClient httpClient, Administratio
         HttpMethod method,
         string path,
         object? body,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool noStore = false,
+        Func<HttpResponseMessage, CancellationToken, Task<ApiResult<T>>>? readStream = null)
     {
-        if (sessionState.Current is null && !(await GetSessionAsync(cancellationToken)).IsSuccess)
-            return new ApiResult<T>(ApiStatus.Unavailable, Errors: ["The administration session could not be loaded."]);
+        if (sessionState.Current is null)
+        {
+            var session = await GetSessionAsync(cancellationToken);
+            if (session.Value is null)
+                return new(session.IsSuccess ? ApiStatus.Unavailable : session.Status);
+        }
         var request = new HttpRequestMessage(method, path);
         if (body is not null)
             request.Content = JsonContent.Create(body, options: JsonSerializerOptions.Web);
         request.Headers.Add(AdministrationRoutes.AntiforgeryHeaderName, sessionState.Current!.AntiforgeryToken);
-        return await SendAsync<T>(request, cancellationToken);
+        return await SendAsync(request, cancellationToken, noStore, readStream);
     }
 
-    private async Task<ApiResult<T>> SendAsync<T>(HttpRequestMessage request, CancellationToken cancellationToken)
+    private async Task<ApiResult<T>> SendAsync<T>(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken,
+        bool noStore = false,
+        Func<HttpResponseMessage, CancellationToken, Task<ApiResult<T>>>? readStream = null)
     {
         using (request)
         {
             try
             {
-                using var response = await httpClient.SendAsync(request, cancellationToken);
+                if (noStore)
+                {
+                    request.Headers.CacheControl = new() { NoStore = true };
+                    request.SetBrowserRequestCache(BrowserRequestCache.NoStore);
+                }
+                if (readStream is not null)
+                {
+                    request.Headers.Accept.Add(new(EventStream));
+                    request.SetBrowserResponseStreamingEnabled(true);
+                }
+                var completion = readStream is null ? HttpCompletionOption.ResponseContentRead : HttpCompletionOption.ResponseHeadersRead;
+                using var response = await httpClient.SendAsync(request, completion, cancellationToken);
+                if (readStream is not null && response.IsSuccessStatusCode)
+                    return await readStream(response, cancellationToken);
                 return response.StatusCode switch
                 {
+                    HttpStatusCode.Accepted when typeof(T) == typeof(bool) => new(ApiStatus.Success, (T)(object)true),
                     HttpStatusCode.OK or HttpStatusCode.Created or HttpStatusCode.Accepted => new ApiResult<T>(
                         ApiStatus.Success,
                         await response.Content.ReadFromJsonAsync<T>(JsonSerializerOptions.Web, cancellationToken)),

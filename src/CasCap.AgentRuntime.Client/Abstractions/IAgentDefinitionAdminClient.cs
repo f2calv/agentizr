@@ -3,6 +3,25 @@ namespace CasCap.AgentRuntime.Client.Abstractions;
 /// <summary>Administers immutable tenant agent definitions through the control-plane API.</summary>
 public interface IAgentDefinitionAdminClient
 {
+    /// <summary>Resolve an approved evaluation suite and its bounds without inference.</summary>
+    public Task<EvaluationPreview> PreviewOperationalEvaluationAsync(
+        string agentName, EvaluationRequest request, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    /// <summary>Stream one approved evaluation through its terminal or error event.</summary>
+    /// <remarks>
+    /// Enumerate once without retries. Supply a cancellation token covering the entire stream;
+    /// cancelling or disposing the enumerator disconnects the run.
+    /// </remarks>
+    public IAsyncEnumerable<EvaluationEvent> RunOperationalEvaluationAsync(
+        string agentName, RunEvaluationRequest request, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    /// <summary>Request cooperative cancellation, returning false if the scoped run was not found.</summary>
+    public Task<bool> CancelOperationalEvaluationAsync(
+        string agentName, string runId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     /// <summary>Resolve every experiment cell without inference. Only ready previews carry an approval.</summary>
     public Task<ExperimentPreview> PreviewExperimentAsync(
         string agentName, ExperimentRequest request, CancellationToken cancellationToken);

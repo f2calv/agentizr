@@ -131,10 +131,4 @@ public sealed partial class OperationalEvaluationHistory(
         }
         _deleting = false;
     });
-
-    private static string Identity(string? value) => string.IsNullOrWhiteSpace(value) ? "unknown" : value;
-
-    private static bool MissingIdentity(EvaluationDefinitionConditions definition) =>
-        string.IsNullOrWhiteSpace(definition.Provider) || string.IsNullOrWhiteSpace(definition.Model)
-            || string.IsNullOrWhiteSpace(definition.SettingsDigest);
 }

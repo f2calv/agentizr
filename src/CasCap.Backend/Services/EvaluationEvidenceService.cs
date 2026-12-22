@@ -12,6 +12,9 @@ internal sealed class EvaluationEvidenceService(
     TimeProvider timeProvider,
     IEvaluationEvidenceStore? store = null)
 {
+    /// <summary>Connected runs always need the atomic claim store, even when history is disabled.</summary>
+    internal bool CanClaim => store is not null;
+
     /// <summary>Claim a freshly revalidated preview. No result means no dispatch, including when storage is absent.</summary>
     internal Task<EvaluationReservation?> AcceptAsync(
         EvaluationScope scope,

@@ -1,3 +1,6 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using System.Text.Json;
+
 namespace CasCap.Extensions;
 
 public static partial class WebApplicationBuilderExtensions
@@ -7,9 +10,33 @@ public static partial class WebApplicationBuilderExtensions
         builder.Services.AddOptionsWithValidateOnStart<OperationalEvaluationOptions>()
             .BindConfiguration(OperationalEvaluationOptions.ConfigurationSectionName)
             .ValidateDataAnnotations()
+            .Validate(options =>
+            {
+                try
+                {
+                    _ = new ApprovedEvaluationSuiteCatalog(Options.Create(options));
+                    return true;
+                }
+                catch (Exception ex) when (ex is ValidationException or ArgumentException or JsonException)
+                {
+                    return false;
+                }
+            }, "Invalid approved evaluation suite JSON, identifiers or fixtures.")
+            .Validate(_ => !builder.Configuration.GetSection(OperationalEvaluationOptions.ConfigurationSectionName)
+                .GetSection(nameof(OperationalEvaluationOptions.Suites)).GetChildren().Any(),
+                "Supply approved Suites as a single JSON string, not flattened configuration keys.")
             .Validate(options => !options.HistoryEnabled || postgresEnabled,
                 "Operational evaluation history requires PostgreSQL.");
         builder.Services.AddSingleton<EvaluationEvidenceService>();
+        builder.Services.TryAddSingleton<IApprovedEvaluationSuiteCatalog, ApprovedEvaluationSuiteCatalog>();
+        builder.Services.AddScoped<OperationalEvaluationPreviewService>();
+        builder.Services.AddScoped(services => new OperationalEvaluationRunService(
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ITenantContext>(),
+            services.GetRequiredService<IActorContext>(),
+            services.GetRequiredService<OperationalEvaluationPreviewService>(),
+            services.GetRequiredService<AgentDefinitionComparisonService>(),
+            services.GetRequiredService<EvaluationEvidenceService>()));
         builder.Services.AddScoped(services => new AdministrationEvidenceService(
             services.GetRequiredService<ITenantContext>(),
             services.GetRequiredService<EvaluationEvidenceService>()));

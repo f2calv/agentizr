@@ -8,16 +8,19 @@ public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApp
 {
     internal ScriptedEvaluationAgentFactory EvaluationFactory { get; } = new(ScriptedEvaluationAgentFactory.Answer("The answer is 42."));
     internal int ComparisonAttempts { get; private set; }
+    internal Func<CancellationToken, Task>? BeforeReplyAsync { get; init; }
     internal Func<int, string> Reply { get; set; } = _ => "42";
     internal bool RequestTool { get; set; }
 
     private sealed class ComparisonTransport(AgentDefinitionAdministrationWebApplicationFactory host) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (host.BeforeReplyAsync is not null)
+                await host.BeforeReplyAsync(cancellationToken);
             var content = host.Reply(++host.ComparisonAttempts);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(new
                 {
@@ -36,7 +39,7 @@ public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApp
                     prompt_eval_count = 3,
                     eval_count = 1,
                 }),
-            });
+            };
         }
     }
 

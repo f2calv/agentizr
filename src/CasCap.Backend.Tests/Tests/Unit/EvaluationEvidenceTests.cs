@@ -167,17 +167,24 @@ public sealed class EvaluationEvidenceTests
         }
     }
 
-    private sealed class Store : IEvaluationEvidenceStore
+    internal sealed class Store : IEvaluationEvidenceStore
     {
         private bool _deleted;
+        private bool _cancelled;
+        private EvaluationReservation? _claim;
         internal bool Fail { get; set; }
 
         internal int Writes { get; private set; }
 
         internal EvaluationEvidence? Saved { get; private set; }
 
-        public Task<EvaluationReservation?> AcceptAsync(EvaluationAdmission admission, CancellationToken token) =>
-            Task.FromResult<EvaluationReservation?>(admission.Reserve(admission.ApprovalExpiresAt.AddMinutes(-5), 1));
+        public Task<EvaluationReservation?> AcceptAsync(EvaluationAdmission admission, CancellationToken token)
+        {
+            if (_claim?.Admission.ApprovalDigest == admission.ApprovalDigest)
+                return Task.FromResult<EvaluationReservation?>(null);
+            _claim = admission.Reserve(admission.ApprovalExpiresAt.AddMinutes(-5), 1);
+            return Task.FromResult<EvaluationReservation?>(_claim);
+        }
 
         public Task<bool> CompleteAsync(EvaluationReservation reservation, EvaluationEvidence report, CancellationToken token)
         {
@@ -195,10 +202,11 @@ public sealed class EvaluationEvidenceTests
             Task.FromResult(_deleted = true);
 
         public Task<bool> CancelAsync(EvaluationScope scope, string ownerId, string runId, CancellationToken token) =>
-            throw new NotSupportedException();
+            Task.FromResult(_claim?.RunId == runId && _claim.Admission.Scope == scope
+                && _claim.Admission.OwnerId == ownerId && (_cancelled = true));
 
         public Task<bool> CanDispatchAsync(EvaluationReservation reservation, CancellationToken token) =>
-            throw new NotSupportedException();
+            Task.FromResult(_claim == reservation && !_cancelled && !_deleted);
 
         public Task<EvaluationHistoryPage> ListAsync(EvaluationScope scope, long? before, int pageSize, CancellationToken token) =>
             throw new NotSupportedException();

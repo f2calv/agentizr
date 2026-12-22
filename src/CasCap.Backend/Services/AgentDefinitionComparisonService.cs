@@ -73,7 +73,20 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
         var evidence = await RunCellsAsync(approved, disconnected, stop);
         if (evidence is null)
             return (null, null, false, false);
-        var resolved = approved.Resolution;
+        return (BuildReport(approved.Resolution, evidence), null, false, false);
+    }
+
+    /// <summary>Run previously admitted cells using a guarded transport, without issuing another approval.</summary>
+    internal async Task<(ComparisonReport Report, int Attempts)?> RunConnectedAsync(
+        EvaluationPreviewService.Approved approved, OperationalEvaluationDispatch dispatch, CancellationToken stop)
+    {
+        var evidence = await RunCellsAsync(approved, CancellationToken.None, stop, dispatch);
+        return evidence is null ? null : (BuildReport(approved.Resolution, evidence), evidence.Attempts);
+    }
+
+    private static ComparisonReport BuildReport(EvaluationComparisonPlanner.Resolution resolved,
+        EvaluationReportBuilder.ExperimentEvidence evidence)
+    {
         var charges = new List<EvaluationReportBuilder.Charge>();
         foreach (var (index, cell) in evidence.Cells.Index())
         {
@@ -84,24 +97,26 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
         }
         if (evidence.Judge is { } shared)
             charges.Add(shared);
-        return (EvaluationReportBuilder.Build(SourceRevision, resolved.Pack, resolved.Plan,
-            [.. evidence.Cells.SelectMany(c => c.Trials)], evidence.Status, evidence.Elapsed, charges), null, false, false);
+        return EvaluationReportBuilder.Build(SourceRevision, resolved.Pack, resolved.Plan,
+            [.. evidence.Cells.SelectMany(c => c.Trials)], evidence.Status, evidence.Elapsed, charges);
     }
 
     private async Task<EvaluationReportBuilder.ExperimentEvidence?> RunCellsAsync(
-        EvaluationPreviewService.Approved approved, CancellationToken disconnected, CancellationToken stop)
+        EvaluationPreviewService.Approved approved, CancellationToken disconnected, CancellationToken stop,
+        OperationalEvaluationDispatch? dispatch = null)
     {
         using var cooperative = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping, stop);
         EvaluationBudget allowance;
         try
         {
-            allowance = approved.StartBudget(clock, disconnected, cooperative.Token);
+            allowance = approved.StartBudget(clock, dispatch is null ? disconnected : cooperative.Token, cooperative.Token);
         }
         catch (TimeoutException)
         {
             return null;
         }
         using var budget = allowance;
+        var clients = dispatch is null ? factory : factory.ForRun(dispatch);
         var start = clock.GetTimestamp();
         var resolved = approved.Resolution;
         var cells = new List<EvaluationReportBuilder.CellEvidence>();
@@ -115,12 +130,12 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
             if (resolved.Rubrics is not null && judgeProfile is not null)
             {
                 (judge, judgeLease) = await EvaluationJudge.CreateComparisonAsync(
-                    resolved.Rubrics, factory, judgeProfile, budget, budget.Token);
+                    resolved.Rubrics, clients, judgeProfile, budget, budget.Token);
                 calibration = await judge.CalibrateAsync(resolved.Pack, budget.Token);
             }
             foreach (var revision in resolved.Revisions)
             {
-                var outcome = await RunCellAsync(resolved, revision, budget, judge, calibration, cells, disconnected);
+                var outcome = await RunCellAsync(resolved, revision, budget, judge, calibration, cells, disconnected, clients);
                 if (outcome != "complete")
                     status = outcome;
                 if (budget.StopReason is not null || status is not ("complete" or "partial"))
@@ -160,7 +175,7 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
     private async Task<string> RunCellAsync(EvaluationComparisonPlanner.Resolution resolved,
         EvaluationComparisonPlanner.Revision revision, EvaluationBudget budget, EvaluationJudge? judge,
         IReadOnlyDictionary<EvaluationCheck.Rubric, string?>? calibration,
-        List<EvaluationReportBuilder.CellEvidence> cells, CancellationToken disconnected)
+        List<EvaluationReportBuilder.CellEvidence> cells, CancellationToken disconnected, EvaluationAgentFactory clients)
     {
         var start = clock.GetTimestamp();
         var trials = new List<EvaluationTrial>();
@@ -180,7 +195,7 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
                     {
                         trial = await runner.RunAsync(revision.Definition, item, i, revision.Bindings,
                             TimeSpan.FromSeconds(resolved.Plan.MaximumElapsedSeconds), budget.Token,
-                            comparisonFactory: factory, profile: revision.Profile, budget: budget);
+                            comparisonFactory: clients, profile: revision.Profile, budget: budget);
                     }
                     finally
                     {

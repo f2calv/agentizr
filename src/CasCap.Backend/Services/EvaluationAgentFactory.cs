@@ -9,8 +9,13 @@ internal sealed class EvaluationAgentFactory(
     IHttpClientFactory httpClientFactory,
     IHttpMessageHandlerFactory handlerFactory,
     ILoggerFactory loggerFactory,
-    IProviderCredentialStore credentialStore) : IEvaluationAgentFactory
+    IProviderCredentialStore credentialStore,
+    OperationalEvaluationDispatch? dispatch = null) : IEvaluationAgentFactory
 {
+    /// <summary>Bind all clients, including independent grading, to one accepted run.</summary>
+    internal EvaluationAgentFactory ForRun(OperationalEvaluationDispatch guard) =>
+        new(httpClientFactory, handlerFactory, loggerFactory, credentialStore, guard);
+
     /// <inheritdoc/>
     public bool IsOffline => false;
 
@@ -33,7 +38,7 @@ internal sealed class EvaluationAgentFactory(
         if (provider.Type != AgentType.Ollama)
             provider = provider with { ApiKey = await credentialStore.GetApiKeyAsync(agent.Provider, token) };
         var transport = handlerFactory.CreateHandler(nameof(EvaluationBudgetHandler));
-        var http = new HttpClient(new EvaluationBudgetHandler(budget, profile, transport))
+        var http = new HttpClient(new EvaluationBudgetHandler(budget, profile, transport, dispatch))
         {
             BaseAddress = profile.Endpoint,
             Timeout = Timeout.InfiniteTimeSpan,

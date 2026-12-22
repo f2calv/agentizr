@@ -25,7 +25,8 @@ internal sealed partial class EvaluationComparisonPlanner(
         IReadOnlyList<Revision> Revisions, EvaluationRubricCatalog? Rubrics);
 
     /// <summary>Resolves the original two-revision comparison.</summary>
-    internal async Task<Resolution?> ResolveAsync(string agentName, ComparisonRequest request, CancellationToken cancellationToken)
+    internal async Task<Resolution?> ResolveAsync(string agentName, ComparisonRequest request, CancellationToken cancellationToken,
+        bool fixtureOnly = false)
     {
         var options = configuration.Value;
         var limits = request.Limits;
@@ -51,7 +52,7 @@ internal sealed partial class EvaluationComparisonPlanner(
         foreach (var snapshot in snapshots)
         {
             var revision = await ResolveProviderAsync(snapshot.Definition, request.CommonProfile, work.Catalog, cancellationToken);
-            var bindings = await BindAsync(revision.Definition, work, request.AllowedDiscovery, false, cancellationToken);
+            var bindings = await BindAsync(revision.Definition, work, request.AllowedDiscovery, fixtureOnly, cancellationToken);
             work.Add(revision with { Bindings = bindings }, request.CommonProfile);
         }
         if (!work.Discovery.SetEquals(request.AllowedDiscovery ?? []))
@@ -234,7 +235,8 @@ internal sealed partial class EvaluationComparisonPlanner(
             throw new NotSupportedException("Profile credentials or pricing unavailable.");
     }
 
-    private static EvaluationPack Map(CasePack pack)
+    /// <summary>Parse the strict shared check and fixture contract for comparisons and catalog validation.</summary>
+    internal static EvaluationPack Map(CasePack pack)
     {
         const int maximum = EvaluationPackValidator.MaximumItems;
         if (pack?.Cases is not { Count: >= 1 and <= maximum }

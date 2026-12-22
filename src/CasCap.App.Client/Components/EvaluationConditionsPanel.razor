@@ -1,0 +1,51 @@
+<MudText Typo="Typo.h6" HtmlTag="h3">Execution conditions</MudText>
+<MudText>
+    @Conditions.SuiteId / @Conditions.SuiteRevision · @Conditions.Modality · @Conditions.EvidenceOrigin
+    <br />Cases: @string.Join(", ", Conditions.SelectedCaseIds)
+    <br />Grader: @Conditions.GraderRevision · Profile: @(Conditions.ProfileId ?? "pinned defaults")
+    <br />Fixture digest: @Conditions.FixtureDigest
+    <br />Pricing revision: @(Conditions.PricingRevision ?? "unknown")
+</MudText>
+@if (Conditions.Compatible != true)
+{
+    <MudAlert Severity="Severity.Warning">
+        @(Conditions.Compatible == false ? "Conditions are incompatible." : "Compatibility has not been established.")
+        @string.Join(", ", Conditions.ConditionDifferences)
+    </MudAlert>
+}
+<MudSimpleTable Dense="true">
+    <thead>
+        <tr>
+            <th>Definition</th><th>Version</th><th>Provider</th><th>Model</th><th>Revision</th>
+            <th>Settings digest</th><th>Tool catalog digest</th><th>Realtime instructions digest</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var (role, definition) in new[] { ("Baseline", Conditions.Baseline), ("Candidate", Conditions.Candidate) })
+        {
+            <tr @key="role">
+                <th>@role</th><td>@definition.Version</td><td>@(definition.Provider ?? "unknown")</td>
+                <td>@(definition.Model ?? "unknown")</td><td>@(definition.ModelRevision ?? "unknown")</td>
+                <td>@(definition.SettingsDigest ?? "unknown")</td><td>@(definition.ToolCatalogDigest ?? "unknown")</td>
+                <td>@(definition.RealtimeInstructionsDigest ?? "—")</td>
+            </tr>
+        }
+    </tbody>
+</MudSimpleTable>
+@if (Limits is { } limits)
+{
+    <MudText>
+        Limits: @limits.MaxRequests requests · @limits.MaxRetries retries · @limits.MaxElapsedSeconds seconds
+        · @limits.MaxAudioUnits audio units · estimated spend ceiling @limits.MaxEstimatedSpend @limits.Currency
+    </MudText>
+}
+
+@code {
+    /// <summary>Gets or sets the server-resolved execution conditions.</summary>
+    [Parameter, EditorRequired]
+    public EvaluationConditions Conditions { get; set; } = default!;
+
+    /// <summary>Gets or sets the cumulative budget when supplied.</summary>
+    [Parameter]
+    public EvaluationLimits? Limits { get; set; }
+}

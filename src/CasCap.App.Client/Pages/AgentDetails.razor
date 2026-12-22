@@ -62,6 +62,10 @@ else if (!_history.IsSuccess)
 else
 {
     var history = _history.Value!;
+    <MudStack Row="true" Wrap="Wrap.Wrap" Class="mt-2">
+        <MudButton Href="@OperationalEvaluationRunner.Path(AppId, AgentName)" Variant="Variant.Outlined">Run evaluation</MudButton>
+        <MudButton Href="@OperationalEvaluationHistory.Path(AppId, AgentName)">Evaluation history</MudButton>
+    </MudStack>
     <MudGrid Class="mt-2">
         <MudItem xs="12" md="5">
             <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">

@@ -2,12 +2,79 @@ using CasCap.AgentRuntime.Client.Abstractions;
 using CasCap.AgentRuntime.Contracts.V1.Constants;
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.ServerSentEvents;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
 
 namespace CasCap.AgentRuntime.Client;
 
 /// <inheritdoc cref="IAgentDefinitionAdminClient" />
 public sealed class AgentDefinitionAdminClient(HttpClient httpClient) : IAgentDefinitionAdminClient
 {
+    private const string OperationalEvaluations = AgentRuntimeRoutes.Definitions + "/operational-evaluations";
+    private const string EventStream = "text/event-stream";
+
+    /// <inheritdoc/>
+    public Task<EvaluationPreview> PreviewOperationalEvaluationAsync(
+        string agentName, EvaluationRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return PostAsync<EvaluationRequest, EvaluationPreview>(
+            agentName, OperationalEvaluations + "/preview", request, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async IAsyncEnumerable<EvaluationEvent> RunOperationalEvaluationAsync(
+        string agentName,
+        RunEvaluationRequest request,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        using var message = new HttpRequestMessage(HttpMethod.Post, BuildPath(agentName, OperationalEvaluations))
+        {
+            Content = JsonContent.Create(request),
+            Headers = { Accept = { new(EventStream) } },
+        };
+        using var response = await httpClient.SendAsync(
+            message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        if (!string.Equals(response.Content.Headers.ContentType?.MediaType, EventStream, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Agent Runtime did not return an evaluation event stream.");
+
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        var parser = SseParser.Create(stream, static (name, data) =>
+        {
+            var item = JsonSerializer.Deserialize<EvaluationEvent>(data, JsonSerializerOptions.Web);
+            if (item is null || item.Event != name || string.IsNullOrWhiteSpace(item.RunId)
+                || string.IsNullOrWhiteSpace(item.ExecutionStatus)
+                || name is not (EvaluationEventType.RunAccepted or EvaluationEventType.Progress
+                    or EvaluationEventType.Terminal or EvaluationEventType.Error))
+                throw new InvalidDataException("Agent Runtime returned an invalid evaluation event.");
+            return item;
+        });
+        await foreach (var item in parser.EnumerateAsync(cancellationToken).ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return item.Data;
+            if (item.EventType is EvaluationEventType.Terminal or EvaluationEventType.Error)
+                yield break;
+        }
+        throw new InvalidDataException("Agent Runtime disconnected before the evaluation outcome.");
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> CancelOperationalEvaluationAsync(
+        string agentName, string runId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        var path = $"{BuildPath(agentName, OperationalEvaluations)}/{Uri.EscapeDataString(runId)}/cancel";
+        using var response = await httpClient.PostAsync(path, null, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode is HttpStatusCode.NotFound)
+            return false;
+        response.EnsureSuccessStatusCode();
+        return true;
+    }
+
     /// <inheritdoc/>
     public Task<ExperimentPreview> PreviewExperimentAsync(
         string agentName, ExperimentRequest request, CancellationToken cancellationToken) =>

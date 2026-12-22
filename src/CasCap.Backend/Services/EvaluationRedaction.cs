@@ -88,6 +88,7 @@ internal static class EvaluationRedaction
 
     private static bool Optional(string? value) => value is null || Id(value);
 
-    private static bool Id(string value) =>
+    /// <summary>Accept only bounded identifiers suitable for published evidence.</summary>
+    internal static bool Id(string value) =>
         value is { Length: > 0 and <= 100 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
 }
