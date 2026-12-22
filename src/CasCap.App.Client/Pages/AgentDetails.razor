@@ -29,12 +29,6 @@
                 Deactivate @selectedVersion
             </MudButton>
         }
-        else
-        {
-            <MudButton OnClick="() => ActivateAsync(selectedVersion)" Variant="Variant.Outlined" Color="Color.Primary" Disabled="!CanChange">
-                Activate @selectedVersion
-            </MudButton>
-        }
     }
     <MudButton OnClick="ReloadAsync" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Refresh" Disabled="_busy">Refresh</MudButton>
 </MudStack>
@@ -62,6 +56,13 @@ else if (!_history.IsSuccess)
 else
 {
     var history = _history.Value!;
+    @if (SelectedVersion is { } candidate && candidate != ActiveVersion && _selected?.Value?.DefinitionVersion == candidate
+        && _catalogue?.PublicationSupported == true && _active is { IsSuccess: true } or { Status: ApiStatus.NotFound })
+    {
+        <OperationalEvaluationEligibility @key="_reviewRevision" AppId="@AppId" AgentName="@AgentName" CandidateVersion="@candidate"
+                                          ObservedActiveVersion="@ActiveVersion" Disabled="!CanChange"
+                                          OnActivate="ActivateAsync" OnRefresh="ReloadAsync" />
+    }
     <MudStack Row="true" Wrap="Wrap.Wrap" Class="mt-2">
         <MudButton Href="@OperationalEvaluationRunner.Path(AppId, AgentName)" Variant="Variant.Outlined">Run evaluation</MudButton>
         <MudButton Href="@OperationalEvaluationHistory.Path(AppId, AgentName)">Evaluation history</MudButton>
@@ -119,8 +120,8 @@ else
                                         @if (item.DefinitionVersion != ActiveVersion)
                                         {
                                             <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="!CanChange"
-                                                       OnClick="() => ActivateAsync(item.DefinitionVersion)">
-                                                @(ActiveVersion is null ? "Activate" : "Make active")
+                                                       Href="@VersionPath(item.DefinitionVersion)">
+                                                Review activation
                                             </MudButton>
                                             <MudTooltip Text="@(item.IsArchived ? "Restore to the current list" : "Hide from the current list")">
                                                 <MudIconButton Size="Size.Small" Disabled="!CanChange"

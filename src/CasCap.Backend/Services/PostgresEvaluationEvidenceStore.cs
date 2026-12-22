@@ -225,9 +225,9 @@ internal sealed class PostgresEvaluationEvidenceStore(
             """, token);
     }
 
-    private static Task<int> LockAgentAsync(AgentRuntimeDbContext db, EvaluationScope scope, CancellationToken token)
+    /// <summary>Serialize policy projection, evidence admission and withdrawal with pointer updates.</summary>
+    internal static Task<int> LockAgentAsync(AgentRuntimeDbContext db, EvaluationScope scope, CancellationToken token)
     {
-        // The exact transaction key used by PostgresAgentDefinitionStore.AcquireAgentLockAsync.
         var key = $"{scope.TenantId.Length}:{scope.TenantId}{scope.AgentName.Length}:{scope.AgentName}";
         return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", token);
     }
@@ -287,7 +287,8 @@ internal sealed class PostgresEvaluationEvidenceStore(
             ElapsedMilliseconds = report.ElapsedMilliseconds,
         };
 
-    private static EvaluationEvidence? Read(EvaluationRunEntity row)
+    /// <summary>Validate retained JSON and provenance before review or policy decisions.</summary>
+    internal static EvaluationEvidence? Read(EvaluationRunEntity row)
     {
         var evidence = row.Evidence!;
         try
@@ -295,6 +296,12 @@ internal sealed class PostgresEvaluationEvidenceStore(
             if (JsonSerializer.Deserialize<EvaluationConditions>(evidence.ConditionsJson, Json) is not { } raw
                 || EvaluationRedaction.Normalize(raw) is not { } conditions
                 || EvaluationApproval.Digest(conditions) != evidence.ConditionsDigest
+                || evidence.SuiteId != conditions.SuiteId || evidence.SuiteRevision != conditions.SuiteRevision
+                || evidence.Modality != conditions.Modality || evidence.EvidenceOrigin != conditions.EvidenceOrigin
+                || evidence.FixtureDigest != conditions.FixtureDigest || evidence.GraderRevision != conditions.GraderRevision
+                || evidence.BaselineVersion != conditions.Baseline.Version || evidence.CandidateVersion != conditions.Candidate.Version
+                || JsonSerializer.Deserialize<string[]>(evidence.SelectedCaseIdsJson, Json) is not { } ids
+                || !ids.SequenceEqual(conditions.SelectedCaseIds)
                 || JsonSerializer.Deserialize<EvaluationLimits>(evidence.LimitsJson, Json) is not { } limits
                 || !EvaluationRedaction.Safe(limits)
                 || JsonSerializer.Deserialize<EvaluationCheckSummary[]>(evidence.ChecksJson, Json) is not { } checks

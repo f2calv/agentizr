@@ -80,7 +80,8 @@ internal sealed class RealtimeTextEvaluationAdapter
             [.. definitions.Select(d => new EvaluationComparisonPlanner.Revision(d, null, []))], null, this);
     }
 
-    private static EvaluationTurn Expand(EvaluationTurn turn, string id, int index)
+    /// <summary>Use the same mandatory dimensions for scoring and retained coverage validation.</summary>
+    internal static EvaluationTurn Expand(EvaluationTurn turn, string id, int index)
     {
         var dimensions = new List<string> { "recognition", "segmentation", "interpretation" };
         if (id == Retry)

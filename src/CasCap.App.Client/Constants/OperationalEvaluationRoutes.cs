@@ -3,6 +3,17 @@ namespace CasCap.Client.Constants;
 /// <summary>Same-origin routes for operational evaluations and retained evidence.</summary>
 public static class OperationalEvaluationRoutes
 {
+    /// <summary>Reads the agent's current activation policy, including explicit absence.</summary>
+    public const string ActivationPolicy = AdministrationRoutes.Definitions + "/activation-policy";
+
+    /// <summary>Reviews a candidate without changing the active definition.</summary>
+    public const string ActivationEligibility = AdministrationRoutes.Definitions + "/{candidateVersion}/activation-eligibility";
+
+    /// <summary>Escapes all identifiers in the candidate eligibility route.</summary>
+    public static string EligibilityPath(string appId, string agentName, string candidateVersion) =>
+        AdministrationRoutes.Format(ActivationEligibility, appId, agentName)
+            .Replace("{candidateVersion}", Uri.EscapeDataString(candidateVersion), StringComparison.Ordinal);
+
     /// <summary>Starts a connected run.</summary>
     public const string Run = AdministrationRoutes.Definitions + "/evaluations";
 

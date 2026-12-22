@@ -147,6 +147,35 @@ public sealed class AdministrationApiClient(HttpClient httpClient, Administratio
                 + $"?filter={filter}&page={page}&pageSize={pageSize}",
             cancellationToken);
 
+    /// <summary>Reads the operator-managed policy or its explicit absence.</summary>
+    public Task<ApiResult<ActivationPolicyState>> GetEvaluationActivationPolicyAsync(
+        string appId, string agentName, CancellationToken cancellationToken
+    ) => ReadActivationStateAsync<ActivationPolicyState>(
+        AdministrationRoutes.Format(OperationalEvaluationRoutes.ActivationPolicy, appId, agentName), cancellationToken);
+
+    /// <summary>Reviews current evidence for an immutable candidate without activating it.</summary>
+    public Task<ApiResult<ActivationEligibility>> GetEvaluationActivationEligibilityAsync(
+        string appId, string agentName, string candidateVersion, CancellationToken cancellationToken
+    ) => ReadActivationStateAsync<ActivationEligibility>(
+        OperationalEvaluationRoutes.EligibilityPath(appId, agentName, candidateVersion), cancellationToken);
+
+    private async Task<ApiResult<T>> ReadActivationStateAsync<T>(string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await SendAsync<T>(new(HttpMethod.Get, path), cancellationToken, noStore: true);
+            return result is { IsSuccess: true, Value: null } ? new(ApiStatus.Unavailable) : result;
+        }
+        catch (JsonException)
+        {
+            return new(ApiStatus.Unavailable);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new(ApiStatus.Unavailable);
+        }
+    }
+
     /// <summary>Lists approved suites in this scope.</summary>
     public Task<ApiResult<EvaluationSuiteResponse[]>> GetEvaluationSuitesAsync(
         string appId, string agentName, CancellationToken cancellationToken

@@ -9,7 +9,8 @@ namespace CasCap.Services;
 internal sealed class PostgresAgentDefinitionStore(
     IDbContextFactory<AgentRuntimeDbContext> dbContextFactory,
     ITenantContext tenantContext,
-    TimeProvider timeProvider) : IAgentDefinitionStore, IAgentDefinitionAdministrationStore
+    TimeProvider timeProvider,
+    EvaluationActivationPolicyProjectionService? policyProjection = null) : IAgentDefinitionStore, IAgentDefinitionAdministrationStore
 {
     /// <inheritdoc/>
     public async ValueTask<AgentDefinition?> GetAsync(string agentName, CancellationToken cancellationToken)
@@ -380,11 +381,34 @@ internal sealed class PostgresAgentDefinitionStore(
         if (snapshot is null)
             return false;
 
-        var activatedAtUtc = timeProvider.GetUtcNow();
-        await EnsureExpectedActiveAsync(dbContext, agentName, expectedActive, cancellationToken);
-        var active = await dbContext.ActiveAgentDefinitions.SingleOrDefaultAsync(
+        var active = await dbContext.ActiveAgentDefinitions.Include(x => x.Snapshot).SingleOrDefaultAsync(
             pointer => pointer.TenantId == tenantContext.TenantId && pointer.AgentName == agentName,
             cancellationToken);
+        var observed = active?.Snapshot?.DefinitionVersion;
+        var conflict = expectedActive is not null && expectedActive.Version != observed;
+        var scope = new EvaluationScope(tenantContext.TenantId, tenantContext.TenantId, agentName);
+        var decision = await EvaluationActivationEligibilityService.EvaluateAsync(
+            dbContext, scope, definitionVersion, observed, policyProjection, timeProvider, cancellationToken);
+        var activatedAtUtc = decision.At;
+        if (decision.Review.Requirements.Count > 0 || decision.Failure is not null)
+        {
+            var audit = Audit(scope, decision, activatedBy, changeReason, conflict);
+            dbContext.EvaluationDecisions.Add(audit);
+            if (!audit.Activated)
+            {
+                // Rejections commit only their audit. Successful audits share the pointer write below.
+                await dbContext.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                if (conflict)
+                    throw new AgentDefinitionActiveVersionConflictException();
+                throw new ValidationException(!audit.Eligible
+                    ? "Activation policy is not satisfied. Review current evidence and eligibility."
+                    : "Policy-backed activation requires an authenticated actor and a reason of up to 1000 characters.");
+            }
+        }
+        else if (conflict)
+            throw new AgentDefinitionActiveVersionConflictException();
+
         if (active is null)
         {
             dbContext.ActiveAgentDefinitions.Add(new ActiveAgentDefinitionEntity
@@ -413,6 +437,39 @@ internal sealed class PostgresAgentDefinitionStore(
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
+    }
+
+    private static EvaluationDecisionEntity Audit(EvaluationScope scope, EvaluationActivationEligibilityService.Decision decision,
+        string? actor, string? reason, bool conflict)
+    {
+        var review = decision.Review;
+        var codes = review.Requirements.SelectMany(x => x.ReasonCodes).ToHashSet(StringComparer.Ordinal);
+        if (decision.Failure is not null)
+            codes.Add(decision.Failure);
+        if (conflict)
+            codes.Add("activeVersionChanged");
+        if (string.IsNullOrWhiteSpace(actor))
+            codes.Add("missingActor");
+        var validReason = !string.IsNullOrWhiteSpace(reason) && reason.Length <= 1000 && !reason.Any(char.IsControl);
+        if (!validReason)
+            codes.Add("invalidReason");
+        return new()
+        {
+            TenantId = scope.TenantId,
+            AppId = scope.AppId,
+            AgentName = scope.AgentName,
+            CandidateVersion = review.CandidateVersion,
+            ObservedActiveVersion = review.ObservedActiveVersion,
+            PolicyVersion = review.PolicyVersion,
+            Eligible = review.Eligible,
+            Activated = review.Eligible && codes.Count == 0,
+            EvidenceRunIdsJson = JsonSerializer.Serialize(decision.RunIds),
+            SuiteModalitiesJson = JsonSerializer.Serialize(review.Requirements, JsonSerializerOptions.Web),
+            ReasonCodesJson = JsonSerializer.Serialize(codes),
+            RecordedAtUtc = decision.At,
+            DecisionActor = actor ?? "missingActor",
+            Reason = validReason ? reason! : "invalidReason",
+        };
     }
 
     /// <inheritdoc/>
@@ -585,11 +642,8 @@ internal sealed class PostgresAgentDefinitionStore(
     {
         if (dbContext.Database.ProviderName != "Npgsql.EntityFrameworkCore.PostgreSQL")
             return;
-        var lockKey = $"{tenantContext.TenantId.Length}:{tenantContext.TenantId}"
-            + $"{agentName.Length}:{agentName}";
-        await dbContext.Database.ExecuteSqlAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))",
-            cancellationToken);
+        await PostgresEvaluationEvidenceStore.LockAgentAsync(dbContext,
+            new(tenantContext.TenantId, tenantContext.TenantId, agentName), cancellationToken);
     }
 
     private static AgentDefinition Deserialize(string definitionJson) =>

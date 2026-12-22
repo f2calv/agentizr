@@ -26,7 +26,15 @@ public static partial class WebApplicationBuilderExtensions
                 .GetSection(nameof(OperationalEvaluationOptions.Suites)).GetChildren().Any(),
                 "Supply approved Suites as a single JSON string, not flattened configuration keys.")
             .Validate(options => !options.HistoryEnabled || postgresEnabled,
-                "Operational evaluation history requires PostgreSQL.");
+                "Operational evaluation history requires PostgreSQL.")
+            .Validate(options => options.ActivationPolicies is not null && (postgresEnabled || options.ActivationPolicies.Length == 0),
+                "Activation policies require PostgreSQL.");
+        builder.Services.AddSingleton<EvaluationActivationPolicyProjectionService>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<EvaluationActivationPolicyProjectionService>());
+        builder.Services.AddScoped(services => new EvaluationActivationEligibilityService(
+            services.GetRequiredService<ITenantContext>(),
+            services.GetRequiredService<IAgentDefinitionAdministrationStore>(),
+            services.GetRequiredService<EvaluationActivationPolicyProjectionService>()));
         builder.Services.AddSingleton<EvaluationEvidenceService>();
         builder.Services.TryAddSingleton<IApprovedEvaluationSuiteCatalog, ApprovedEvaluationSuiteCatalog>();
         builder.Services.AddScoped<OperationalEvaluationPreviewService>();

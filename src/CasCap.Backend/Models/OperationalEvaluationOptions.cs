@@ -19,6 +19,9 @@ internal sealed record OperationalEvaluationOptions : IAppConfig
     /// <summary>Whether callers may request retained results.</summary>
     public bool HistoryEnabled { get; init; }
 
+    /// <summary>Explicit operator revisions to project at startup. Omission never removes an applied policy.</summary>
+    public EvaluationActivationPolicyConfig[] ActivationPolicies { get; init; } = [];
+
     /// <summary>Mark evidence from a host-supplied scripted chat transport as offline.</summary>
     internal bool ScriptedChatEnabled { get; set; }
 
