@@ -155,7 +155,7 @@ internal sealed class EvaluationTrialRunner(
                     result.OutputText, calls, result.Usage));
             }
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested || budget?.StopReason == "timed-out")
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested || budget?.StopReason is "timed-out" or "cancelled")
         {
             status = budget?.StopReason ?? (ex switch
             {

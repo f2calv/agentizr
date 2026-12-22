@@ -31,6 +31,7 @@ public static partial class WebApplicationBuilderExtensions
             builder.Services.AddCasCapCaching(builder.Configuration);
 
         var postgresEnabled = builder.AddAgentRuntimeDatabase(!builder.Environment.IsDevelopment());
+        AddOperationalEvaluation(builder, postgresEnabled);
         AddDocumentReviews(builder, postgresEnabled);
 
         if (tenantAuthenticationEnabled)

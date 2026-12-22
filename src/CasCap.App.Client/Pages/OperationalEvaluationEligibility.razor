@@ -1,0 +1,55 @@
+@inherits CancellableComponentBase
+
+<MudPaper Class="pa-4 mt-3" Outlined="true">
+    <MudText Typo="Typo.h6" HtmlTag="h2">Activation review for @CandidateVersion</MudText>
+    @if (PolicyResult is null)
+    {
+        <MudProgressLinear Indeterminate="true" aria-label="Loading activation policy" />
+    }
+    else if (!PolicyResult.IsSuccess)
+    {
+        <PageState Status="PolicyResult.Status" OnRetry="OnRefresh" />
+    }
+    else if (PolicyResult.Value is { Configured: false, Policy: null, PolicyVersion: null or > 0 } absent)
+    {
+        <MudText>@(absent.PolicyVersion is { } revision ? $"Activation policy removed at revision {revision}." : "No activation policy configured.")</MudText>
+    }
+    else if (PolicyResult.Value is { Configured: true, PolicyVersion: > 0, Policy.RequiredSuites.Count: > 0 } state)
+    {
+        <MudText>Activation policy @state.PolicyVersion · Evidence must be within @state.Policy.FreshnessDays days.</MudText>
+        @if (EligibilityResult is null)
+        {
+            <MudProgressLinear Indeterminate="true" aria-label="Checking activation eligibility" />
+        }
+        else if (!EligibilityResult.IsSuccess)
+        {
+            <PageState Status="EligibilityResult.Status" OnRetry="OnRefresh" />
+        }
+        else if (Review is not null)
+        {
+            @foreach (var item in Review.Requirements)
+            {
+                <MudText @key="(item.SuiteId, item.SuiteRevision, item.Modality)">
+                    @item.SuiteId (@item.SuiteRevision) · @item.Modality:
+                    @(item.Eligible ? "Eligible" : "Not eligible") @string.Join(", ", item.ReasonCodes)
+                </MudText>
+            }
+            @if (!_allowed)
+            {
+                <MudAlert Severity="Severity.Warning">Not eligible. Review the evaluation history and run the required full suites before refreshing.</MudAlert>
+            }
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Warning">Eligibility is stale or incomplete. Refresh the definitions before activating.</MudAlert>
+        }
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Warning">Activation policy unavailable. Refresh before activating.</MudAlert>
+    }
+    <MudButton Tag="@("activate")" OnClick="RequestActivationAsync" Variant="Variant.Outlined" Color="Color.Primary"
+               Disabled="@(Disabled || !_allowed)">
+        Activate @CandidateVersion
+    </MudButton>
+</MudPaper>

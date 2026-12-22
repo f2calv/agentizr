@@ -1,0 +1,96 @@
+@using CasCap.AgentRuntime.Contracts.V1.Constants
+@{
+    var run = Report;
+    var conditions = run.Conditions;
+}
+<MudStack Spacing="2">
+    <MudText Typo="Typo.h5" HtmlTag="h2">Run @run.RunId</MudText>
+    <MudText>
+        @run.BaselineVersion → @run.CandidateVersion · @run.SelectionKind
+        <br />Execution: @run.ExecutionStatus · Retention: @run.RetentionStatus · Evidence schema: @run.EvidenceSchemaVersion
+        <br />Accepted: @Formats.DateTime(run.AcceptedAt) · Completed: @Formats.DateTime(run.CompletedAt) · Expires: @Formats.DateTime(run.ExpiresAt)
+        <br />Conditions digest: @run.ConditionsDigest
+    </MudText>
+    @if (run.SelectionKind == EvaluationSelectionKind.ExploratorySubset)
+    {
+        <MudAlert Severity="Severity.Info">Exploratory results cannot satisfy a full-suite policy.</MudAlert>
+    }
+    @if (MissingIdentity(conditions.Baseline) || MissingIdentity(conditions.Candidate)
+        || string.IsNullOrWhiteSpace(conditions.GraderRevision) || string.IsNullOrWhiteSpace(conditions.FixtureDigest))
+    {
+        <MudAlert Severity="Severity.Warning">
+            This run is not reproducible: a provider, model, settings, grader or fixture identity is missing.
+        </MudAlert>
+    }
+    <EvaluationConditionsPanel Conditions="conditions" Limits="run.Limits" />
+    @if (run.Modality != EvaluationModality.Chat)
+    {
+        <MudText Typo="Typo.h6" HtmlTag="h3">@run.Modality observations · @run.EvidenceOrigin</MudText>
+        <MudText>Recognition, segmentation, interpretation and response are graded separately. Times are relative to the turn.</MudText>
+        @if (run.EvidenceOrigin == EvaluationEvidenceOrigin.Scripted)
+        {
+            <MudAlert Severity="Severity.Info">Scripted replay checks the grader, not the performance of either live model.</MudAlert>
+        }
+    }
+    <MudText Typo="Typo.h6" HtmlTag="h3">Usage</MudText>
+    <MudText>
+        Elapsed (ms): @(run.ElapsedMilliseconds?.ToString() ?? "unknown") · Requests: @(run.Usage?.Requests?.ToString() ?? "unknown")
+        · Retries: @(run.Usage?.Retries?.ToString() ?? "unknown") · Audio units: @(run.Usage?.AudioUnits?.ToString() ?? "unknown")
+        <br />Tokens: @(run.Usage?.InputTokens?.ToString() ?? "unknown") input / @(run.Usage?.OutputTokens?.ToString() ?? "unknown") output
+        / @(run.Usage?.TotalTokens?.ToString() ?? "unknown") total
+        <br />Estimated cost: @(run.Usage?.EstimatedCost?.ToString() ?? "unknown") @run.Usage?.Currency
+    </MudText>
+    <MudText Typo="Typo.h6" HtmlTag="h3">Reported comparisons</MudText>
+    @if (run.Pairs is { Count: > 0 } pairs)
+    {
+        @if (conditions.Compatible == true)
+        {
+            <MudText>
+                Matched improvements: @Matched(EvaluationPairClassification.Improvement) · regressions: @Matched(EvaluationPairClassification.Regression)
+                · unchanged: @Matched(EvaluationPairClassification.Unchanged)
+            </MudText>
+        }
+        <MudSimpleTable Dense="true">
+            <thead>
+                <tr><th>Case</th><th>Turn</th><th>Check</th><th>Matched</th><th>Matched samples</th><th>Classification</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var pair in pairs)
+                {
+                    <tr @key="pair">
+                        <td>@pair.CaseId</td><td>@pair.TurnIndex</td><td>@pair.CheckId</td>
+                        <td>@(pair.Matched ? "Yes" : "No")</td><td>@(pair.MatchedSamples?.ToString() ?? "unknown")</td><td>@Classification(pair)</td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Info">No paired comparison was reported.</MudAlert>
+    }
+    <MudText Typo="Typo.h6" HtmlTag="h3">Checks (@run.Checks.Count)</MudText>
+    @if (run.Checks.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">No checks were reported.</MudAlert>
+    }
+    else
+    {
+        <MudText>Mandatory failures: @run.Checks.Count(check => check.Mandatory && check.Verdict == EvaluationVerdict.Fail)</MudText>
+        <MudSimpleTable Dense="true">
+            <thead>
+                <tr><th>Case</th><th>Turn</th><th>Check</th><th>Mandatory</th><th>Minimum pass rate</th><th>Verdict</th><th>Reason</th><th>Time (ms)</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var check in run.Checks)
+                {
+                    <tr @key="check">
+                        <td>@check.CaseId</td><td>@check.TurnIndex</td><td>@check.CheckId</td>
+                        <td>@(check.Mandatory ? "Yes" : "No")</td><td>@(check.MinimumPassRate?.ToString("P2") ?? "unknown")</td><td>@check.Verdict</td>
+                        <td>@check.ReasonCode</td><td>@(check.RelativeMilliseconds?.ToString() ?? "unknown")</td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    }
+</MudStack>

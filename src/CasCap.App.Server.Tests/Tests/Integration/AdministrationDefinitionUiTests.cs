@@ -3,7 +3,9 @@ using CasCap.Client.Components;
 using CasCap.Client.Models;
 using CasCap.Client.Pages;
 using CasCap.Client.Services;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
+using MudBlazor;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using static CasCap.Tests.Integration.AdministrationComponentTestRenderer;
@@ -36,6 +38,71 @@ public sealed class AdministrationDefinitionUiTests
         Assert.DoesNotContain(absent, html, StringComparison.Ordinal);
         if (activeVersion is not null)
             Assert.Contains($"Active {activeVersion}", html, StringComparison.Ordinal);
+        Assert.All(handler.Requests, request => Assert.StartsWith("GET ", request, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("none", "No activation policy", true)]
+    [InlineData("removed", "removed", true)]
+    [InlineData("pass", "Eligible", true)]
+    [InlineData("failed", "missingEvidence", false)]
+    [InlineData("activeChanged", "Refresh", false)]
+    [InlineData("policyChanged", "Refresh", false)]
+    [InlineData("candidateChanged", "Refresh", false)]
+    [InlineData("incomplete", "Refresh", false)]
+    [InlineData("wrongMode", "stale", false)]
+    [InlineData("contradiction", "Not eligible", false)]
+    [InlineData("unavailable", "unavailable", false)]
+    [InlineData("unknownPolicy", "not assigned", false)]
+    public async Task ActivationReview(string scenario, string message, bool enabled)
+    {
+        using var handler = new DefinitionHandler("v1") { Scenario = scenario };
+        var html = await RenderAsync<AgentDetails>(handler, new Dictionary<string, object?>
+        {
+            [nameof(AgentDetails.AppId)] = AppId,
+            [nameof(AgentDetails.AgentName)] = AgentName,
+        }, "?version=v2", (_, controls) =>
+        {
+            var action = Assert.Single(controls.OfType<MudButton>(), button => Equals(button.Tag, "activate"));
+            Assert.Equal(enabled, !action.Disabled);
+            return Task.CompletedTask;
+        });
+        Assert.Contains(message, html, StringComparison.OrdinalIgnoreCase);
+        Assert.All(handler.Requests, request => Assert.StartsWith("GET ", request, StringComparison.Ordinal));
+        const string definitions = "GET /admin/api/apps/app-a/agents/assistant/definitions/";
+        Assert.Contains(definitions + "activation-policy", handler.Requests);
+        Assert.Equal(scenario is not ("none" or "removed" or "unknownPolicy"),
+            handler.Requests.Contains(definitions + "v2/activation-eligibility"));
+        if (scenario is "pass" or "failed")
+        {
+            Assert.Contains("sample-suite", html, StringComparison.Ordinal);
+            Assert.Contains("chat", html, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData("pass", "v2")]
+    [InlineData("none", "v2")]
+    [InlineData("failed", null)]
+    [InlineData("policyChanged", null)]
+    public async Task Review_ExplicitConfirmation(string scenario, string? expected)
+    {
+        using var handler = new DefinitionHandler(null) { Scenario = scenario };
+        string? requested = null;
+        await RenderAsync<OperationalEvaluationEligibility>(handler, new Dictionary<string, object?>
+        {
+            [nameof(OperationalEvaluationEligibility.AppId)] = AppId,
+            [nameof(OperationalEvaluationEligibility.AgentName)] = AgentName,
+            [nameof(OperationalEvaluationEligibility.CandidateVersion)] = "v2",
+            [nameof(OperationalEvaluationEligibility.ObservedActiveVersion)] = null,
+            [nameof(OperationalEvaluationEligibility.OnActivate)] = EventCallback.Factory.Create<string>(this, value => requested = value),
+        }, "", async (_, controls) =>
+        {
+            Assert.Null(requested);
+            var button = Assert.Single(controls.OfType<MudButton>(), item => Equals(item.Tag, "activate"));
+            await button.OnClick.InvokeAsync(new());
+        });
+        Assert.Equal(expected, requested);
         Assert.All(handler.Requests, request => Assert.StartsWith("GET ", request, StringComparison.Ordinal));
     }
 
@@ -328,6 +395,8 @@ public sealed class AdministrationDefinitionUiTests
     {
         public List<string> Requests { get; } = [];
 
+        public string Scenario { get; init; } = "none";
+
         public int HiddenSuggestionCount { get; init; }
 
         public HttpStatusCode? SuggestionFailure { get; init; }
@@ -349,6 +418,10 @@ public sealed class AdministrationDefinitionUiTests
             cancellationToken.ThrowIfCancellationRequested();
             var path = request.RequestUri!.AbsolutePath;
             Requests.Add($"{request.Method} {path}");
+            if (path.EndsWith("/activation-policy", StringComparison.Ordinal))
+                return GetActivationPolicy(request);
+            if (path.EndsWith("/activation-eligibility", StringComparison.Ordinal))
+                return GetActivationEligibility(request);
             if (request.Method == HttpMethod.Post)
             {
                 using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
@@ -393,6 +466,49 @@ public sealed class AdministrationDefinitionUiTests
                 _ => LookupSuggestion(),
             };
             return response;
+        }
+
+        private HttpResponseMessage GetActivationPolicy(HttpRequestMessage request)
+        {
+            Assert.True(request.Headers.CacheControl?.NoStore);
+            if (Scenario == "unknownPolicy")
+                return new(HttpStatusCode.Forbidden);
+            if (Scenario is "none" or "removed")
+                return Json(new ActivationPolicyState { Configured = false, PolicyVersion = Scenario == "none" ? null : 2 });
+            return Json(new ActivationPolicyState
+            {
+                Configured = true,
+                PolicyVersion = 1,
+                Policy = new()
+                {
+                    FreshnessDays = 7,
+                    Reason = "Regression checks",
+                    RequiredSuites = [new()
+                    {
+                        SuiteId = "sample-suite", SuiteRevision = "r1", Modality = "chat",
+                        MinimumPassRate = 1, MandatoryCheckIds = [], EvidenceOrigin = "scripted", ConditionsDigest = "digest",
+                    }],
+                },
+            });
+        }
+
+        private HttpResponseMessage GetActivationEligibility(HttpRequestMessage request)
+        {
+            Assert.True(request.Headers.CacheControl?.NoStore);
+            if (Scenario == "unavailable")
+                return new(HttpStatusCode.ServiceUnavailable);
+            return Json(new ActivationEligibility
+            {
+                CandidateVersion = Scenario == "candidateChanged" ? "v3" : "v2",
+                ObservedActiveVersion = Scenario == "activeChanged" ? null : activeVersion,
+                PolicyVersion = Scenario == "policyChanged" ? 2 : 1,
+                Eligible = Scenario != "failed",
+                Requirements = Scenario == "incomplete" ? [] : [new()
+                {
+                    SuiteId = "sample-suite", SuiteRevision = "r1", Modality = Scenario == "wrongMode" ? "audio" : "chat",
+                    Eligible = Scenario is not ("failed" or "contradiction"), ReasonCodes = Scenario == "failed" ? ["missingEvidence"] : [],
+                }],
+            });
         }
 
         private HttpResponseMessage LookupSuggestion()

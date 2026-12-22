@@ -4,9 +4,12 @@ namespace CasCap.Services;
 
 /// <summary>Runs inside SDK retries, immediately above the non-redirecting comparison transport.</summary>
 internal sealed class EvaluationBudgetHandler(
-    EvaluationBudget budget, EvaluationComparisonOptions.Profile profile, HttpMessageHandler transport)
+    EvaluationBudget budget, EvaluationComparisonOptions.Profile profile, HttpMessageHandler transport,
+    OperationalEvaluationDispatch? dispatch = null)
     : DelegatingHandler(transport)
 {
+    private bool _retry;
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
@@ -30,7 +33,14 @@ internal sealed class EvaluationBudgetHandler(
             || root.TryGetProperty("n", out var count) && count.GetInt32() != 1)
             throw new InvalidOperationException("A bounded single response is required.");
         linked.Token.ThrowIfCancellationRequested();
-        budget.Reserve(profile.MaximumCost!.Value);
-        return await base.SendAsync(request, linked.Token);
+        if (dispatch is null)
+            budget.Reserve(profile.MaximumCost!.Value);
+        else
+            await dispatch.ReserveAsync(budget, profile.MaximumCost!.Value, _retry, linked.Token);
+        // Each trial (or judge) uses its own sequential SDK client. Failed sends and exceptions leave a retry pending.
+        _retry = true;
+        var response = await base.SendAsync(request, linked.Token);
+        _retry = !response.IsSuccessStatusCode;
+        return response;
     }
 }

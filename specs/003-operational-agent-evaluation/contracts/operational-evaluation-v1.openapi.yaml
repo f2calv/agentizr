@@ -1,0 +1,1440 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Agent Runtime Operational Evaluation",
+    "version": "1.0.0",
+    "description": "Additive approved-suite evaluation, redacted evidence history, and activation-policy eligibility contracts. Evaluation never activates a definition.\n"
+  },
+  "paths": {
+    "/api/v1/agents/{agentName}/definitions/operational-evaluations/preview": {
+      "post": {
+        "operationId": "previewAgentOperationalEvaluation",
+        "summary": "Resolve an approved suite and its bounds without inference",
+        "description": "Requires the scoped definition activation permission; evaluation never activates a version.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AgentName"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ready or blocked preview; no inference has occurred.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationPreview"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid suite, selection, comparison, modality or limits."
+          },
+          "401": {
+            "description": "Authentication is required."
+          },
+          "403": {
+            "description": "The caller lacks the scoped evaluation permission."
+          },
+          "404": {
+            "description": "A tenant-scoped agent or definition does not exist."
+          }
+        }
+      }
+    },
+    "/api/v1/agents/{agentName}/definitions/operational-evaluations": {
+      "post": {
+        "operationId": "runAgentOperationalEvaluation",
+        "summary": "Execute the approved evaluation while the connection remains open",
+        "description": "Requires the scoped definition activation permission. Streams progress and a terminal report; disconnect stops future work.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AgentName"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunEvaluationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Connected event stream ending in a redacted report.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationEvent"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or non-ready preview approval."
+          },
+          "401": {
+            "description": "Authentication is required."
+          },
+          "403": {
+            "description": "The caller lacks the scoped evaluation permission."
+          },
+          "404": {
+            "description": "A tenant-scoped agent or definition does not exist."
+          },
+          "409": {
+            "description": "Approval is stale, already claimed or no longer resolves identically."
+          },
+          "503": {
+            "description": "The approval claim store is unavailable; execution has not started."
+          }
+        }
+      }
+    },
+    "/api/v1/agents/{agentName}/definitions/operational-evaluations/{runId}/cancel": {
+      "post": {
+        "operationId": "cancelAgentOperationalEvaluation",
+        "description": "Requires the scoped definition activation permission and matching run ownership.",
+        "summary": "Request cooperative cancellation of a scoped run",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AgentName"
+          },
+          {
+            "$ref": "#/components/parameters/RunId"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Cancellation accepted; already-terminal runs remain unchanged.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid agent name or run identifier."
+          },
+          "401": {
+            "description": "Authentication is required."
+          },
+          "403": {
+            "description": "The caller lacks access to the run in this scope."
+          },
+          "404": {
+            "description": "No cancellable run exists in the authenticated scope."
+          }
+        }
+      }
+    },
+    "/admin/api/apps/{appId}/agents/{agentName}/definitions/evaluations/suites": {
+      "get": {
+        "operationId": "listOperationalEvaluationSuites",
+        "summary": "List server-approved evaluation suites",
+        "security": [
+          {
+            "adminCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AppId"
+          },
+          {
+            "$ref": "#/components/parameters/AgentName"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved immutable suite revisions available to this app and agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EvaluationSuite"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "401": {
+            "description": "The administration cookie is not authenticated."
+          },
+          "403": {
+            "description": "The administrator is not assigned to the requested app."
+          }
+        }
+      }
+    },
+    "/admin/api/apps/{appId}/agents/{agentName}/definitions/evaluations/preview": {
+      "post": {
+        "operationId": "previewOperationalEvaluation",
+        "summary": "Resolve suite, modality, effective conditions and limits without inference",
+        "security": [
+          {
+            "adminCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AppId"
+          },
+          {
+            "$ref": "#/components/parameters/AgentName"
+          },
+          {
+            "$ref": "#/components/parameters/Antiforgery"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ready or blocked preview; no inference has occurred.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationPreview"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid suite, selection, comparison, modality or limits."
+          },
+          "401": {
+            "description": "The administration cookie is not authenticated."
+          },
+          "403": {
+            "description": "The administrator is not assigned to the requested app."
+          },
+          "404": {
+            "description": "A scoped agent or definition does not exist."
+          }
+        }
+      }
+    },
+    "/admin/api/apps/{appId}/agents/{agentName}/definitions/evaluations": {
+      "post": {
+        "operationId": "runOperationalEvaluation",
+        "summary": "Execute the exact approved evaluation while the connection remains open",
+        "description": "Streams progress and one terminal result. Request disconnect stops future work. A retained accepted run is finalized as interrupted if it cannot complete.\n",
+        "security": [
+          {
+            "adminCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AppId"
+          },
+          {
+            "$ref": "#/components/parameters/AgentName"
+          },
+          {
+            "$ref": "#/components/parameters/Antiforgery"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunEvaluationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Connected event stream ending in a redacted report.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationEvent"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or non-ready preview approval."
+          },
+          "401": {
+            "description": "The administration cookie is not authenticated."
+          },
+          "403": {
+            "description": "The administrator is not assigned to the requested app."
+          },
+          "404": {
+            "description": "A scoped agent or definition does not exist."
+          },
+          "409": {
+            "description": "Approval is stale, already claimed or no longer resolves identically."
+          },
+          "503": {
+            "description": "The approval claim store is unavailable; execution has not started."
+          }
+        }
+      }
+    },
+    "/admin/api/apps/{appId}/agents/{agentName}/definitions/evaluations/{runId}/cancel": {
+      "post": {
+        "operationId": "cancelOperationalEvaluation",
+        "summary": "Request cooperative cancellation of a connected run",
+        "security": [
+          {
+            "adminCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AppId"
+          },
+          {
+            "$ref": "#/components/parameters/AgentName"
+          },
+          {
+            "$ref": "#/components/parameters/RunId"
+          },
+          {
+            "$ref": "#/components/parameters/Antiforgery"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Cancellation accepted; already-terminal runs remain unchanged.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "401": {
+            "description": "The administration cookie is not authenticated."
+          },
+          "403": {
+            "description": "The administrator is not assigned to the requested app."
+          },
+          "404": {
+            "description": "No cancellable run exists in the authorized scope."
+          },
+          "400": {
+            "description": "The antiforgery token is missing or invalid."
+          }
+        }
+      }
+    },
+    "/admin/api/apps/{appId}/agents/{agentName}/definitions/evaluations/history": {
+      "get": {
+        "operationId": "listOperationalEvaluationHistory",
+        "summary": "List retained redacted evaluation evidence",
+        "security": [
+          {
+            "adminCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AppId"
+          },
+          {
+            "$ref": "#/components/parameters/AgentName"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped, unexpired, undeleted evidence summaries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationHistoryPage"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "401": {
+            "description": "The administration cookie is not authenticated."
+          },
+          "403": {
+            "description": "The administrator is not assigned to the requested app."
+          },
+          "400": {
+            "description": "Invalid history cursor or page size."
+          }
+        }
+      }
+    },
+    "/admin/api/apps/{appId}/agents/{agentName}/definitions/evaluations/history/{runId}": {
+      "get": {
+        "operationId": "getOperationalEvaluationEvidence",
+        "summary": "Retrieve one retained redacted evaluation result",
+        "security": [
+          {
+            "adminCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AppId"
+          },
+          {
+            "$ref": "#/components/parameters/AgentName"
+          },
+          {
+            "$ref": "#/components/parameters/RunId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retained result and provenance; no raw conversation or provider payload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationEvidence"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "401": {
+            "description": "The administration cookie is not authenticated."
+          },
+          "403": {
+            "description": "The administrator is not assigned to the requested app."
+          },
+          "404": {
+            "description": "Evidence is absent, expired, deleted or outside the authorized scope."
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteOperationalEvaluationEvidence",
+        "summary": "Make retained evidence immediately unavailable",
+        "security": [
+          {
+            "adminCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AppId"
+          },
+          {
+            "$ref": "#/components/parameters/AgentName"
+          },
+          {
+            "$ref": "#/components/parameters/RunId"
+          },
+          {
+            "$ref": "#/components/parameters/Antiforgery"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Evidence is unavailable for review and activation; purge is scheduled.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "401": {
+            "description": "The administration cookie is not authenticated."
+          },
+          "403": {
+            "description": "The administrator is not assigned to the requested app."
+          },
+          "404": {
+            "description": "Evidence is absent or outside the authorized scope."
+          },
+          "400": {
+            "description": "The antiforgery token is missing or invalid."
+          }
+        }
+      }
+    },
+    "/admin/api/apps/{appId}/agents/{agentName}/definitions/activation-policy": {
+      "get": {
+        "operationId": "getEvaluationActivationPolicy",
+        "summary": "Read the current versioned activation policy",
+        "security": [
+          {
+            "adminCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AppId"
+          },
+          {
+            "$ref": "#/components/parameters/AgentName"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current policy and version, or an explicit no-policy result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivationPolicyState"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "401": {
+            "description": "The administration cookie is not authenticated."
+          },
+          "403": {
+            "description": "The administrator is not assigned to the requested app."
+          }
+        }
+      }
+    },
+    "/admin/api/apps/{appId}/agents/{agentName}/definitions/{candidateVersion}/activation-eligibility": {
+      "get": {
+        "operationId": "getEvaluationActivationEligibility",
+        "summary": "Inspect evidence eligibility without activating a definition",
+        "security": [
+          {
+            "adminCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AppId"
+          },
+          {
+            "$ref": "#/components/parameters/AgentName"
+          },
+          {
+            "name": "candidateVersion",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only eligibility and safe reasons against observed current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivationEligibility"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "401": {
+            "description": "The administration cookie is not authenticated."
+          },
+          "403": {
+            "description": "The administrator is not assigned to the requested app."
+          },
+          "404": {
+            "description": "Candidate or app-scoped agent does not exist."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "adminCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "agentizr-admin"
+      }
+    },
+    "parameters": {
+      "AppId": {
+        "name": "appId",
+        "in": "path",
+        "required": true,
+        "description": "Requested target only; the server verifies administrator assignment.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "AgentName": {
+        "name": "agentName",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "RunId": {
+        "name": "runId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "Antiforgery": {
+        "name": "X-XSRF-TOKEN",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "schemas": {
+      "EvaluationSuite": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "suiteId",
+          "suiteRevision",
+          "displayName",
+          "modalities",
+          "graderRevision"
+        ],
+        "properties": {
+          "suiteId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "suiteRevision": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "modalities": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/Modality"
+            }
+          },
+          "graderRevision": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "caseIds": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "profileIds": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "Modality": {
+        "type": "string",
+        "enum": [
+          "chat",
+          "realtimeText",
+          "syntheticAudio"
+        ]
+      },
+      "EvaluationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "suiteId",
+          "suiteRevision",
+          "selection",
+          "baselineVersion",
+          "candidateVersion",
+          "modality",
+          "limits"
+        ],
+        "properties": {
+          "suiteId": {
+            "type": "string", "minLength": 1, "maxLength": 100
+          },
+          "suiteRevision": {
+            "type": "string", "minLength": 1, "maxLength": 100
+          },
+          "selection": {
+            "$ref": "#/components/schemas/EvaluationSelection"
+          },
+          "baselineVersion": {
+            "type": "string", "minLength": 1, "maxLength": 100
+          },
+          "candidateVersion": {
+            "type": "string", "minLength": 1, "maxLength": 100
+          },
+          "modality": {
+            "$ref": "#/components/schemas/Modality"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/EvaluationLimits"
+          },
+          "retention": {
+            "type": "boolean",
+            "default": false
+          },
+          "profileId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Approved compatible execution profile; omit for the pinned definition defaults."
+          }
+        }
+      },
+      "EvaluationLimits": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "maxRequests",
+          "maxRetries",
+          "maxElapsedSeconds",
+          "maxAudioUnits",
+          "maxEstimatedSpend",
+          "currency"
+        ],
+        "properties": {
+          "maxRequests": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxRetries": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxElapsedSeconds": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxAudioUnits": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Cumulative milliseconds of input and output audio including synthesis and retries."
+          },
+          "maxEstimatedSpend": {
+            "type": "number",
+            "minimum": 0
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          }
+        }
+      },
+      "RunEvaluationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request",
+          "previewDigest"
+        ],
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/EvaluationRequest"
+          },
+          "previewDigest": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "EvaluationPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ready",
+          "conditions",
+          "budget",
+          "unsupportedReasons"
+        ],
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "previewDigest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "conditions": {
+            "$ref": "#/components/schemas/EvaluationConditions"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/EvaluationLimits"
+          },
+          "pricingAssumptions": { "type": "array", "items": { "type": "string" } },
+          "unsupportedReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "EvaluationConditions": {
+        "type": "object",
+        "description": "Resolved non-secret provider, model, definition, suite, grader, modality and tool-catalog identities.",
+        "required": ["suiteId", "suiteRevision", "selectedCaseIds", "fixtureDigest", "graderRevision", "modality", "evidenceOrigin", "baseline", "candidate"],
+        "properties": {
+          "suiteId": { "type": "string" },
+          "suiteRevision": { "type": "string" },
+          "selectedCaseIds": { "type": "array", "items": { "type": "string" } },
+          "fixtureDigest": { "type": "string" },
+          "graderRevision": { "type": "string" },
+          "modality": { "$ref": "#/components/schemas/Modality" },
+          "evidenceOrigin": { "$ref": "#/components/schemas/EvaluationEvidence/properties/evidenceOrigin" },
+          "baseline": { "$ref": "#/components/schemas/EvaluationDefinitionConditions" },
+          "candidate": { "$ref": "#/components/schemas/EvaluationDefinitionConditions" },
+          "profileId": { "type": ["string", "null"] },
+          "pricingRevision": { "type": ["string", "null"] },
+          "compatible": { "type": ["boolean", "null"] },
+          "conditionDifferences": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "EvaluationDefinitionConditions": {
+        "type": "object",
+        "required": ["version"],
+        "properties": {
+          "version": { "type": "string" },
+          "provider": { "type": ["string", "null"] },
+          "model": { "type": ["string", "null"] },
+          "modelRevision": { "type": ["string", "null"] },
+          "settingsDigest": { "type": ["string", "null"] },
+          "toolCatalogDigest": { "type": ["string", "null"] },
+          "realtimeInstructionsDigest": { "type": ["string", "null"] }
+        }
+      },
+      "EvaluationEvent": {
+        "type": "object",
+        "description": "Server-sent event JSON payload. Event names are runAccepted, progress, terminal, and error; payloads never contain raw prompt, audio, transcript or provider data.\n",
+        "required": [
+          "event",
+          "runId",
+          "executionStatus"
+        ],
+        "properties": {
+          "event": {
+            "type": "string",
+            "enum": [
+              "runAccepted",
+              "progress",
+              "terminal",
+              "error"
+            ]
+          },
+          "runId": {
+            "type": "string"
+          },
+          "executionStatus": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "running",
+              "complete",
+              "failed",
+              "partial",
+              "cancelled",
+              "interrupted",
+              "unavailable",
+              "inconclusive"
+            ]
+          },
+          "stage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "elapsedMilliseconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "retentionStatus": {
+            "type": "string",
+            "enum": [
+              "notRequested",
+              "pending",
+              "retained",
+              "failed",
+              "expired",
+              "deleted"
+            ]
+          },
+          "report": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "EvaluationHistoryPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvaluationEvidence"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "EvaluationEvidence": {
+        "type": "object",
+        "required": [
+          "evidenceSchemaVersion",
+          "runId",
+          "suiteId",
+          "suiteRevision",
+          "modality",
+          "evidenceOrigin",
+          "executionStatus",
+          "retentionStatus",
+          "acceptedAt",
+          "expiresAt",
+          "checks",
+          "selectionKind",
+          "baselineVersion",
+          "candidateVersion",
+          "conditionsDigest",
+          "conditions"
+        ],
+        "properties": {
+          "evidenceSchemaVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "runId": {
+            "type": "string"
+          },
+          "suiteId": {
+            "type": "string"
+          },
+          "suiteRevision": {
+            "type": "string"
+          },
+          "selectionKind": {
+            "type": "string",
+            "enum": [
+              "full",
+              "exploratorySubset"
+            ]
+          },
+          "modality": {
+            "$ref": "#/components/schemas/Modality"
+          },
+          "evidenceOrigin": {
+            "type": "string",
+            "enum": [
+              "scripted",
+              "liveText",
+              "liveAudio"
+            ]
+          },
+          "baselineVersion": {
+            "type": "string"
+          },
+          "candidateVersion": {
+            "type": "string"
+          },
+          "conditionsDigest": {
+            "type": "string"
+          },
+          "executionStatus": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "failed",
+              "partial",
+              "cancelled",
+              "interrupted",
+              "unavailable",
+              "inconclusive"
+            ]
+          },
+          "retentionStatus": {
+            "type": "string",
+            "enum": [
+              "retained",
+              "failed",
+              "expired",
+              "deleted",
+              "notRequested"
+            ]
+          },
+          "acceptedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckSummary"
+            }
+          },
+          "pairs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PairSummary"
+            }
+          },
+          "usage": {
+            "oneOf": [{ "$ref": "#/components/schemas/EvaluationUsage" }, { "type": "null" }],
+            "description": "Available provider usage and estimated cost; null means unknown."
+          },
+          "limits": { "$ref": "#/components/schemas/EvaluationLimits" },
+          "elapsedMilliseconds": { "type": ["integer", "null"], "minimum": 0 },
+          "conditions": {
+            "$ref": "#/components/schemas/EvaluationConditions"
+          }
+        }
+      },
+      "EvaluationUsage": {
+        "type": "object",
+        "properties": {
+          "requests": { "type": ["integer", "null"] },
+          "retries": { "type": ["integer", "null"] },
+          "audioUnits": { "type": ["integer", "null"] },
+          "inputTokens": { "type": ["integer", "null"] },
+          "outputTokens": { "type": ["integer", "null"] },
+          "totalTokens": { "type": ["integer", "null"] },
+          "estimatedCost": { "type": ["number", "null"] },
+          "currency": { "type": ["string", "null"] }
+        }
+      },
+      "CheckSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "caseId",
+          "checkId",
+          "verdict",
+          "mandatory",
+          "reasonCode"
+        ],
+        "properties": {
+          "caseId": {
+            "type": "string"
+          },
+          "checkId": {
+            "type": "string"
+          },
+          "turnIndex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail",
+              "inconclusive",
+              "unavailable",
+              "unrun"
+            ]
+          },
+          "mandatory": {
+            "type": "boolean"
+          },
+          "reasonCode": {
+            "type": "string"
+          },
+          "minimumPassRate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+          "relativeMilliseconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      },
+      "PairSummary": {
+        "type": "object",
+        "required": [
+          "caseId",
+          "matched",
+          "classification"
+        ],
+        "properties": {
+          "caseId": {
+            "type": "string"
+          },
+          "turnIndex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "matched": {
+            "type": "boolean"
+          },
+          "checkId": { "type": "string" },
+          "matchedSamples": { "type": "integer", "minimum": 0 },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "improvement",
+              "regression",
+              "unchanged",
+              "incompatible",
+              "unavailable",
+              "inconclusive",
+              "unrun"
+            ]
+          }
+        }
+      },
+      "ActivationPolicyState": {
+        "type": "object",
+        "required": [
+          "policyVersion",
+          "configured"
+        ],
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "policyVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "policy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActivationPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ActivationPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requiredSuites",
+          "freshnessDays",
+          "reason"
+        ],
+        "properties": {
+          "requiredSuites": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/ActivationPolicyRequirement"
+            }
+          },
+          "freshnessDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "ActivationEligibility": {
+        "type": "object",
+        "required": [
+          "candidateVersion",
+          "observedActiveVersion",
+          "policyVersion",
+          "eligible",
+          "requirements"
+        ],
+        "properties": {
+          "candidateVersion": {
+            "type": "string"
+          },
+          "observedActiveVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "policyVersion": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "requirements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivationEligibilityRequirement"
+            }
+          }
+        }
+      },
+      "EvaluationSelection": {
+        "type": "object",
+        "description": "Full selection permits no case IDs. An exploratory subset requires at least one distinct nonblank case ID.",
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "full",
+              "exploratorySubset"
+            ]
+          },
+          "caseIds": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ActivationPolicyRequirement": {
+        "type": "object",
+        "required": [
+          "suiteId",
+          "suiteRevision",
+          "modality",
+          "minimumPassRate",
+          "mandatoryCheckIds",
+          "evidenceOrigin",
+          "conditionsDigest"
+        ],
+        "properties": {
+          "suiteId": {
+            "type": "string"
+          },
+          "suiteRevision": {
+            "type": "string"
+          },
+          "modality": {
+            "$ref": "#/components/schemas/Modality"
+          },
+          "minimumPassRate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "mandatoryCheckIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "evidenceOrigin": {
+            "type": "string",
+            "enum": [
+              "scripted",
+              "liveText",
+              "liveAudio"
+            ]
+          },
+          "conditionsDigest": {
+            "type": "string",
+            "description": "Exact approved fixture, model, grader, settings and tool identities."
+          }
+        }
+      },
+      "ActivationEligibilityRequirement": {
+        "type": "object",
+        "required": [
+          "suiteId",
+          "suiteRevision",
+          "modality",
+          "eligible",
+          "reasonCodes"
+        ],
+        "properties": {
+          "suiteId": {
+            "type": "string"
+          },
+          "suiteRevision": {
+            "type": "string"
+          },
+          "modality": {
+            "$ref": "#/components/schemas/Modality"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "headers": {
+      "NoStore": {
+        "description": "Do not store operational results.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "no-store"
+        }
+      }
+    }
+  }
+}

@@ -247,6 +247,10 @@ internal sealed class AgentDefinitionAdministrationService(
         {
             return new AgentDefinitionActivationOutcome { IsConflict = true };
         }
+        catch (ValidationException ex)
+        {
+            return new AgentDefinitionActivationOutcome { ValidationError = ex.Message };
+        }
         catch (NotSupportedException)
         {
             return new AgentDefinitionActivationOutcome { IsSupported = false };

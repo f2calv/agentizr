@@ -17,15 +17,21 @@ internal sealed partial class EvaluationComparisonPlanner(
     };
 
     /// <summary>One immutable definition with its effective evaluation-only settings and tool declarations.</summary>
-    internal sealed record Revision(AgentDefinition Definition, EvaluationComparisonOptions.Profile Profile,
-        IReadOnlyList<EvaluationToolBinder.Binding> Bindings);
+    internal sealed record Revision(AgentDefinition Definition, EvaluationComparisonOptions.Profile? ChatProfile,
+        IReadOnlyList<EvaluationToolBinder.Binding> Bindings)
+    {
+        /// <summary>Chat-only paths must not issue requests for replay revisions.</summary>
+        internal EvaluationComparisonOptions.Profile Profile =>
+            ChatProfile ?? throw new NotSupportedException("No approved chat transport.");
+    }
 
     /// <summary>Ordered executable inputs and their exact approval identity.</summary>
     internal sealed record Resolution(ComparisonPreview.ResolvedPlan Plan, string Fingerprint, EvaluationPack Pack,
-        IReadOnlyList<Revision> Revisions, EvaluationRubricCatalog? Rubrics);
+        IReadOnlyList<Revision> Revisions, EvaluationRubricCatalog? Rubrics, RealtimeTextEvaluationAdapter? Replay = null);
 
     /// <summary>Resolves the original two-revision comparison.</summary>
-    internal async Task<Resolution?> ResolveAsync(string agentName, ComparisonRequest request, CancellationToken cancellationToken)
+    internal async Task<Resolution?> ResolveAsync(string agentName, ComparisonRequest request, CancellationToken cancellationToken,
+        bool fixtureOnly = false, RealtimeTextEvaluationAdapter? replay = null)
     {
         var options = configuration.Value;
         var limits = request.Limits;
@@ -46,12 +52,14 @@ internal sealed partial class EvaluationComparisonPlanner(
             throw new ValidationException("The candidate must be inactive.");
 
         var snapshots = new[] { baseline, candidate };
+        if (replay is not null)
+            return replay.Resolve(request, pack, [baseline.Definition, candidate.Definition], options.ApprovalSeconds);
         var work = new Work(pack, request.TrialsPerCase, limits);
         await ResolveJudgeAsync(work, snapshots.Length, cancellationToken);
         foreach (var snapshot in snapshots)
         {
             var revision = await ResolveProviderAsync(snapshot.Definition, request.CommonProfile, work.Catalog, cancellationToken);
-            var bindings = await BindAsync(revision.Definition, work, request.AllowedDiscovery, false, cancellationToken);
+            var bindings = await BindAsync(revision.Definition, work, request.AllowedDiscovery, fixtureOnly, cancellationToken);
             work.Add(revision with { Bindings = bindings }, request.CommonProfile);
         }
         if (!work.Discovery.SetEquals(request.AllowedDiscovery ?? []))
@@ -174,7 +182,8 @@ internal sealed partial class EvaluationComparisonPlanner(
 
         public ComparisonPreview.Condition Add(Revision revision, string? commonProfile)
         {
-            var (definition, profile, bindings) = revision;
+            var (definition, _, bindings) = revision;
+            var profile = revision.Profile;
             var agent = definition.Agent;
             var provider = definition.Provider;
             var name = agent.Provider;
@@ -234,7 +243,8 @@ internal sealed partial class EvaluationComparisonPlanner(
             throw new NotSupportedException("Profile credentials or pricing unavailable.");
     }
 
-    private static EvaluationPack Map(CasePack pack)
+    /// <summary>Parse the strict shared check and fixture contract for comparisons and catalog validation.</summary>
+    internal static EvaluationPack Map(CasePack pack)
     {
         const int maximum = EvaluationPackValidator.MaximumItems;
         if (pack?.Cases is not { Count: >= 1 and <= maximum }

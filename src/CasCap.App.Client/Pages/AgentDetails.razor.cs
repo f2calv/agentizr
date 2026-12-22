@@ -23,6 +23,7 @@ public partial class AgentDetails(
     private ApiResult<AgentDefinitionSnapshotResponse>? _selected;
     private ProviderCatalogueResponse? _catalogue;
     private bool _busy;
+    private int ReviewRevision { get; set; }
 
     /// <summary>Gets or sets the app selected by the route.</summary>
     [Parameter]
@@ -76,6 +77,7 @@ public partial class AgentDetails(
     private Task ReloadAsync() => RunAsync(
         async cancellationToken =>
         {
+            ReviewRevision++;
             _history = null;
             _selected = null;
             _active = null;
@@ -146,12 +148,15 @@ public partial class AgentDetails(
 
     private async Task ActivateAsync(string version)
     {
+        if (!CanChange || SelectedVersion != version || version == ActiveVersion)
+            return;
+        var agent = _loadedAgent;
         var activeVersion = ActiveVersion;
         var message = activeVersion is null
             ? $"Version {version} will serve all new runs of {AgentName}."
             : $"Version {version} will replace {activeVersion} for all new runs of {AgentName}. Replicas may keep the previous version for a few seconds.";
         var confirmed = await ConfirmAsync($"Activate {version}", message, "Activate", Color.Primary, showEvaluation: true);
-        if (confirmed is null)
+        if (confirmed is null || !CanChange || agent != _loadedAgent || version != SelectedVersion || activeVersion != ActiveVersion)
             return;
         await ChangeAsync(
             cancellationToken => apiClient.ActivateAsync(
@@ -219,7 +224,7 @@ public partial class AgentDetails(
                 var (severity, message) = outcome.Status switch
                 {
                     ApiStatus.Success => (Severity.Success, successMessage),
-                    ApiStatus.Conflict => (Severity.Warning, "Another administrator changed the active version first. Review the refreshed page and try again."),
+                    ApiStatus.Conflict => (Severity.Warning, "The definition, active version or eligibility changed. Review the refreshed page and try again."),
                     ApiStatus.ValidationFailed => (Severity.Error, string.Join(" ", outcome.Errors ?? ["The change was rejected."])),
                     ApiStatus.Unauthorized => (Severity.Error, "Your session has ended. Sign in again."),
                     ApiStatus.Forbidden => (Severity.Error, "You are not assigned to administer this app."),

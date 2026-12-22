@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using System.Text.Json;
 
 namespace CasCap.IntegrationTests;
 
@@ -8,22 +9,30 @@ public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApp
 {
     internal ScriptedEvaluationAgentFactory EvaluationFactory { get; } = new(ScriptedEvaluationAgentFactory.Answer("The answer is 42."));
     internal int ComparisonAttempts { get; private set; }
+    internal Func<CancellationToken, Task>? BeforeReplyAsync { get; init; }
     internal Func<int, string> Reply { get; set; } = _ => "42";
     internal bool RequestTool { get; set; }
+    /// <summary>Optional offline response selected by the actual comparison conversation.</summary>
+    internal Func<JsonElement, (bool CallTool, string Text)>? ConversationReply { get; init; }
 
     private sealed class ComparisonTransport(AgentDefinitionAdministrationWebApplicationFactory host) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var content = host.Reply(++host.ComparisonAttempts);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            if (host.BeforeReplyAsync is not null)
+                await host.BeforeReplyAsync(cancellationToken);
+            var attempt = ++host.ComparisonAttempts;
+            var (callTool, content) = host.ConversationReply is { } reply
+                ? reply((await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken)).GetProperty("messages"))
+                : (host.RequestTool && attempt == 1, host.Reply(attempt));
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(new
                 {
                     model = "model",
                     created_at = "2026-01-01T00:00:00Z",
-                    message = host.RequestTool && host.ComparisonAttempts == 1
+                    message = callTool
                         ? (object)new
                         {
                             role = "assistant",
@@ -36,7 +45,7 @@ public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApp
                     prompt_eval_count = 3,
                     eval_count = 1,
                 }),
-            });
+            };
         }
     }
 
@@ -56,6 +65,7 @@ public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApp
             services.RemoveAll<IAgentDefinitionAdministrationStore>();
             services.RemoveAll<IEvaluationAgentFactory>();
             services.AddScoped<IEvaluationAgentFactory>(_ => EvaluationFactory);
+            services.PostConfigure<OperationalEvaluationOptions>(options => options.ScriptedChatEnabled = true);
             services.AddHttpClient(nameof(EvaluationBudgetHandler))
                 .ConfigurePrimaryHttpMessageHandler(() => new ComparisonTransport(this));
             services.Configure<EvaluationComparisonOptions>(options => options.Profiles.Add("test",

@@ -1,0 +1,82 @@
+@page "/apps/{AppId}/agents/{AgentName}/evaluations/history"
+@inherits CancellableComponentBase
+
+<PageTitle>Evaluation history · @AgentName · @AppId · agentizr</PageTitle>
+<MudBreadcrumbs Items="Breadcrumbs" />
+<MudText Typo="Typo.h4" HtmlTag="h1">Evaluation history for @AgentName</MudText>
+
+<MudStack Row="true" Wrap="Wrap.Wrap" Class="my-4">
+    <MudButton Href="@OperationalEvaluationRunner.Path(AppId, AgentName)">Run evaluation</MudButton>
+    @if (RunId is not null)
+    {
+        <MudButton Href="@navigationManager.GetUriWithQueryParameter(RunParameter, (string?)null)">Back to history</MudButton>
+    }
+    @if (Cursor is not null)
+    {
+        <MudButton Href="@Path(AppId, AgentName)">First page</MudButton>
+    }
+    <MudButton OnClick="ReloadAsync" Disabled="@(_deleting || _status is null)" StartIcon="@Icons.Material.Filled.Refresh">
+        Refresh
+    </MudButton>
+</MudStack>
+
+@if (_status is null)
+{
+    <MudProgressLinear Indeterminate="true" aria-label="Loading evaluation evidence" />
+}
+else if (_status == ApiStatus.NotFound)
+{
+    <MudAlert Severity="Severity.Info">Evidence not found. It may have expired or been deleted.</MudAlert>
+}
+else if (_status == ApiStatus.ValidationFailed)
+{
+    <MudAlert Severity="Severity.Error">The request was rejected. Refresh your session and check the selected run or page.</MudAlert>
+}
+else if (_status != ApiStatus.Success)
+{
+    <PageState Status="_status.Value" OnRetry="ReloadAsync" />
+}
+else if (HistoryPage is { } page)
+{
+    @if (page.Items.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">No retained evaluations are available on this page.</MudAlert>
+    }
+    else
+    {
+        <MudSimpleTable Dense="true" Hover="true">
+            <thead>
+                <tr>
+                    <th>Run</th><th>Accepted</th><th>Suite / revision</th><th>Selection</th>
+                    <th>Baseline → candidate</th><th>Modality / origin</th><th>Execution</th><th>Expires</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in page.Items)
+                {
+                    <tr @key="item.RunId">
+                        <td><MudLink Href="@navigationManager.GetUriWithQueryParameter(RunParameter, item.RunId)">Compare · @item.RunId</MudLink></td>
+                        <td>@Formats.DateTime(item.AcceptedAt)</td>
+                        <td>@item.SuiteId / @item.SuiteRevision</td><td>@item.SelectionKind</td>
+                        <td>@item.BaselineVersion → @item.CandidateVersion</td>
+                        <td>@item.Modality / @item.EvidenceOrigin</td>
+                        <td>@item.ExecutionStatus</td><td>@Formats.DateTime(item.ExpiresAt)</td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    }
+    @if (page.NextCursor is { Length: > 0 } next)
+    {
+        <MudButton Href="@navigationManager.GetUriWithQueryParameter(CursorParameter, next)" Class="mt-4">Next page</MudButton>
+    }
+}
+else if (_evidence is { } run)
+{
+    <MudStack Spacing="2">
+        <OperationalEvaluationComparison Report="run" />
+        <MudButton OnClick="DeleteAsync" Disabled="_deleting" Color="Color.Error" Variant="Variant.Outlined">
+            Delete retained evidence
+        </MudButton>
+    </MudStack>
+}

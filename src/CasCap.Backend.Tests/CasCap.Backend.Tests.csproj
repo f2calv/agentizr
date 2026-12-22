@@ -9,6 +9,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\CasCap.App.Server.Tests\Tests\Integration\PostgreSqlFixture.cs" Link="Tests\Integration\PostgreSqlFixture.cs" />
+    <Compile Include="..\CasCap.App.Server.Tests\Tests\Integration\PersistenceTestSettings.cs" Link="Tests\Integration\PersistenceTestSettings.cs" />
+    <None Include="..\CasCap.App.Server.Tests\appsettings.Tests.json" Link="appsettings.json" CopyToOutputDirectory="Always" CopyToPublishDirectory="Never" Pack="false" />
     <Compile Include="..\CasCap.AgentRuntime.Evaluation.Tests\Tests\ConsumerParityTestData.cs" Link="Tests\ConsumerParityTestData.cs" />
     <None Include="..\CasCap.AgentRuntime.Evaluation.Tests\Tests\TestData\consumer-parity\*.json"
           Link="Tests\TestData\consumer-parity\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
