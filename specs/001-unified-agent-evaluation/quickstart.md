@@ -5,8 +5,12 @@ provider calls were run during planning.
 
 ## Prerequisites
 
-- The .NET 11 SDK selected by the repository's `global.json`.
-- For local builds, the adjacent development dependencies required by the Debug solution.
+- Use a stable .NET 11 SDK (verified with 11.0.101). `global.json` disables prereleases and
+  selects Microsoft.Testing.Platform but does not pin an SDK version.
+- Debug requires adjacent `CasCap.Common` and `CasCap.Api.Azure` sources; Release uses
+  centrally versioned packages instead. Restore packages before running disconnected.
+  Microsoft.Agents.AI 1.29.0 supports `CreateSessionAsync`; `RunAnalysisAsync` creates a
+  session when omitted. Pass the same session only within a single trial.
 - For offline validation: no provider credentials, MCP discovery, network services, or database.
 - For live comparison: an authorized tenant, accessible immutable baseline/candidate versions,
   configured provider and pricing limits, and explicit operator approval after preview.
@@ -39,6 +43,72 @@ Run the Backend unit suite and `CasCap.App.Server.Tests` protocol tests with the
 project commands after checking their fixture/service boundaries and receiving separate approval.
 The server tests use `WebApplicationFactory<Program>`; no PostgreSQL schema or migration is
 expected for this feature.
+
+In Ubuntu WSL, keep outputs separate from Windows assets. Run from the repository root:
+
+```bash
+out="$HOME/.cache/agentizr-001/build"
+dotnet test --project src/CasCap.AgentRuntime.Evaluation.Tests/CasCap.AgentRuntime.Evaluation.Tests.csproj \
+  --artifacts-path "$out"
+dotnet test --project src/CasCap.Backend.Tests/CasCap.Backend.Tests.csproj \
+  --artifacts-path "$out" --filter-class CasCap.Tests.Unit.AgentDefinitionEvaluatorTests
+dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj \
+  --artifacts-path "$out" --filter-class CasCap.IntegrationTests.AgentDefinitionAdministrationProtocolTests \
+  CasCap.IntegrationTests.AdministrationApiTests
+```
+
+### Synthetic preview and approval
+
+For two revisions exposing the same available `lookup` query, preview this request with an
+authorized free profile. In offline replay pin the query declaration in each version's V1
+manifest. No live discovery is allowed here.
+
+```json
+{
+  "baselineVersion": "v1", "candidateVersion": "v2", "commonProfile": "free-text",
+  "trialsPerCase": 1, "allowedDiscovery": [],
+  "limits": {"maxProviderRequests": 8, "maxElapsedSeconds": 30, "maxEstimatedSpend": 0, "currency": "USD"},
+  "pack": {
+    "schemaVersion": 1, "packId": "ordered", "revision": "r1",
+    "cases": [{
+      "id": "two-reads", "metadata": {"category": "sequence"},
+      "turns": [{
+        "userMessage": "Read twice and give the second value.",
+        "toolResponses": {"lookup": [3, 7]},
+        "checks": [{
+          "id": "reads", "kind": "tool", "importance": "mandatory",
+          "constraint": {"requiredFixtureResponses": [
+            {"toolName": "lookup", "invocation": 1}, {"toolName": "lookup", "invocation": 2}
+          ]}
+        }]
+      }]
+    }]
+  }
+}
+```
+
+Calls one and two consume 3 and 7. An unexpected third call has missing evidence, not 7.
+Declaring invocation three as required instead makes the pack invalid before execution.
+Inspect both resolved conditions, expiry and the zero spend ceiling. Unknown pricing cannot
+pass. After approval, add only the returned digest at the top level, not a request wrapper:
+
+```javascript
+const approved = { ...request, previewDigest: preview.previewDigest };
+```
+
+Example partial report excerpt when the deadline interrupts the baseline before a verdict:
+
+```json
+{
+  "status": "partial",
+  "pairs": [{
+    "caseId": "two-reads", "repetition": 1, "matched": true,
+    "conditionDifferences": [], "classification": "inconclusive",
+    "baseline": {"status": "timed-out", "elapsedMilliseconds": 30000, "checks": []},
+    "candidate": {"status": "unrun", "elapsedMilliseconds": null, "checks": []}
+  }]
+}
+```
 
 ## Live comparison procedure
 

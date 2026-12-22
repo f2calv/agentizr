@@ -106,6 +106,13 @@ background runner, persistence store, or deployment target.
 
 ### Existing caller and behavior map
 
+Verified against `93ce0f1`: the implementation and package inputs are unchanged at `04b8473`.
+The cookie controller delegates standalone evaluation through `AdministrationApiService.Definitions`;
+activation forwards its optional evaluation separately. Both reach the same evaluator as the
+machine client. Keep the legacy fixture callback (one value reused per tool) distinct from
+ordered pack responses. Consumers own scenario content, fixtures and reviewed rubrics, not
+another runner. Retire the test-only statistics implementation once its callers use shared math.
+
 | Existing responsibility | Current owner | Plan |
 | --- | --- | --- |
 | Single-question request and response, 1–50 scenarios, 1–10 repetitions, pass threshold | `EvaluateAgentDefinitionRequest`, `AgentEvaluationResponse`, `AgentEvaluationRunResponse` | Preserve shapes, validations, defaults, and legacy route behavior. Adapt legacy input to the shared trial path internally. |

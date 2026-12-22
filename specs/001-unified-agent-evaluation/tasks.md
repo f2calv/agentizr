@@ -10,9 +10,9 @@ Paths start at the repository root. `[P]` marks independent work within the indi
 
 **Goal:** Establish the compatibility baseline and agree on the additive contract before extending existing projects.
 
-- [ ] T001 [P] Verify the caller and ownership map against `93ce0f1` in `specs/001-unified-agent-evaluation/plan.md`; trace single questions, activation, administration, provider construction, fixtures, grading and report helpers to reuse or retirement, including consumer responsibilities and rollback (FR-001).
-- [ ] T002 [P] Prepare synthetic preview, approval and partial-report examples in `specs/001-unified-agent-evaluation/quickstart.md` using the agreed [contract](contracts/evaluation-v1.openapi.yaml) and [data model](data-model.md). Include ordered fixture hits and exhaustion, metadata, one common profile, and zero spend.
-- [ ] T003 Confirm the pinned SDK, Agent Framework session APIs, Debug project references, Release packages and offline suite boundaries in `global.json`, `Directory.Packages.props` and `specs/001-unified-agent-evaluation/quickstart.md`; record reproducible commands and prerequisites without adding infrastructure.
+- [X] T001 [P] Verify the caller and ownership map against `93ce0f1` in `specs/001-unified-agent-evaluation/plan.md`; trace single questions, activation, administration, provider construction, fixtures, grading and report helpers to reuse or retirement, including consumer responsibilities and rollback (FR-001).
+- [X] T002 [P] Prepare synthetic preview, approval and partial-report examples in `specs/001-unified-agent-evaluation/quickstart.md` using the agreed [contract](contracts/evaluation-v1.openapi.yaml) and [data model](data-model.md). Include ordered fixture hits and exhaustion, metadata, one common profile, and zero spend.
+- [X] T003 Confirm the pinned SDK, Agent Framework session APIs, Debug project references, Release packages and offline suite boundaries in `global.json`, `Directory.Packages.props` and `specs/001-unified-agent-evaluation/quickstart.md`; record reproducible commands and prerequisites without adding infrastructure.
 
 Apply these review decisions to the linked tasks:
 
