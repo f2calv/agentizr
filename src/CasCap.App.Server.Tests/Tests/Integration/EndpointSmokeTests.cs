@@ -85,6 +85,7 @@ public sealed class EndpointSmokeTests(AgentizrWebApplicationFactory factory)
             "GetAgentInstructionsV1", "PublishAgentDefinitionV1", "GetAgentDefinitionHistoryV1",
             "GetActiveAgentDefinitionV1", "GetAgentDefinitionVersionV1", "EvaluateAgentDefinitionV1",
             "PreviewAgentDefinitionComparisonV1", "RunAgentDefinitionComparisonV1",
+            "previewAgentEvaluationExperiment", "runAgentEvaluationExperiment",
             "ActivateAgentDefinitionV1", "GetAgentDefinitionActivationHistoryV1", "DeactivateAgentDefinitionV1",
             "CreateRealtimeCallV1", "EndRealtimeCallV1", "GetRealtimeCapabilitiesV1", "GetRealtimeToolActivityV1",
             "CheckRealtimeResumeV1", "SubmitRealtimeLifecycleV1", "GetRealtimeSummaryV1",
@@ -134,6 +135,8 @@ public sealed class EndpointSmokeTests(AgentizrWebApplicationFactory factory)
             ("EvaluateAgentDefinitionV1", 200, typeof(AgentEvaluationResponse)),
             ("PreviewAgentDefinitionComparisonV1", 200, typeof(ComparisonPreview)),
             ("RunAgentDefinitionComparisonV1", 200, typeof(ComparisonReport)),
+            ("previewAgentEvaluationExperiment", 200, typeof(ExperimentPreview)),
+            ("runAgentEvaluationExperiment", 200, typeof(ExperimentReport)),
             ("ActivateAgentDefinitionV1", 204, typeof(void)),
             ("GetAgentDefinitionActivationHistoryV1", 200, typeof(IReadOnlyList<AgentDefinitionActivationResponse>)),
             ("DeactivateAgentDefinitionV1", 204, typeof(void)),
@@ -191,6 +194,7 @@ public sealed class EndpointSmokeTests(AgentizrWebApplicationFactory factory)
         }
         Assert.Contains(descriptions["PublishAgentDefinitionV1"].SupportedResponseTypes, response => response.StatusCode == 409);
         Assert.Contains(descriptions["RunAgentDefinitionComparisonV1"].SupportedResponseTypes, response => response.StatusCode == 409);
+        Assert.Contains(descriptions["runAgentEvaluationExperiment"].SupportedResponseTypes, response => response.StatusCode == 409);
     }
 
     [Fact]

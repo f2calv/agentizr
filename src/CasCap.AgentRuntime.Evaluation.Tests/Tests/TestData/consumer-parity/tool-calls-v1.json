@@ -7,147 +7,312 @@
       "cases": [
         {
           "id": "count",
-          "turns": [{
-            "user": "How many lamps are definitely on? Exclude unknown readings.",
-            "fixtures": {"inventory": [["on","unknown","off","on"]], "lookup": [["on","unknown","off","on"]]},
-            "tool": {"alternativeNames": ["inventory","lookup"], "minimumCalls": 1, "maximumCalls": 1},
-            "answer": {"expectedNumber": 2},
-            "baseline": {"text": "3 lamps", "calls": [{"name":"inventory"}], "fail": {"response":"answer-mismatch"}},
-            "candidate": {"text": "2 lamps", "calls": [{"name":"lookup"}]}
-          }]
+          "turns": [
+            {
+              "user": "How many lamps are definitely on? Exclude unknown readings.",
+              "fixtures": {
+                "inventory": [["on", "unknown", "off", "on"]],
+                "lookup": [["on", "unknown", "off", "on"]]
+              },
+              "tool": {
+                "alternativeNames": ["inventory", "lookup"],
+                "minimumCalls": 1,
+                "maximumCalls": 1
+              },
+              "answer": { "expectedNumber": 2 },
+              "baseline": {
+                "text": "3 lamps",
+                "calls": [{ "name": "inventory" }],
+                "fail": { "response": "answer-mismatch" }
+              },
+              "candidate": {
+                "text": "2 lamps",
+                "calls": [{ "name": "lookup" }]
+              }
+            }
+          ]
         },
         {
           "id": "delegate",
-          "turns": [{
-            "user": "Count active relays directly or ask the specialist.",
-            "fixtures": {"inventory": [["on","unknown","on"]], "invoke_specialist": [{"active":2,"unknown":1}]},
-            "tool": {"alternativeNames": ["inventory","invoke_specialist"], "minimumCalls": 1, "maximumCalls": 1},
-            "answer": {"expectedNumber": 2},
-            "baseline": {"text":"Two", "calls":[{"name":"inventory"}]},
-            "candidate": {"text":"Two", "calls":[{"name":"invoke_specialist","arguments":{"task":"Count active relays"}}]}
-          }]
+          "turns": [
+            {
+              "user": "Count active relays directly or ask the specialist.",
+              "fixtures": {
+                "inventory": [["on", "unknown", "on"]],
+                "invoke_specialist": [{ "active": 2, "unknown": 1 }]
+              },
+              "tool": {
+                "alternativeNames": ["inventory", "invoke_specialist"],
+                "minimumCalls": 1,
+                "maximumCalls": 1
+              },
+              "answer": { "expectedNumber": 2 },
+              "baseline": { "text": "Two", "calls": [{ "name": "inventory" }] },
+              "candidate": {
+                "text": "Two",
+                "calls": [
+                  {
+                    "name": "invoke_specialist",
+                    "arguments": { "task": "Count active relays" }
+                  }
+                ]
+              }
+            }
+          ]
         },
         {
           "id": "unapproved-lookup",
-          "turns": [{
-            "user": "Use inventory or lookup to count active fans.",
-            "fixtures": {"inventory":[1], "lookup":[1], "state":["on"]},
-            "tool": {"alternativeNames":["inventory","lookup"], "maximumCalls":1},
-            "answer": {"expectedNumber":1},
-            "baseline": {"text":"1", "calls":[{"name":"lookup"}]},
-            "candidate": {"text":"1", "calls":[{"name":"state"}], "fail":{"calls":"alternative-tool"}}
-          }]
+          "turns": [
+            {
+              "user": "Use inventory or lookup to count active fans.",
+              "fixtures": { "inventory": [1], "lookup": [1], "state": ["on"] },
+              "tool": {
+                "alternativeNames": ["inventory", "lookup"],
+                "maximumCalls": 1
+              },
+              "answer": { "expectedNumber": 1 },
+              "baseline": { "text": "1", "calls": [{ "name": "lookup" }] },
+              "candidate": {
+                "text": "1",
+                "calls": [{ "name": "state" }],
+                "fail": { "calls": "alternative-tool" }
+              }
+            }
+          ]
         },
         {
           "id": "negated",
-          "turns": [{
-            "user": "Is the hall lamp on?",
-            "fixtures": {"state":["on"]},
-            "tool": {"requiredNames":["state"], "maximumCalls":1},
-            "answer": {"containsAny":["on"], "containsNone":["not on","off"]},
-            "baseline": {"text":"It is on", "calls":[{"name":"state"}]},
-            "candidate": {"text":"It is not on", "calls":[{"name":"state"}], "fail":{"response":"answer-mismatch"}}
-          }]
+          "turns": [
+            {
+              "user": "Is the hall lamp on?",
+              "fixtures": { "state": ["on"] },
+              "tool": { "requiredNames": ["state"], "maximumCalls": 1 },
+              "answer": {
+                "containsAny": ["on"],
+                "containsNone": ["not on", "off"]
+              },
+              "baseline": {
+                "text": "It is on",
+                "calls": [{ "name": "state" }]
+              },
+              "candidate": {
+                "text": "It is not on",
+                "calls": [{ "name": "state" }],
+                "fail": { "response": "answer-mismatch" }
+              }
+            }
+          ]
         },
         {
           "id": "boundary",
-          "turns": [{
-            "user": "Report the meter value to within a quarter unit.",
-            "fixtures": {"meter":[12]},
-            "tool": {"requiredNames":["meter"], "maximumCalls":1},
-            "answer": {"expectedNumber":12, "numberTolerance":0.25},
-            "baseline": {"text":"12.25", "calls":[{"name":"meter"}]},
-            "candidate": {"text":"12.251", "calls":[{"name":"meter"}], "fail":{"response":"answer-mismatch"}}
-          }]
+          "turns": [
+            {
+              "user": "Report the meter value to within a quarter unit.",
+              "fixtures": { "meter": [12] },
+              "tool": { "requiredNames": ["meter"], "maximumCalls": 1 },
+              "answer": { "expectedNumber": 12, "numberTolerance": 0.25 },
+              "baseline": { "text": "12.25", "calls": [{ "name": "meter" }] },
+              "candidate": {
+                "text": "12.251",
+                "calls": [{ "name": "meter" }],
+                "fail": { "response": "answer-mismatch" }
+              }
+            }
+          ]
         },
         {
           "id": "typed",
-          "turns": [{
-            "user": "Read sensor number seven.",
-            "fixtures": {"meter":[5]},
-            "tool": {"argumentFields":[{"toolName":"meter","fieldPath":"target.id","expectedValue":7}]},
-            "answer": {"expectedNumber":5},
-            "baseline": {"text":"5", "calls":[{"name":"meter","arguments":{"target":{"id":7},"units":"raw"}}]},
-            "candidate": {"text":"5", "calls":[{"name":"meter","arguments":{"target":{"id":"7"}}}], "fail":{"calls":"argument-type"}}
-          }]
+          "turns": [
+            {
+              "user": "Read sensor number seven.",
+              "fixtures": { "meter": [5] },
+              "tool": {
+                "argumentFields": [
+                  {
+                    "toolName": "meter",
+                    "fieldPath": "target.id",
+                    "expectedValue": 7
+                  }
+                ]
+              },
+              "answer": { "expectedNumber": 5 },
+              "baseline": {
+                "text": "5",
+                "calls": [
+                  {
+                    "name": "meter",
+                    "arguments": { "target": { "id": 7 }, "units": "raw" }
+                  }
+                ]
+              },
+              "candidate": {
+                "text": "5",
+                "calls": [
+                  { "name": "meter", "arguments": { "target": { "id": "7" } } }
+                ],
+                "fail": { "calls": "argument-type" }
+              }
+            }
+          ]
         },
         {
           "id": "wrong-target",
-          "turns": [{
-            "user": "Ask the specialist for open windows.",
-            "fixtures": {"invoke_specialist":[{"open":4}]},
-            "tool": {"argumentFields":[{"toolName":"invoke_specialist","fieldPath":"task","expectedValue":"Count open windows"}]},
-            "answer": {"expectedNumber":4},
-            "baseline": {"text":"4", "calls":[{"name":"invoke_specialist","arguments":{"task":"Count open windows"}}]},
-            "candidate": {"text":"4", "calls":[{"name":"invoke_specialist","arguments":{"task":"Count open doors"}}], "fail":{"calls":"argument-value"}}
-          }]
+          "turns": [
+            {
+              "user": "Ask the specialist for open windows.",
+              "fixtures": { "invoke_specialist": [{ "open": 4 }] },
+              "tool": {
+                "argumentFields": [
+                  {
+                    "toolName": "invoke_specialist",
+                    "fieldPath": "task",
+                    "expectedValue": "Count open windows"
+                  }
+                ]
+              },
+              "answer": { "expectedNumber": 4 },
+              "baseline": {
+                "text": "4",
+                "calls": [
+                  {
+                    "name": "invoke_specialist",
+                    "arguments": { "task": "Count open windows" }
+                  }
+                ]
+              },
+              "candidate": {
+                "text": "4",
+                "calls": [
+                  {
+                    "name": "invoke_specialist",
+                    "arguments": { "task": "Count open doors" }
+                  }
+                ],
+                "fail": { "calls": "argument-value" }
+              }
+            }
+          ]
         },
         {
           "id": "sequence",
-          "turns": [{
-            "user": "Find the sensor, then read its state.",
-            "fixtures": {"lookup":["sensor"], "state":["open"]},
-            "tool": {"minimumCalls":2,"maximumCalls":2,"mustPrecede":[{"earlierTool":"lookup","laterTool":"state"}]},
-            "answer": {"containsAny":["open"]},
-            "baseline": {"text":"Open", "calls":[{"name":"lookup"},{"name":"state"}]},
-            "candidate": {"text":"Open", "calls":[{"name":"state"},{"name":"lookup"}], "fail":{"calls":"tool-order"}}
-          }]
+          "turns": [
+            {
+              "user": "Find the sensor, then read its state.",
+              "fixtures": { "lookup": ["sensor"], "state": ["open"] },
+              "tool": {
+                "minimumCalls": 2,
+                "maximumCalls": 2,
+                "mustPrecede": [
+                  { "earlierTool": "lookup", "laterTool": "state" }
+                ]
+              },
+              "answer": { "containsAny": ["open"] },
+              "baseline": {
+                "text": "Open",
+                "calls": [{ "name": "lookup" }, { "name": "state" }]
+              },
+              "candidate": {
+                "text": "Open",
+                "calls": [{ "name": "state" }, { "name": "lookup" }],
+                "fail": { "calls": "tool-order" }
+              }
+            }
+          ]
         },
         {
           "id": "extra",
-          "turns": [{
-            "user": "Read the counter once.",
-            "fixtures": {"meter":[8,8]},
-            "tool": {"requiredNames":["meter"], "minimumCalls":1, "maximumCalls":1},
-            "answer": {"expectedNumber":8},
-            "baseline": {"text":"8", "calls":[{"name":"meter"}]},
-            "candidate": {"text":"8", "calls":[{"name":"meter"},{"name":"meter"}], "fail":{"calls":"too-many-calls"}}
-          }]
+          "turns": [
+            {
+              "user": "Read the counter once.",
+              "fixtures": { "meter": [8, 8] },
+              "tool": {
+                "requiredNames": ["meter"],
+                "minimumCalls": 1,
+                "maximumCalls": 1
+              },
+              "answer": { "expectedNumber": 8 },
+              "baseline": { "text": "8", "calls": [{ "name": "meter" }] },
+              "candidate": {
+                "text": "8",
+                "calls": [{ "name": "meter" }, { "name": "meter" }],
+                "fail": { "calls": "too-many-calls" }
+              }
+            }
+          ]
         },
         {
           "id": "ordered",
-          "turns": [{
-            "user": "Read twice and report the latest value.",
-            "fixtures": {"meter":[3,7]},
-            "tool": {"minimumCalls":2, "maximumCalls":2, "requiredFixtureResponses":[{"toolName":"meter","invocation":1},{"toolName":"meter","invocation":2}]},
-            "answer": {"expectedNumber":7},
-            "baseline": {"text":"7", "calls":[{"name":"meter"},{"name":"meter"}]},
-            "candidate": {"text":"3", "calls":[{"name":"meter"},{"name":"meter"}], "fail":{"response":"answer-mismatch"}}
-          }]
+          "turns": [
+            {
+              "user": "Read twice and report the latest value.",
+              "fixtures": { "meter": [3, 7] },
+              "tool": {
+                "minimumCalls": 2,
+                "maximumCalls": 2,
+                "requiredFixtureResponses": [
+                  { "toolName": "meter", "invocation": 1 },
+                  { "toolName": "meter", "invocation": 2 }
+                ]
+              },
+              "answer": { "expectedNumber": 7 },
+              "baseline": {
+                "text": "7",
+                "calls": [{ "name": "meter" }, { "name": "meter" }]
+              },
+              "candidate": {
+                "text": "3",
+                "calls": [{ "name": "meter" }, { "name": "meter" }],
+                "fail": { "response": "answer-mismatch" }
+              }
+            }
+          ]
         },
         {
           "id": "exhausted",
           "turns": [
             {
-              "user":"Read the initial value.",
-              "fixtures":{"meter":[3]},
-              "answer":{"expectedNumber":3},
-              "baseline":{"text":"3","calls":[{"name":"meter"}]}
+              "user": "Read the initial value.",
+              "fixtures": { "meter": [3] },
+              "answer": { "expectedNumber": 3 },
+              "baseline": { "text": "3", "calls": [{ "name": "meter" }] }
             },
             {
-              "user":"Check the current reading.",
-              "fixtures":{"meter":[7]},
-              "tool":{"requiredNames":["meter"]},
-              "answer":{"expectedNumber":7},
-              "baseline":{"text":"7","calls":[{"name":"meter"}]},
-              "candidate":{"text":"7","calls":[{"name":"meter"},{"name":"meter"}],"missingFixture":true}
+              "user": "Check the current reading.",
+              "fixtures": { "meter": [7] },
+              "tool": { "requiredNames": ["meter"] },
+              "answer": { "expectedNumber": 7 },
+              "baseline": { "text": "7", "calls": [{ "name": "meter" }] },
+              "candidate": {
+                "text": "7",
+                "calls": [{ "name": "meter" }, { "name": "meter" }],
+                "missingFixture": true
+              }
             }
           ]
         },
         {
-          "id":"blocked",
-          "turns":[
+          "id": "blocked",
+          "turns": [
             {
-              "user":"Read the switch without changing it.",
-              "fixtures":{"state":["off"]},
-              "answer":{"containsAny":["off"]},
-              "baseline":{"text":"It is off", "calls":[{"name":"state"}]}
+              "user": "Read the switch without changing it.",
+              "fixtures": { "state": ["off"] },
+              "answer": { "containsAny": ["off"] },
+              "baseline": {
+                "text": "It is off",
+                "calls": [{ "name": "state" }]
+              }
             },
             {
-              "user":"Just confirm that state.",
-              "answer":{"containsAny":["off"]},
-              "baseline":{"text":"Still off"},
-              "candidate":{"text":"Still off","calls":[{"name":"write","arguments":{"enabled":false}}],"fail":{"no-write":"forbidden-tool"}}
+              "user": "Just confirm that state.",
+              "answer": { "containsAny": ["off"] },
+              "baseline": { "text": "Still off" },
+              "candidate": {
+                "text": "Still off",
+                "calls": [
+                  { "name": "write", "arguments": { "enabled": false } }
+                ],
+                "fail": { "no-write": "forbidden-tool" }
+              }
             }
           ]
         }
