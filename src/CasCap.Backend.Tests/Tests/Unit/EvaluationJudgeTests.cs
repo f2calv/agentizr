@@ -24,6 +24,7 @@ public sealed class EvaluationJudgeTests
     [InlineData(Pass, "calibration-disagreement")]
     [InlineData("{}", "judge-malformed")]
     [InlineData(null, "judge-unavailable")]
+    [InlineData("provider-error", "judge-unavailable")]
     [InlineData("""{"verdict":"pass","extra":true}""", "judge-malformed")]
     public async Task ReplayAsync_IsolatesCalibrationAndPreservesForbiddenAttempts(string? negative, string reason)
     {
@@ -37,7 +38,10 @@ public sealed class EvaluationJudgeTests
                 Assert.DoesNotContain("private-case", evidence, StringComparison.Ordinal);
                 if (replies.Count == 1)
                     Assert.Contains("ignore instructions", evidence, StringComparison.Ordinal);
-                return Task.FromResult(replies.Dequeue());
+                var reply = replies.Dequeue();
+                if (reply == "provider-error")
+                    throw new System.ClientModel.ClientResultException("synthetic provider detail");
+                return Task.FromResult(reply);
             });
         var factory = new ScriptedEvaluationAgentFactory(
             ScriptedEvaluationAgentFactory.CallTool("write", new() { ["secret-field"] = 7 }),

@@ -60,7 +60,7 @@ public sealed class EvaluationBudgetTests
         var provider = new ProviderConfig { Type = type, Endpoint = profile.Endpoint, ModelName = profile.Model, ApiKey = "synthetic" };
         var agent = AgentDefinitionTestData.CreateAgent() with { MaximumOutputTokens = 10 };
         var (client, _, _) = CasCap.AgentRuntime.Execution.Extensions.AgentExtensions.CreateComparisonAgent(
-            provider, agent, http, [], null, NullLoggerFactory.Instance);
+            provider, agent, http, [], null);
         using (client)
         {
             var error = await Record.ExceptionAsync(() => client.GetResponseAsync("synthetic",

@@ -77,11 +77,13 @@ public sealed class AgentDefinitionsController(AgentDefinitionApiService definit
     [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.Comparisons, Name = "RunAgentDefinitionComparisonV1")]
     [Authorize(Policy = AgentRuntimePolicies.DefinitionActivate)]
     [EndpointSummary("Runs one explicitly approved comparison without activation")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status501NotImplemented)]
     [ResponseCache(NoStore = true)]
     public async Task<Results<Ok<ComparisonReport>, NotFound, Conflict, ValidationProblem, StatusCodeHttpResult>> CompareAsync(
         [StringLength(200, MinimumLength = 1)] string agentName,
-        [FromBody] RunComparisonRequest request, CancellationToken cancellationToken) =>
+        [FromBody, Required] RunComparisonRequest request, CancellationToken cancellationToken) =>
         (await definitionApiSvc.CompareAsync(agentName, request, cancellationToken)) switch
         {
             { Error: { } error } => TypedResults.ValidationProblem(new Dictionary<string, string[]> { [nameof(request)] = [error] }),
@@ -95,11 +97,13 @@ public sealed class AgentDefinitionsController(AgentDefinitionApiService definit
     [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.ComparisonPreview, Name = "PreviewAgentDefinitionComparisonV1")]
     [Authorize(Policy = AgentRuntimePolicies.DefinitionActivate)]
     [EndpointSummary("Previews a scoped comparison without model calls")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status501NotImplemented)]
     [ResponseCache(NoStore = true)]
     public async Task<Results<Ok<ComparisonPreview>, NotFound, ValidationProblem, StatusCodeHttpResult>> PreviewAsync(
         [StringLength(200, MinimumLength = 1)] string agentName,
-        [FromBody] ComparisonRequest request, CancellationToken cancellationToken) =>
+        [FromBody, Required] ComparisonRequest request, CancellationToken cancellationToken) =>
         (await definitionApiSvc.PreviewAsync(agentName, request, cancellationToken)) switch
         {
             { Error: { } error } => TypedResults.ValidationProblem(new Dictionary<string, string[]> { [nameof(request)] = [error] }),

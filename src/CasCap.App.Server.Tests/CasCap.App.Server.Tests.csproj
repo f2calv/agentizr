@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Include="..\..\specs\001-unified-agent-evaluation\examples\comparison.json" Link="examples\comparison.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
     <None Update="appsettings.Tests.json" CopyToOutputDirectory="Always" Condition="Exists('appsettings.Tests.json')" />
     <None Update="appsettings.Tests.Local.json" CopyToOutputDirectory="Always" Condition="Exists('appsettings.Tests.Local.json')" CopyToPublishDirectory="Never" Pack="false" />
   </ItemGroup>
@@ -18,6 +19,7 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+    <PackageReference Include="Swashbuckle.AspNetCore.SwaggerGen" PrivateAssets="all" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="CasCap.Common.Testing" Condition="'$(Configuration)' != 'Debug'" />
   </ItemGroup>

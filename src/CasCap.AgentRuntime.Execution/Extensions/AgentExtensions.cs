@@ -144,9 +144,9 @@ public static partial class AgentExtensions
     /// <summary>Routes comparison attempts, including Azure SDK retries, through the supplied budget guard.</summary>
     public static (IChatClient chatClient, AIAgent agent, string instructions) CreateComparisonAgent(
         ProviderConfig provider, AgentConfig agentConfig, HttpClient httpClient, IEnumerable<AITool> tools,
-        TokenCredential? tokenCredential, ILoggerFactory loggerFactory) =>
+        TokenCredential? tokenCredential) =>
         CreateAgentCore(provider, agentConfig, httpClient, tools, null, null, null, null, null, tokenCredential,
-            false, loggerFactory, null, null, true);
+            false, null, null, null, true);
 
     private static (IChatClient chatClient, AIAgent agent, string instructions) CreateAgentCore(
         ProviderConfig provider, AgentConfig agentConfig, HttpClient? httpClient, IEnumerable<AITool>? tools,

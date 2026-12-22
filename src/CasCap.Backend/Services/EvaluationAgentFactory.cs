@@ -41,7 +41,7 @@ internal sealed class EvaluationAgentFactory(
         try
         {
             var (client, aiAgent, instructions) = AgentExtensions.CreateComparisonAgent(
-                provider, agent, http, tools, credential, loggerFactory);
+                provider, agent, http, tools, credential);
             return new(http, client, aiAgent, instructions);
         }
         catch

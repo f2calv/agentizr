@@ -7,6 +7,6 @@ public record ComparisonRequest(
     [property: JsonRequired] string CandidateVersion,
     [property: JsonRequired] CasePack Pack,
     [property: JsonRequired] ExecutionLimits Limits,
-    int TrialsPerCase = 1,
+    [Range(1, 20)] int TrialsPerCase = 1,
     string? CommonProfile = null,
     IReadOnlyList<string>? AllowedDiscovery = null);

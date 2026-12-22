@@ -140,7 +140,7 @@ internal sealed class EvaluationTrialRunner(
                 var result = await agent.RunAnalysisWithHistoryAsync(definition.Provider, definition.Agent,
                     AgentExtensions.BuildChatMessage(turn.UserMessage),
                     AgentExtensions.BuildChatOptions(definition.Agent, instructions),
-                    session, timeout, cancellationToken, logger, scope, history);
+                    session, timeout, cancellationToken, budget is null ? logger : null, scope, history);
                 history = null;
                 var calls = recorder.ToolCalls;
                 if (legacyResponses is null)

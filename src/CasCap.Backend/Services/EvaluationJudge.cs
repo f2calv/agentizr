@@ -100,7 +100,8 @@ internal sealed class EvaluationJudge(
             return (null, "judge-malformed");
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested
-            && ex is HttpRequestException or TimeoutException or OperationCanceledException)
+            && ex is HttpRequestException or TimeoutException or OperationCanceledException
+                or System.ClientModel.ClientResultException or Azure.RequestFailedException)
         {
             return (null, "judge-unavailable");
         }

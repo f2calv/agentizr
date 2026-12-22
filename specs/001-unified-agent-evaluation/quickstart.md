@@ -1,7 +1,29 @@
 # Quickstart: Unified Agent Evaluation Engine
 
-This guide covers the planned contract. It does not imply that live inference, tests, or paid
-provider calls were run during planning.
+Single questions and comparisons share the trial runner, fixture sandbox and deterministic
+grader. The legacy adapter retains its original thresholds and activation behaviour.
+Comparisons add scoped preview, isolated replay, optional judgement and one redacted report.
+
+## Run the synthetic example
+
+After the prerequisites below, run from the repository root in Ubuntu WSL:
+
+```bash
+dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj \
+  --artifacts-path "$HOME/.cache/agentizr-001/build" \
+  --filter-method CasCap.IntegrationTests.ComparisonReportTests.ExampleAsync_UsesReviewedRoutesAndReturnsOneFixAndOneRegression
+```
+
+The test loads [comparison.json](examples/comparison.json) and publishes `base` and `next`
+only in an in-memory test store. Preview makes no model calls. The simulated baseline answers
+42 twice and the candidate answers 7 twice: `multiply` regresses and `subtract` is fixed.
+The test expects four attempts, no active definition and no report files.
+
+Copy the request into the consumer's own tests. Replace `pack` with versioned synthetic cases,
+turn-local fixtures and checks, update both immutable versions and script matching replies.
+Change the expected classifications and budget to match the new cases. For semantic checks,
+configure independently reviewed positive and negative examples for each pinned rubric.
+Keep application data and domain rules outside this runtime.
 
 ## Prerequisites
 
@@ -139,7 +161,7 @@ Example partial report excerpt when the deadline interrupts the baseline before 
 
 ```json
 {
-  "status": "partial",
+  "status": "timed-out",
   "pairs": [{
     "caseId": "two-reads", "repetition": 1, "matched": true,
     "conditionDifferences": [], "classification": "inconclusive",
@@ -208,6 +230,19 @@ new preview. The offline checks use in-memory HTTP handlers, not provider creden
 6. Cooperative stops return partial results while connected. Disconnecting stops work
    without a recoverable report. Discard local files when review is complete.
 
+For an authenticated typed client, call `client.PreviewComparisonAsync(agentName, request, token)`
+first. Only after separate approval, use new private output paths outside the checkout:
+
+```csharp
+var approval = new RunComparisonRequest(request, preview.PreviewDigest);
+var report = await client.RunComparisonAsync(agentName, approval, token);
+await File.WriteAllTextAsync(jsonPath, JsonSerializer.Serialize(report, JsonSerializerOptions.Web), token);
+await File.WriteAllTextAsync(markdownPath, ComparisonReportFormatter.ToMarkdown(report), token);
+```
+
+Delete only those two files after review with `File.Delete(jsonPath)` and
+`File.Delete(markdownPath)`. Do not save the preview digest or raw exchanges.
+
 ## Evidence limitations
 
 Synthetic scripted evidence verifies replay and grading mechanics; it does not establish provider
@@ -215,3 +250,41 @@ quality, real-world tool correctness, voice behavior, or domain acceptance. Esti
 an invoice. Provider-reported usage may be absent, and cancellation is cooperative: it stops local
 future work but cannot prove a remote provider stopped processing or billing an already-issued
 request. Such evidence is reported as unknown or incomplete, never as zero or a pass.
+
+## Delivery 001 review
+
+For [epic #41](https://github.com/f2calv/agentizr/issues/41), compare the 83-test baseline
+and 89-test compatibility checkpoint with 151 passing offline tests (63 Evaluation,
+39 Backend, 49 server; zero skipped). These are focused selections, not the full solution.
+
+- SC-001/002: legacy activation outcomes held; eight isolated histories per order and
+  tenant, zero inference for rejected inputs, and no activation by comparison.
+- SC-003/004: tool mutations produced specific reasons; 19/20 met 95%, 18/20 did not,
+  and a single forbidden write failed independently.
+- SC-005/006: simulated retries and judging shared ceilings; calibration errors stayed
+  local. The example exposed one fix and one regression. Partial, unmatched and empty
+  evidence stayed distinct in the shared report.
+- Debug built Contracts and Client for .NET 10 and 11 and the host stack for .NET 11.
+  Test-only Swashbuckle checked request bodies, approval, trial bounds, response types and
+  status sets for the four reviewed operations. API Explorer and protocol tests checked
+  authorization and antiforgery. This is not exhaustive JSON Schema validation.
+- Release package resolution, live discovery, paid inference, billing and voice were not
+  exercised. Roll out the server before clients; stop comparison calls before reverting
+  the runtime and client. No migration is needed.
+
+SC-007 pilot measurements:
+
+- Human decisions covered trial limits, calibration and four labels, fixture order,
+  cancellation, pricing, overrides, offline declarations, guarded Azure calls, minimum
+  work and test-only schema generation. Specification, planning and tasks were reviewed
+  separately (`9e22446`, `bd37b8a`, `56b866e`).
+- Workflow elapsed time was 56m38s. Plan review to approval took 23m39s including
+  tooling work; sign-in waiting before the workflow took 3m11s. Pure human review,
+  total idle time and editor processing and usage were not measured separately.
+- CLI planning, tasks and two analyses used 446, 232, 80 and 60 seconds respectively
+  (13m38s total, 265.42 AI credits; approximately 4.48M input including cache and
+  74.1k output tokens). No paid evaluation calls. These are not whole-delivery costs.
+- Analysis found 1 critical, 8 high and 5 medium findings, then 1 high and 1 medium.
+  Corrections included fixture selection and evidence definitions. Implementation rework
+  included contradictory constraints, missing follow-ups, unrun candidates, provider
+  judgement failures and missing generated API metadata.

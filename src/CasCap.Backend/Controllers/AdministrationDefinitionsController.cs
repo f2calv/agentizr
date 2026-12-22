@@ -110,11 +110,13 @@ public sealed class AdministrationDefinitionsController(AdministrationApiService
     /// <inheritdoc cref="AgentDefinitionApiService.CompareAsync"/>
     [HttpPost(AdministrationRoutes.Comparisons, Name = "RunAdministeredAgentDefinitionComparison")]
     [EndpointSummary("Runs an explicitly approved comparison for an assigned application")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status501NotImplemented)]
     [ResponseCache(NoStore = true)]
     public async Task<Results<Ok<ComparisonReport>, NotFound, Conflict, ValidationProblem, StatusCodeHttpResult>> CompareAsync(
         [StringLength(200, MinimumLength = 1)] string agentName,
-        [FromBody] RunComparisonRequest request, CancellationToken cancellationToken) =>
+        [FromBody, Required] RunComparisonRequest request, CancellationToken cancellationToken) =>
         (await administrationApiSvc.Definitions.CompareAsync(agentName, request, cancellationToken)) switch
         {
             { Error: { } error } => TypedResults.ValidationProblem(new Dictionary<string, string[]> { [nameof(request)] = [error] }),
@@ -127,11 +129,13 @@ public sealed class AdministrationDefinitionsController(AdministrationApiService
     /// <inheritdoc cref="AgentDefinitionApiService.PreviewAsync"/>
     [HttpPost(AdministrationRoutes.ComparisonPreview, Name = "PreviewAdministeredAgentDefinitionComparison")]
     [EndpointSummary("Previews a comparison for the assigned app without model calls")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status501NotImplemented)]
     [ResponseCache(NoStore = true)]
     public async Task<Results<Ok<ComparisonPreview>, NotFound, ValidationProblem, StatusCodeHttpResult>> PreviewAsync(
         [StringLength(200, MinimumLength = 1)] string agentName,
-        [FromBody] ComparisonRequest request, CancellationToken cancellationToken) =>
+        [FromBody, Required] ComparisonRequest request, CancellationToken cancellationToken) =>
         (await administrationApiSvc.Definitions.PreviewAsync(agentName, request, cancellationToken)) switch
         {
             { Error: { } error } => TypedResults.ValidationProblem(new Dictionary<string, string[]> { [nameof(request)] = [error] }),
