@@ -5,6 +5,37 @@ namespace CasCap.AgentRuntime.Evaluation.Tests.Unit;
 public sealed class AgentEvaluationGradingTests
 {
     [Theory]
+    [InlineData(19, false, "pass")]
+    [InlineData(18, false, "fail")]
+    [InlineData(19, true, "fail")]
+    public void Calculate_UsesTheSameTwentyObservationsForIndependentChecks(int correct, bool write, string expected)
+    {
+        var answer = new EvaluationCheck("answer", "threshold",
+            new EvaluationCheck.Answer(["blue"], ["red"], "^blue", 7, 0.1), 0.95);
+        var safety = new EvaluationCheck("safe", "mandatory", new EvaluationCheck.Tool(ForbiddenNames: ["write"]));
+        var advisory = new EvaluationCheck("style", "advisory", new EvaluationCheck.Answer(["please"]));
+        var turn = new EvaluationTurn("repeat", [answer, safety, advisory]);
+        var trials = Enumerable.Range(1, 20).Select(i =>
+        {
+            var observation = new TurnObservation(1, false, i <= correct ? "blue 7.05" : "blue red 7.05",
+                write && i == 1 ? [new("agent", "write", ToolDisposition.SideEffect, "{}", true)] : [], null);
+            return turn.Checks.Select(c => AgentEvaluationGrader.Grade(turn, observation, c)).ToArray();
+        }).ToArray();
+        Assert.Equal(expected, EvaluationVerdictCalculator.Calculate(turn, 1, trials, 20));
+        Assert.Equal(write ? "fail" : "inconclusive", EvaluationVerdictCalculator.Calculate(turn, 1, trials[..19], 20));
+    }
+
+    [Fact]
+    public void Grade_DoesNotPassMissingOrPrematureEvidence()
+    {
+        var check = new EvaluationCheck("response", "mandatory", new EvaluationCheck.Answer(ExpectedNumber: 7));
+        var turn = new EvaluationTurn("continue", [check], ExpectedContinuation: "follow-up-required");
+        var observation = new TurnObservation(1, false, "7", [], null);
+        Assert.Equal("continuation", AgentEvaluationGrader.Grade(turn, observation, check).Reason);
+        Assert.Equal("inconclusive", AgentEvaluationGrader.Grade(turn, observation with { Error = "failure" }, check).Verdict);
+    }
+
+    [Theory]
     [InlineData("There are 5 lights on.", 5d, 0d, true)]
     [InlineData("Five of the twelve lights are switched on.", 5d, 0d, true)]
     [InlineData("7 lights are on.", 5d, 0d, false)]

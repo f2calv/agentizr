@@ -29,7 +29,10 @@ public sealed class EvaluationRecorder
             _invocations[tool] = index + 1;
             var values = _responses?.GetValueOrDefault(tool);
             var hit = values is not null && index < values.Length;
-            Add(new(agent, tool, ToolDisposition.Query, arguments, hit));
+            Add(new(agent, tool, ToolDisposition.Query, arguments, hit)
+            {
+                FixtureResponse = hit ? values![index] : null,
+            });
             return hit ? values![index] : JsonSerializer.SerializeToElement(FixtureToolFunction.MissingFixtureResponse);
         }
     }

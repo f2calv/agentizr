@@ -52,7 +52,8 @@ dotnet test --project src/CasCap.AgentRuntime.Evaluation.Tests/CasCap.AgentRunti
   --artifacts-path "$out"
 dotnet test --project src/CasCap.Backend.Tests/CasCap.Backend.Tests.csproj \
   --artifacts-path "$out" --filter-class CasCap.Tests.Unit.AgentDefinitionEvaluatorTests \
-  CasCap.Tests.Unit.EvaluationReplayTests CasCap.Tests.Unit.EvaluationToolBindingTests
+  CasCap.Tests.Unit.EvaluationReplayTests CasCap.Tests.Unit.EvaluationToolBindingTests \
+  CasCap.Tests.Unit.EvaluationJudgeTests
 dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj \
   --artifacts-path "$out" --filter-class CasCap.IntegrationTests.AgentDefinitionAdministrationProtocolTests \
   CasCap.IntegrationTests.AdministrationApiTests
@@ -147,6 +148,19 @@ Example partial report excerpt when the deadline interrupts the baseline before 
   }]
 }
 ```
+
+### Offline grading checkpoint
+
+The Phase 4 selection passed 58 Evaluation, 27 Backend and 41 server tests with no skips.
+Argument paths use dot-separated object properties. Every occurrence must match the specified
+fields without type coercion. Extra fields are ignored. Counts include all attempts in the turn;
+the last earlier call must precede the first later call. Required responses use one-based indices
+per tool. Missing evidence is inconclusive, not a successful match.
+
+Use synthetic conversations only. The scripted judge receives role and text through the current
+turn, not definition metadata, tool calls or fixture records. All four reviewed calibration labels
+exercise the protocol; scripted answers do not measure a real model's judgement. Live judging
+requires the shared request, time and spend limits.
 
 ## Live comparison procedure
 

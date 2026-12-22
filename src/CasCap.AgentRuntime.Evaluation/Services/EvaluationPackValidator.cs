@@ -42,6 +42,9 @@ public static class EvaluationPackValidator
                     if (check is null || !Identifier(check.Id) || !checks.Add(check.Id) || !ValidCheck(check, turn))
                         return $"{position}, check {k + 1}: invalid or contradictory rule.";
                 }
+                var tools = turn.Checks.Select(c => c.Rule).OfType<EvaluationCheck.Tool>().ToArray();
+                if (tools.Length > 0 && !Compatible(tools))
+                    return $"{position}: contradictory tool constraints.";
             }
         }
         return null;
@@ -98,6 +101,46 @@ public static class EvaluationPackValidator
         {
             return false;
         }
+    }
+
+    private static bool Compatible(EvaluationCheck.Tool[] tools)
+    {
+        var comparer = StringComparer.OrdinalIgnoreCase;
+        var forbidden = tools.SelectMany(t => t.ForbiddenNames ?? []).ToHashSet(comparer);
+        var required = new Dictionary<string, int>(comparer);
+        var orders = tools.SelectMany(t => t.MustPrecede ?? []).ToArray();
+        var fields = tools.SelectMany(t => t.ArgumentFields ?? []).ToArray();
+        foreach (var field in fields)
+        {
+            if (field.FieldPath.Split('.').Any(string.IsNullOrWhiteSpace)
+                || fields.Any(other => comparer.Equals(other.ToolName, field.ToolName) && other.FieldPath == field.FieldPath
+                    && !JsonElement.DeepEquals(field.ExpectedValue, other.ExpectedValue)))
+                return false;
+            required[field.ToolName] = 1;
+        }
+        foreach (var name in tools.SelectMany(t => t.RequiredNames ?? []))
+            required[name] = 1;
+        foreach (var order in orders)
+        {
+            required[order.EarlierTool] = 1;
+            required[order.LaterTool] = 1;
+        }
+        foreach (var fixture in tools.SelectMany(t => t.RequiredFixtureResponses ?? []))
+            required[fixture.ToolName] = Math.Max(required.GetValueOrDefault(fixture.ToolName), fixture.Invocation);
+        var maximum = tools.Min(t => t.MaximumCalls) ?? int.MaxValue;
+        var count = required.Values.Sum();
+        if (required.Keys.Any(forbidden.Contains) || count > maximum || tools.Any(t => t.MinimumCalls > maximum
+            || t.AlternativeNames?.All(n => forbidden.Contains(n) || count == maximum && !required.ContainsKey(n)) == true))
+            return false;
+
+        var remaining = orders.Select(o => o.EarlierTool).ToHashSet(comparer);
+        while (remaining.Count > 0)
+        {
+            var blocked = orders.Where(o => remaining.Contains(o.EarlierTool)).Select(o => o.LaterTool).ToHashSet(comparer);
+            if (remaining.RemoveWhere(n => !blocked.Contains(n)) == 0)
+                return false;
+        }
+        return true;
     }
 
     private static bool ValidTool(EvaluationCheck.Tool tool, EvaluationTurn turn)

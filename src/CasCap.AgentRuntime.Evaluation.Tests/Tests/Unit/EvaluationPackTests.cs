@@ -8,6 +8,23 @@ public sealed class EvaluationPackTests
     private static readonly EvaluationCase Case = new("first", [Turn]);
 
     [Fact]
+    public void Validate_RejectsImpossibleCombinationsAcrossChecks()
+    {
+        var first = new EvaluationCheck.Tool(MustPrecede: [new("read", "show")]);
+        foreach (var second in new EvaluationCheck.Tool[]
+        {
+            new(MustPrecede: [new("show", "read")]),
+            new(ForbiddenNames: ["read"]),
+            new(MaximumCalls: 1),
+        })
+        {
+            var turn = Turn with { Checks = [Check with { Rule = first }, new("other", "mandatory", second)] };
+            var pack = new EvaluationPack(1, "sample", "r1", [Case with { Turns = [turn] }]);
+            Assert.Contains("turn 1", EvaluationPackValidator.Validate(pack), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void Validate_RejectsTheWholePackWithoutEchoingTheInvalidCase()
     {
         var second = Case with { Id = "sensitive" };

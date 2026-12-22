@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace CasCap.AgentRuntime.Evaluation.Models;
 
 /// <summary>A tool call made by the model during an evaluation run.</summary>
@@ -10,5 +12,13 @@ public sealed record RecordedToolCall(
     string AgentKey,
     string ToolName,
     ToolDisposition Disposition,
-    string ArgumentsJson,
-    bool FixtureFound);
+    [property: JsonIgnore] string ArgumentsJson,
+    bool FixtureFound)
+{
+    /// <summary>Actual ordered reply for in-memory comparison only.</summary>
+    [JsonIgnore]
+    public JsonElement? FixtureResponse { get; init; }
+
+    /// <inheritdoc/>
+    public override string ToString() => $"{Disposition}, fixture found: {FixtureFound}";
+}

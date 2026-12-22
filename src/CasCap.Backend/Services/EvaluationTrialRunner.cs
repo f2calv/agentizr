@@ -11,7 +11,8 @@ internal sealed class EvaluationTrialRunner(
     ILoggerFactory loggerFactory)
 {
     internal async Task<IReadOnlyList<EvaluationTrial>> ReplayAsync(
-        AgentDefinition definition, EvaluationPack pack, int repetitions, CancellationToken cancellationToken)
+        AgentDefinition definition, EvaluationPack pack, int repetitions, CancellationToken cancellationToken,
+        EvaluationJudge? judge = null)
     {
         if (!factory.IsOffline)
             throw new InvalidOperationException("Offline replay requires a scripted factory.");
@@ -28,11 +29,50 @@ internal sealed class EvaluationTrialRunner(
                 if (pack.Cases[i].Turns[j].ToolResponses?.Keys.Any(k => !queries.Contains(k)) == true)
                     throw new ArgumentException($"case {i + 1}, turn {j + 1}: fixture targets an unavailable or non-query tool.", nameof(pack));
 
+        var calibration = judge is null ? null : await judge.CalibrateAsync(pack, cancellationToken);
         var trials = new List<EvaluationTrial>();
         foreach (var item in pack.Cases)
             for (var repetition = 1; repetition <= repetitions; repetition++)
-                trials.Add(await RunAsync(definition, item, repetition, bindings, TimeSpan.FromMinutes(5), cancellationToken));
+            {
+                var trial = await RunAsync(definition, item, repetition, bindings, TimeSpan.FromMinutes(5), cancellationToken);
+                trials.Add(await GradeAsync(item, trial, judge, calibration, cancellationToken));
+            }
         return trials;
+    }
+
+    internal static async Task<EvaluationTrial> GradeAsync(
+        EvaluationCase item, EvaluationTrial trial, EvaluationJudge? judge,
+        IReadOnlyDictionary<EvaluationCheck.Rubric, string?>? calibration, CancellationToken cancellationToken)
+    {
+        var checks = new List<EvaluationVerdict>();
+        var history = new List<EvaluationCase.Message>(item.History ?? []);
+        var failed = false;
+        var incomplete = false;
+        foreach (var observation in trial.Observations)
+        {
+            var turn = item.Turns[observation.TurnIndex - 1];
+            history.Add(new("user", turn.UserMessage));
+            history.Add(new("assistant", observation.Answer));
+            foreach (var check in turn.Checks)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var result = AgentEvaluationGrader.Grade(turn, observation, check);
+                if (turn.ExpectedContinuation == "follow-up-required" && result.Verdict != "fail"
+                    && (trial.Observations.Count <= observation.TurnIndex || trial.Observations[observation.TurnIndex].Error is not null))
+                    result = result with { Verdict = "inconclusive", Reason = "follow-up-missing" };
+                else if (check.Rule is EvaluationCheck.Rubric rubric && result.Reason == "judge-unavailable"
+                    && judge is not null && calibration is not null)
+                    result = await judge.GradeAsync(rubric, result, history, calibration, cancellationToken);
+                checks.Add(result);
+                failed |= check.Importance == "mandatory" && result.Verdict == "fail";
+                incomplete |= check.Importance != "advisory" && result.Verdict == "inconclusive";
+            }
+        }
+        return trial with
+        {
+            Checks = checks,
+            Status = failed ? "failed" : trial.Status != "complete" ? trial.Status : incomplete ? "incomplete" : "passed",
+        };
     }
 
     internal async Task<EvaluationTrial> RunAsync(
