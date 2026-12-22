@@ -31,13 +31,16 @@ internal sealed class ScriptedEvaluationAgentFactory(params Func<ChatResponse>[]
     /// <summary>Gets the tool names offered to the most recently created agent.</summary>
     public IReadOnlyList<string> OfferedTools { get; private set; } = [];
 
+    internal ReasoningEffort? LastEffort { get; private set; }
+    internal Func<ChatMessage[], ChatResponse>? Respond { get; init; }
+
     /// <inheritdoc/>
     public (AIAgent Agent, string Instructions) Create(ProviderConfig provider, AgentConfig agent, List<AITool> tools)
     {
         OfferedTools = tools.Select(tool => tool.Name).ToArray();
         var requests = new ConcurrentQueue<ChatMessage[]>();
         _scripts.Enqueue(requests);
-        var chatClient = new ScriptedChatClient(responses, requests).AsBuilder().UseFunctionInvocation().Build();
+        var chatClient = new ScriptedChatClient(this, responses, requests).AsBuilder().UseFunctionInvocation().Build();
         var aiAgent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
         {
             Name = agent.Name,
@@ -63,7 +66,8 @@ internal sealed class ScriptedEvaluationAgentFactory(params Func<ChatResponse>[]
         }
     }
 
-    private sealed class ScriptedChatClient(Func<ChatResponse>[] responses, ConcurrentQueue<ChatMessage[]> requests) : IChatClient
+    private sealed class ScriptedChatClient(ScriptedEvaluationAgentFactory owner, Func<ChatResponse>[] responses,
+        ConcurrentQueue<ChatMessage[]> requests) : IChatClient
     {
         private int _index;
 
@@ -71,7 +75,11 @@ internal sealed class ScriptedEvaluationAgentFactory(params Func<ChatResponse>[]
             IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            requests.Enqueue([.. messages]);
+            var history = messages.ToArray();
+            requests.Enqueue(history);
+            owner.LastEffort = options?.Reasoning?.Effort;
+            if (owner.Respond is not null)
+                return Task.FromResult(owner.Respond(history));
             return Task.FromResult(responses[Math.Min(_index++, responses.Length - 1)]());
         }
 

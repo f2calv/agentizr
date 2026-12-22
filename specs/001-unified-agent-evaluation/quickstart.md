@@ -254,8 +254,8 @@ request. Such evidence is reported as unknown or incomplete, never as zero or a 
 ## Delivery 001 review
 
 For [epic #41](https://github.com/f2calv/agentizr/issues/41), compare the 83-test baseline
-and 89-test compatibility checkpoint with 151 passing offline tests (63 Evaluation,
-39 Backend, 49 server; zero skipped). These are focused selections, not the full solution.
+and 89-test compatibility checkpoint with 152 passing offline tests (63 Evaluation,
+40 Backend, 49 server; zero skipped). These are focused selections, not the full solution.
 
 - SC-001/002: legacy activation outcomes held; eight isolated histories per order and
   tenant, zero inference for rejected inputs, and no activation by comparison.
@@ -288,3 +288,6 @@ SC-007 pilot measurements:
   Corrections included fixture selection and evidence definitions. Implementation rework
   included contradictory constraints, missing follow-ups, unrun candidates, provider
   judgement failures and missing generated API metadata.
+- Convergence found three high-priority gaps. Replay now checks context-specific verdicts
+  and premature feedback. A fake deadline during turn two reproduced lost turn-one evidence;
+  the regression check also verifies the approved reasoning effort reaches the chat client.

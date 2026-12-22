@@ -135,11 +135,11 @@ internal sealed class EvaluationTrialRunner(
             var history = item.History?.Select(m => new ChatMessage(new ChatRole(m.Role), m.Content)).ToArray();
             foreach (var turn in item.Turns)
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 recorder.BeginTurn(turn.ToolResponses);
+                cancellationToken.ThrowIfCancellationRequested();
                 var result = await agent.RunAnalysisWithHistoryAsync(definition.Provider, definition.Agent,
                     AgentExtensions.BuildChatMessage(turn.UserMessage),
-                    AgentExtensions.BuildChatOptions(definition.Agent, instructions),
+                    AgentExtensions.BuildChatOptions(definition.Agent, instructions, budget is null ? null : definition.Provider),
                     session, timeout, cancellationToken, budget is null ? logger : null, scope, history);
                 history = null;
                 var calls = recorder.ToolCalls;
@@ -155,7 +155,7 @@ internal sealed class EvaluationTrialRunner(
                     result.OutputText, calls, result.Usage));
             }
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested || budget?.StopReason == "timed-out")
         {
             status = budget?.StopReason ?? (ex switch
             {

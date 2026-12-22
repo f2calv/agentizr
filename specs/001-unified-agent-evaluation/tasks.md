@@ -167,3 +167,9 @@ Complete both US1 branches before tool assertions or budgeting. US3 preview and 
 1. Stop after US1 for the offline MVP: show isolated replay, fixture interception and unchanged legacy activation decisions. This is not approval for live work.
 2. Add US2 review and US3 bounded preview incrementally. Demonstrate each with scripted inputs before joining them at the provider boundary.
 3. Deliver US4 server operations before enabling client calls. Compare both local exports, then complete the full-profile evidence review. No migration, new service, administration screen or activation policy is part of this delivery.
+
+## Phase 8: Convergence
+
+- [X] T059 Verify distinct context-dependent responses, pause/resume and premature grading with actual replay verdicts per US1/AC1–2 and T010 (partial)
+- [X] T060 Retain completed turns and distinguish started trials from unrun work on mid-trial expiry without swallowing disconnects per FR-009 (partial)
+- [X] T061 Apply the approved provider reasoning setting to comparison chat options without changing legacy evaluation per FR-013 (partial)

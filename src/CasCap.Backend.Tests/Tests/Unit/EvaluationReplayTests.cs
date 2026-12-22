@@ -11,20 +11,26 @@ public sealed class EvaluationReplayTests
     private static readonly EvaluationTurn Turn = new("again", [Check]);
     private static readonly string[] Commands = ["repeat", "translate"];
 
+    private static EvaluationTurn Expect(string message, string reply) =>
+        new(message, [Check with { Rule = new EvaluationCheck.Answer([reply], ["mistake"]) }]);
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ReplayAsync_IsolatesTrialsAndSeedsHistoryOnlyOnce(bool reverse)
     {
         var cases = Commands.Select(id => new EvaluationCase(id,
-            [Turn with { UserMessage = "pause", ExpectedContinuation = "follow-up-required" }, Turn],
+            [Expect("pause", "waiting") with { ExpectedContinuation = "follow-up-required" }, Expect("again", id)],
             [new("user", id), new("assistant", "ready")])).ToArray();
         if (reverse)
             Array.Reverse(cases);
         foreach (var tenant in new[] { "first", "second" })
         {
-            var factory = new ScriptedEvaluationAgentFactory(ScriptedEvaluationAgentFactory.Answer("waiting"),
-                ScriptedEvaluationAgentFactory.Answer("ok"));
+            var factory = new ScriptedEvaluationAgentFactory
+            {
+                Respond = history => ScriptedEvaluationAgentFactory.Answer(history.Last(m => m.Role == ChatRole.User).Text == "pause"
+                    ? "waiting" : history.First(m => m.Role == ChatRole.User).Text)(),
+            };
             var runner = new EvaluationTrialRunner(factory, AgentDefinitionEvaluatorTests.CreateBinder(tenant), NullLoggerFactory.Instance);
             foreach (var version in new[] { "v1", "v2" })
             {
@@ -34,7 +40,8 @@ public sealed class EvaluationReplayTests
                 Assert.All(trials, trial =>
                 {
                     Assert.True(trial.Observations[0].AwaitingFollowUp);
-                    Assert.Equal("ok", trial.Observations[1].Answer);
+                    Assert.Equal(trial.CaseId, trial.Observations[1].Answer);
+                    Assert.Equal("passed", trial.Status);
                     Assert.Equal(version, trial.DefinitionVersion);
                 });
             }
@@ -57,9 +64,9 @@ public sealed class EvaluationReplayTests
         var runner = new EvaluationTrialRunner(factory, AgentDefinitionEvaluatorTests.CreateBinder(), NullLoggerFactory.Instance);
         var pack = new EvaluationPack(1, "sample", "r1", [new("retry",
         [
-            Turn with { UserMessage = "I would like", ExpectedContinuation = "follow-up-required" },
-            Turn with { UserMessage = "one" },
-            Turn with { UserMessage = "one" },
+            Expect("I would like", "waiting") with { ExpectedContinuation = "follow-up-required" },
+            Expect("one", "retry"),
+            Expect("one", "retry"),
             Turn with { UserMessage = "two" },
         ])]);
         var trials = await runner.ReplayAsync(AgentDefinitionTestData.CreateDefinition(), pack, 2, TestContext.Current.CancellationToken);
@@ -68,9 +75,18 @@ public sealed class EvaluationReplayTests
             Assert.True(trial.Observations[0].AwaitingFollowUp);
             Assert.Equal(["waiting", "retry", "retry", "ok"], trial.Observations.Select(o => o.Answer));
             Assert.All(trial.Observations, o => Assert.Null(o.Error));
+            Assert.Equal("passed", trial.Status);
         });
         Assert.All(factory.Requests, requests => Assert.Equal(["I would like", "one", "one", "two"],
             requests[^1].Where(m => m.Role == ChatRole.User).Select(m => m.Text)));
+        var premature = new ScriptedEvaluationAgentFactory(ScriptedEvaluationAgentFactory.Answer("waiting: mistake"),
+            ScriptedEvaluationAgentFactory.Answer("retry"), ScriptedEvaluationAgentFactory.Answer("retry"),
+            ScriptedEvaluationAgentFactory.Answer("ok"));
+        var negative = new EvaluationTrialRunner(premature, AgentDefinitionEvaluatorTests.CreateBinder(), NullLoggerFactory.Instance);
+        var failed = Assert.Single(await negative.ReplayAsync(AgentDefinitionTestData.CreateDefinition(), pack, 1,
+            TestContext.Current.CancellationToken));
+        Assert.Equal("failed", failed.Status);
+        Assert.Equal("answer-mismatch", failed.Checks[0].Reason);
     }
 
     [Fact]

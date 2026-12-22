@@ -8,6 +8,31 @@ namespace CasCap.Tests.Unit;
 [Trait("Category", "Agent Runtime")]
 public sealed class EvaluationBudgetTests
 {
+    [Fact]
+    public async Task RunAsync_ExpiryPreservesCompletedTurnAndApprovedSettings()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        using var budget = new EvaluationBudget(3, TimeSpan.FromSeconds(5), 0, clock, token);
+        var factory = new ScriptedEvaluationAgentFactory(ScriptedEvaluationAgentFactory.Answer("ok"), () =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(6));
+            budget.Token.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("Expected deadline.");
+        });
+        var runner = new EvaluationTrialRunner(factory, AgentDefinitionEvaluatorTests.CreateBinder(), NullLoggerFactory.Instance);
+        var definition = AgentDefinitionTestData.CreateDefinition();
+        definition = definition with { Provider = definition.Provider with { ReasoningEffort = ReasoningEffort.Low } };
+        var turn = new EvaluationTurn("question", [new("answer", "mandatory", new EvaluationCheck.Answer(["ok"]))]);
+        var item = new EvaluationCase("timeout", [turn, turn, turn]);
+        var trial = await runner.RunAsync(definition, item, 1, [], TimeSpan.FromSeconds(5), budget.Token, budget: budget);
+        var graded = await EvaluationTrialRunner.GradeAsync(item, trial, null, null, token, budget);
+        Assert.Equal("timed-out", graded.Status);
+        Assert.Equal(["pass", "inconclusive"], graded.Checks.Select(c => c.Verdict));
+        Assert.Equal(2, factory.RequestCount);
+        Assert.Equal(ReasoningEffort.Low, factory.LastEffort);
+    }
+
     private sealed class Clock : TimeProvider
     {
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
