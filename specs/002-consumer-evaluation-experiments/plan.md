@@ -50,6 +50,7 @@ specs/002-consumer-evaluation-experiments/
 ├── research.md
 ├── data-model.md
 ├── quickstart.md
+├── parity-crosswalk.md                 # Evidence added during implementation
 ├── contracts/
 │   └── evaluation-experiments-v1.openapi.yaml
 └── tasks.md

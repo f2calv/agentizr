@@ -40,15 +40,15 @@ After implementation and explicit approval to run tests, use the existing MTP-na
 ```bash
 dotnet test --project src/CasCap.AgentRuntime.Evaluation.Tests/CasCap.AgentRuntime.Evaluation.Tests.csproj \
   --configuration Debug \
-  --filter-class CasCap.Tests.Unit.EvaluationGroupTests CasCap.Tests.Unit.ConsumerParityPackTests
+  --filter-class CasCap.AgentRuntime.Evaluation.Tests.Unit.EvaluationGroupTests CasCap.AgentRuntime.Evaluation.Tests.Unit.ConsumerParityPackTests
 
 dotnet test --project src/CasCap.Backend.Tests/CasCap.Backend.Tests.csproj \
   --configuration Debug \
-  --filter-class CasCap.Tests.Unit.EvaluationExperimentTests CasCap.Tests.Unit.EvaluationBudgetTests
+  --filter-class CasCap.Tests.Unit.ConsumerParityComparisonTests CasCap.Tests.Unit.EvaluationExperimentPlannerTests CasCap.Tests.Unit.EvaluationExperimentTests CasCap.Tests.Unit.EvaluationBudgetTests
 
 dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj \
   --configuration Debug \
-  --filter-class CasCap.IntegrationTests.EvaluationExperimentProtocolTests
+  --filter-class CasCap.IntegrationTests.EvaluationExperimentProtocolTests CasCap.IntegrationTests.ComparisonReportTests
 ```
 
 Use the actual fully qualified test class names established during implementation. Protocol tests must verify machine bearer authorization, app-administrator cookie assignment, antiforgery, approval expiry and unchanged legacy comparison/activation behavior. Do not broaden to live tests or start services without separate approval.
