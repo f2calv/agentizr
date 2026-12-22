@@ -24,6 +24,10 @@ public sealed record EvaluationPreview
     /// <example>{"maxRequests":10,"maxRetries":0,"maxElapsedSeconds":60,"maxAudioUnits":0,"maxEstimatedSpend":1,"currency":"USD"}</example>
     public required EvaluationLimits Budget { get; init; }
 
+    /// <summary>Server-calculated reservation assumptions, excluding endpoint and credential data.</summary>
+    /// <example>["Retries share the request ceiling."]</example>
+    public IReadOnlyList<string> PricingAssumptions { get; init; } = [];
+
     /// <summary>Safe reason codes blocking approval; empty when ready.</summary>
     /// <example>[]</example>
     public required IReadOnlyList<string> UnsupportedReasons { get; init; }

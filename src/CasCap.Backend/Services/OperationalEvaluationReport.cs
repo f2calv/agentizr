@@ -43,6 +43,7 @@ internal static class OperationalEvaluationReport
                 TurnIndex = row.TurnIndex - 1,
                 CheckId = row.CheckId,
                 Mandatory = row.Importance == "mandatory",
+                MinimumPassRate = row.MinimumPassRate ?? 1,
                 Verdict = verdict,
                 ReasonCode = reason ?? verdict,
                 RelativeMilliseconds = elapsed,
@@ -85,7 +86,7 @@ internal static class OperationalEvaluationReport
             InputTokens = usage.Count == 0 ? null : input,
             OutputTokens = usage.Count == 0 ? null : output,
             TotalTokens = usage.Count == 0 ? null : input + output,
-            EstimatedCost = usage.Aggregate((decimal?)0, (sum, charge) => sum + charge.EstimatedCost),
+            EstimatedCost = usage.Count == 0 ? null : usage.Aggregate((decimal?)0, (sum, charge) => sum + charge.EstimatedCost),
             Currency = usage.FirstOrDefault()?.Currency,
         });
     }

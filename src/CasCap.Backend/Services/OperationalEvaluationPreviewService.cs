@@ -117,6 +117,8 @@ internal sealed class OperationalEvaluationPreviewService(
                 MaxRetries = replay is null ? limits.MaxRetries : 0,
             },
             Conditions = Conditions(request, suite, execution),
+            PricingAssumptions = replay is null ? execution.Plan.PricingAssumptions
+                : ["Offline replay uses no billable model calls. Audio includes preparation, input and transcription."],
             UnsupportedReasons = [],
         };
         var retentionDays = request.Retention ? operational.Value.RetentionDays : 0;

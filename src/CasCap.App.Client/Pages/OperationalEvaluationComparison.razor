@@ -79,14 +79,14 @@
         <MudText>Mandatory failures: @run.Checks.Count(check => check.Mandatory && check.Verdict == EvaluationVerdict.Fail)</MudText>
         <MudSimpleTable Dense="true">
             <thead>
-                <tr><th>Case</th><th>Turn</th><th>Check</th><th>Mandatory</th><th>Verdict</th><th>Reason</th><th>Time (ms)</th></tr>
+                <tr><th>Case</th><th>Turn</th><th>Check</th><th>Mandatory</th><th>Minimum pass rate</th><th>Verdict</th><th>Reason</th><th>Time (ms)</th></tr>
             </thead>
             <tbody>
                 @foreach (var check in run.Checks)
                 {
                     <tr @key="check">
                         <td>@check.CaseId</td><td>@check.TurnIndex</td><td>@check.CheckId</td>
-                        <td>@(check.Mandatory ? "Yes" : "No")</td><td>@check.Verdict</td>
+                        <td>@(check.Mandatory ? "Yes" : "No")</td><td>@(check.MinimumPassRate?.ToString("P2") ?? "unknown")</td><td>@check.Verdict</td>
                         <td>@check.ReasonCode</td><td>@(check.RelativeMilliseconds?.ToString() ?? "unknown")</td>
                     </tr>
                 }

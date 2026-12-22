@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using System.Text.Json;
 
 namespace CasCap.IntegrationTests;
 
@@ -11,6 +12,8 @@ public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApp
     internal Func<CancellationToken, Task>? BeforeReplyAsync { get; init; }
     internal Func<int, string> Reply { get; set; } = _ => "42";
     internal bool RequestTool { get; set; }
+    /// <summary>Optional offline response selected by the actual comparison conversation.</summary>
+    internal Func<JsonElement, (bool CallTool, string Text)>? ConversationReply { get; init; }
 
     private sealed class ComparisonTransport(AgentDefinitionAdministrationWebApplicationFactory host) : HttpMessageHandler
     {
@@ -19,14 +22,17 @@ public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApp
             cancellationToken.ThrowIfCancellationRequested();
             if (host.BeforeReplyAsync is not null)
                 await host.BeforeReplyAsync(cancellationToken);
-            var content = host.Reply(++host.ComparisonAttempts);
+            var attempt = ++host.ComparisonAttempts;
+            var (callTool, content) = host.ConversationReply is { } reply
+                ? reply((await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken)).GetProperty("messages"))
+                : (host.RequestTool && attempt == 1, host.Reply(attempt));
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(new
                 {
                     model = "model",
                     created_at = "2026-01-01T00:00:00Z",
-                    message = host.RequestTool && host.ComparisonAttempts == 1
+                    message = callTool
                         ? (object)new
                         {
                             role = "assistant",

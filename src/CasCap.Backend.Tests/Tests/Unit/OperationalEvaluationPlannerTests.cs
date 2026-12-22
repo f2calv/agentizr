@@ -14,6 +14,14 @@ namespace CasCap.Tests.Unit;
 [Trait("Category", "Agent Runtime")]
 public sealed class OperationalEvaluationPlannerTests
 {
+    [Fact]
+    public void Project_NoUsage()
+    {
+        ComparisonReport report = new(1, "source", "sample", "1", "digest", "v1", "v2", [], [], [], [], 0, "partial");
+        var projection = OperationalEvaluationReport.Project(report, 1, 0);
+        Assert.Null(projection.Usage?.EstimatedCost);
+    }
+
     private readonly FakeTimeProvider _clock = new();
     private readonly EphemeralDataProtectionProvider _keys = new();
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -41,6 +49,7 @@ public sealed class OperationalEvaluationPlannerTests
     public async Task Preview_ScriptedChatOrigin()
     {
         var preview = (await Planner(scriptedChat: true).PreviewAsync(Scope, "owner", Request, Token)).Preview!;
+        Assert.Contains(preview.PricingAssumptions, text => text.Contains("per attempt", StringComparison.Ordinal));
         Assert.Equal(EvaluationEvidenceOrigin.Scripted, preview.Conditions.EvidenceOrigin);
         var live = Planner();
         Assert.Equal(EvaluationEvidenceOrigin.LiveText, (await live.PreviewAsync(Scope, "owner", Request, Token)).Preview!.Conditions.EvidenceOrigin);

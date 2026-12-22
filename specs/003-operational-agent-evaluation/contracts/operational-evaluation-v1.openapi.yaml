@@ -881,6 +881,7 @@
           "budget": {
             "$ref": "#/components/schemas/EvaluationLimits"
           },
+          "pricingAssumptions": { "type": "array", "items": { "type": "string" } },
           "unsupportedReasons": {
             "type": "array",
             "items": {
@@ -1184,6 +1185,7 @@
           "reasonCode": {
             "type": "string"
           },
+          "minimumPassRate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
           "relativeMilliseconds": {
             "type": [
               "integer",

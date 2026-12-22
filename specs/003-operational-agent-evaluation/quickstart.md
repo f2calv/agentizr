@@ -165,8 +165,8 @@ with complete reviewed rules to restore enforcement; never rewrite prior decisio
 | Outcome | Check | Status |
 | --- | --- | --- |
 | SC-001 | Assignment denial, scoped PostgreSQL reads/deletes, replay and concurrent completion | Passed for tested routes and stores; no production claim |
-| SC-002 | Lifecycle fixture expects one regression and one improvement; streamed and retained checks agree | Partial: independent consumer answer-key review outstanding |
-| SC-003 | Typed administration lifecycle, component confirmation/cancel, limits and tool isolation | Partial: two consumer packs and browser operator walkthrough outstanding |
+| SC-002 | Pinned tool and conversation verdicts, streamed and retained comparisons, 501-row purge | Partial: independent consumer answer-key review outstanding |
+| SC-003 | Both synthetic packs passed through the typed administration client, limits and tool isolation; component confirmation/cancel passed | Partial: browser operator walkthrough outstanding |
 | SC-004 | Scripted timing, missing recognition, retry and correction fixtures | Partial: consumer-specific recall, translation and control continuity require owner verification; live text/audio unverified |
 | SC-005 | Transactional activation races, rollback, explicit acceptance and policy-free compatibility | Passed in isolated PostgreSQL and HTTP tests |
 | SC-006 | Epic mapping below | Recorded; no live model calls or deployments |

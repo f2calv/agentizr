@@ -4,7 +4,7 @@ using System.Data.Common;
 
 namespace CasCap.Services;
 
-/// <summary>Reconcile one bounded batch on startup and at each UTC quarter hour without overlapping passes.</summary>
+/// <summary>Reconcile bounded batches on startup and at each UTC quarter hour without overlapping passes.</summary>
 internal sealed partial class EvaluationEvidenceMaintenanceService(
     ILogger<EvaluationEvidenceMaintenanceService> logger,
     TimeProvider timeProvider,

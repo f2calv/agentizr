@@ -61,6 +61,7 @@ internal static class EvaluationRedaction
         var selected = conditions.SelectedCaseIds.ToHashSet(StringComparer.Ordinal);
         return projection.Checks is not null && projection.Pairs is not null
             && projection.Checks.All(x => x is not null && selected.Contains(x.CaseId) && Id(x.CheckId)
+                && x.MinimumPassRate is null or (>= 0 and <= 1)
                 && Id(x.ReasonCode) && x.RelativeMilliseconds is not < 0 && x.TurnIndex is not < 0
                 && x.Verdict is Verdict.Pass or Verdict.Fail or Verdict.Inconclusive or Verdict.Unavailable or Verdict.Unrun)
             && projection.Pairs.All(x => x is not null && selected.Contains(x.CaseId) && Optional(x.CheckId)

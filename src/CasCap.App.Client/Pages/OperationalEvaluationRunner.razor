@@ -103,6 +103,10 @@
         {
             <MudText Typo="Typo.h5" HtmlTag="h2">Preview</MudText>
             <EvaluationConditionsPanel Conditions="preview.Conditions" Limits="preview.Budget" />
+            @foreach (var assumption in preview.PricingAssumptions.Distinct(StringComparer.Ordinal))
+            {
+                <MudText @key="assumption">@assumption</MudText>
+            }
             @if (Approved)
             {
                 <MudText>

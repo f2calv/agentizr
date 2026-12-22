@@ -222,3 +222,9 @@ No separate setup changes are required: all planned projects and runtime boundar
 - Apply EF migrations externally; do not migrate on application startup.
 - Validate PostgreSQL semantics for retention and activation concurrency. Validate SQLite parity if the EF provider family or shared persistence mapping changes.
 - Keep scripted, live-text, and live-audio acceptance distinct. Tests, live provider calls, migration application, and deployment require their separately applicable approvals.
+
+## Phase 9: Convergence
+
+- [X] T054 Exercise approved tool and conversation suites with pinned expected outcomes through retained administration, policy rejection and separate activation per US5/AC1 and SC-002–003 (partial)
+- [X] T055 Expose redacted pricing assumptions and check thresholds and preserve absent usage costs as unknown per FR-007 and FR-009 (partial)
+- [X] T056 Drain interrupted and expired evidence backlogs in cancellable bounded batches and verify a multi-batch pass per FR-002 (partial)

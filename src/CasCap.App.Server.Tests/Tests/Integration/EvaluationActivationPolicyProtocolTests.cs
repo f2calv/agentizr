@@ -66,6 +66,9 @@ public sealed class EvaluationActivationPolicyProtocolTests(PostgreSqlFixture fi
 internal sealed class EvaluationPolicyHost(PostgreSqlFixture fixture, params EvaluationActivationPolicyConfig[] policies)
     : AdministrationSignInWebApplicationFactory
 {
+    /// <summary>Optional complete catalog of approved synthetic suites.</summary>
+    internal ApprovedEvaluationSuite[]? Suites { get; init; }
+
     protected override IHost CreateHost(IHostBuilder builder)
     {
         const string connection = "CasCap__DatabaseConfig__ConnectionString";
@@ -92,7 +95,12 @@ internal sealed class EvaluationPolicyHost(PostgreSqlFixture fixture, params Eva
         {
             CasCap = new
             {
-                OperationalEvaluationOptions = new { HistoryEnabled = true, ActivationPolicies = policies },
+                OperationalEvaluationOptions = new
+                {
+                    HistoryEnabled = true,
+                    ActivationPolicies = policies,
+                    Suites = Suites is null ? null : JsonSerializer.Serialize(Suites, JsonSerializerOptions.Web),
+                },
             },
         }))));
         builder.ConfigureTestServices(services =>

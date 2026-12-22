@@ -185,7 +185,17 @@ internal sealed class PostgresEvaluationEvidenceStore(
         await using var db = await dbContextFactory.CreateDbContextAsync(token);
         var now = timeProvider.GetUtcNow();
         var stale = now.AddMinutes(-5);
-        await db.Database.ExecuteSqlAsync($"""
+        async Task DrainAsync(FormattableString batch)
+        {
+            int affected;
+            do
+            {
+                token.ThrowIfCancellationRequested();
+                affected = await db.Database.ExecuteSqlAsync(batch, token);
+            } while (affected == BatchSize);
+        }
+
+        await DrainAsync($"""
             UPDATE agent_runtime.evaluation_runs SET terminal_at_utc = {now}, updated_at_utc = {now},
                 execution_status = 'interrupted', retention_status = 'failed'
             WHERE ctid IN (
@@ -193,21 +203,21 @@ internal sealed class PostgresEvaluationEvidenceStore(
                 WHERE terminal_at_utc IS NULL AND deleted_at_utc IS NULL AND retention_status = 'pending'
                   AND execution_deadline_utc <= {stale} AND expires_at_utc > GREATEST({now}, statement_timestamp())
                 ORDER BY execution_deadline_utc LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
-            """, token);
-        await db.Database.ExecuteSqlAsync($"""
+            """);
+        await DrainAsync($"""
             DELETE FROM agent_runtime.evaluation_runs WHERE ctid IN (
                 SELECT ctid FROM agent_runtime.evaluation_runs
                 WHERE deleted_at_utc IS NOT NULL OR expires_at_utc <= LEAST({now}, statement_timestamp())
                 ORDER BY COALESCE(deleted_at_utc, expires_at_utc) LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
-            """, token);
-        await db.Database.ExecuteSqlAsync($"""
+            """);
+        await DrainAsync($"""
             DELETE FROM agent_runtime.evaluation_approval_claims WHERE acceptance_sequence IN (
                 SELECT acceptance_sequence FROM agent_runtime.evaluation_approval_claims
                 WHERE approval_expires_at_utc <= LEAST({now}, statement_timestamp())
                   AND execution_deadline_utc <= LEAST({now}, statement_timestamp())
                 ORDER BY approval_expires_at_utc LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
-            """, token);
-        await db.Database.ExecuteSqlAsync($"""
+            """);
+        await DrainAsync($"""
             DELETE FROM agent_runtime.evaluation_attempt_barriers WHERE ctid IN (
                 SELECT b.ctid FROM agent_runtime.evaluation_attempt_barriers b
                 WHERE NOT EXISTS (SELECT 1 FROM agent_runtime.evaluation_approval_claims c
@@ -222,7 +232,7 @@ internal sealed class PostgresEvaluationEvidenceStore(
                         AND e.suite_revision = b.suite_revision AND e.modality = b.modality
                         AND e.conditions_digest = b.conditions_digest)))
                 ORDER BY b.acceptance_sequence LIMIT {BatchSize} FOR UPDATE OF b SKIP LOCKED)
-            """, token);
+            """);
     }
 
     /// <summary>Serialize policy projection, evidence admission and withdrawal with pointer updates.</summary>

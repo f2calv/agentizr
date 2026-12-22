@@ -29,6 +29,11 @@ public sealed record EvaluationCheckSummary
     /// <example>observed</example>
     public required string ReasonCode { get; init; }
 
+    /// <summary>Required fraction of planned trials; unknown for older evidence.</summary>
+    /// <example>0.95</example>
+    [Range(0d, 1d)]
+    public double? MinimumPassRate { get; init; }
+
     /// <summary>Observed event offset in milliseconds, unknown when unavailable.</summary>
     /// <example>150</example>
     [Range(typeof(long), "0", "9223372036854775807")]

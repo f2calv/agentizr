@@ -11,6 +11,25 @@ namespace CasCap.Tests.Integration;
 public sealed class EvaluationEvidenceMaintenanceTests(PostgreSqlFixture fixture) : IClassFixture<PostgreSqlFixture>
 {
     [Fact]
+    public async Task MaintainAsync_DrainsBacklog()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var clock = TimeProvider.System;
+        var scope = new EvaluationScope("sample", "sample", "backlog");
+        var store = new PostgresEvaluationEvidenceStore(clock, fixture.DbContextFactory);
+        var service = new EvaluationEvidenceService(Options.Create(new OperationalEvaluationOptions { HistoryEnabled = true }), clock, store);
+        for (var i = 0; i < 501; i++)
+        {
+            var run = await service.AcceptAsync(scope, "owner", Preview(clock), EvaluationSelectionKind.Full, true, token);
+            Assert.True(await service.DeleteAsync(scope, run!.RunId, token));
+        }
+        await using var db = await fixture.DbContextFactory.CreateDbContextAsync(token);
+        Assert.Equal(501, await db.EvaluationRuns.CountAsync(r => r.AgentName == "backlog", token));
+        await store.MaintainAsync(token);
+        Assert.False(await db.EvaluationRuns.AnyAsync(r => r.AgentName == "backlog", token));
+    }
+
+    [Fact]
     public async Task MaintainAsync_RecoveryBoundary()
     {
         var token = TestContext.Current.CancellationToken;
