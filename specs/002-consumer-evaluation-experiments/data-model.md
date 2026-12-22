@@ -79,7 +79,11 @@ A trial remains one case repetition against one resolved cell, with fresh state 
 | `reportVersion`, `sourceRevision` | Integer and string | Versioned machine-readable report and runtime source identity. |
 | `packId`, `packRevision`, `packDigest` | Strings | Pin caller identity and canonical pack content. |
 | `factor`, `cells` | Declared factor and resolved cells | Report the intended factor and every effective condition; identify bundled profiles honestly. |
-| `pairs` | Cell-specific case/repetition pairs | Match only equivalent cases and repetitions. Report fixes, regressions, unchanged, inconclusive and unmatched; do not infer a winner from incomplete or confounded evidence. |
+| `effectiveOutputTokens`, `profileOutputTokenLimit` | Positive integers per resolved preview/report cell | Show the applied limit separately from the configured ceiling. |
+| `pairs` | Cell-specific case/repetition pairs | A missing reference is unmatched, not a condition difference. An unrun candidate with a present reference and matching conditions is inconclusive. |
+| `pairCounts` | One row per alternative | Matched plus unmatched equals planned slots. Fixes, regressions, unchanged and inconclusive partition matched slots. |
+| `intervalNote` | Interpretation of Wilson bounds | Only observed passes and failures contribute. Zero observations have no interval. |
+| `groups` | Group IDs, rules and member case/check IDs | Omit free-form names. Reconstruct decisions from each cell's summaries. |
 | `checkSummaries` | Per-cell, per-case/check totals | Include planned, observed, unresolved, unrun, mandatory violations, verdict, and uncertainty when meaningful. |
 | `groupResults` | Per-cell group results | Include planned distinct cases, numerator, denominator and unresolved counts. Groups do not pool across variants. |
 | `usageAndCost` | Nullable usage and estimated charge per cell plus shared charges | Unknown is null, not zero. Separate shared calibration/judging costs from attributable cell charges. |

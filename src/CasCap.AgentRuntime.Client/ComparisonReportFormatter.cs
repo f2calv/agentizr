@@ -24,6 +24,17 @@ public static class ComparisonReportFormatter
             Row(cell.Id, cell.PlannedTrials, cell.ElapsedMilliseconds, c.Revision, c.Provider, c.Model, c.ModelRevision,
                 c.CommonProfile, c.ToolSurfaceDigest, c.SettingsDigest, c.Modality, c.GraderRevision, string.Join(", ", c.RubricRevisions));
         }
+        text.AppendLine().AppendLine("## Output tokens").AppendLine();
+        Row("Cell", "Effective limit", "Profile ceiling");
+        text.AppendLine("|---|---|---|");
+        foreach (var cell in report.Cells)
+            Row(cell.Id, cell.EffectiveOutputTokens, cell.ProfileOutputTokenLimit);
+        text.AppendLine().AppendLine("## Pair counts").AppendLine();
+        Row("Alternative", "Matched", "Unmatched", "Inconclusive within matched", "Fixes", "Regressions", "Unchanged");
+        text.AppendLine("|---|---|---|---|---|---|---|");
+        foreach (var counts in report.PairCounts)
+            Row(counts.AlternativeId, counts.Matched, counts.Unmatched, counts.Inconclusive,
+                counts.Fixes, counts.Regressions, counts.Unchanged);
         text.AppendLine().AppendLine("## Pairs").AppendLine();
         Row("Alternative", "Case", "Trial", "Reference", "ms", "Candidate", "ms", "Matched", "Change", "Differences");
         text.AppendLine("|---|---|---|---|---|---|---|---|---|---|");
@@ -43,6 +54,14 @@ public static class ComparisonReportFormatter
         }
         foreach (var cell in report.Cells)
             Summaries(text, cell.CheckSummaries, $"Behaviour summaries: {Cell(cell.Id)}");
+        text.AppendLine().AppendLine(report.IntervalNote);
+        text.AppendLine().AppendLine("## Group rules").AppendLine();
+        Row("Group", "Minimum rate or rule", "Case", "Check");
+        text.AppendLine("|---|---|---|---|");
+        foreach (var group in report.Groups)
+            foreach (var member in group.Members)
+                Row(group.Id, group.Rule.ZeroTolerance == true ? "zero tolerance" : group.Rule.MinimumPassRate,
+                    member.CaseId, member.CheckId);
         text.AppendLine().AppendLine("## Groups").AppendLine();
         Row("Cell", "Group", "Pass/planned", "Fail", "Unresolved", "Verdict");
         text.AppendLine("|---|---|---|---|---|---|");

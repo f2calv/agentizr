@@ -374,6 +374,12 @@ components:
                 type: string
               maximumCostPerRequest:
                 type: number
+              effectiveOutputTokens:
+                type: integer
+                minimum: 1
+              profileOutputTokenLimit:
+                type: integer
+                minimum: 1
               confoundingDifferences:
                 type: array
                 items:
@@ -433,6 +439,9 @@ components:
         - factor
         - cells
         - pairs
+        - pairCounts
+        - intervalNote
+        - groups
         - groupResults
         - usageAndCost
         - totals
@@ -461,6 +470,8 @@ components:
               - id
               - conditions
               - checkSummaries
+              - effectiveOutputTokens
+              - profileOutputTokenLimit
               - elapsedMilliseconds
               - plannedTrials
             properties:
@@ -472,6 +483,8 @@ components:
                 type: integer
               plannedTrials:
                 type: integer
+              effectiveOutputTokens: {type: integer, minimum: 1}
+              profileOutputTokenLimit: {type: integer, minimum: 1}
               checkSummaries:
                 type: array
                 items:
@@ -487,6 +500,37 @@ components:
                 properties:
                   alternativeId:
                     type: string
+        pairCounts:
+          type: array
+          description: One row per alternative. Inconclusive slots are included in matched, not added to it.
+          items:
+            type: object
+            required: [alternativeId, matched, unmatched, inconclusive, fixes, regressions, unchanged]
+            properties:
+              alternativeId: {type: string}
+              matched: {type: integer, minimum: 0}
+              unmatched: {type: integer, minimum: 0}
+              inconclusive: {type: integer, minimum: 0}
+              fixes: {type: integer, minimum: 0}
+              regressions: {type: integer, minimum: 0}
+              unchanged: {type: integer, minimum: 0}
+        intervalNote:
+          type: string
+          description: Why zero observations have no Wilson interval.
+        groups:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, members, rule]
+            properties:
+              id:
+                $ref: "#/components/schemas/BehaviorGroup/properties/id"
+              members:
+                $ref: "#/components/schemas/BehaviorGroup/properties/members"
+              rule:
+                $ref: "#/components/schemas/BehaviorGroup/properties/rule"
         groupResults:
           type: array
           description: Per-cell outcomes with distinct-case numerator, planned denominator and unresolved count.

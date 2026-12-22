@@ -153,3 +153,10 @@ Task T015: Add HTTP authorization and approval protocol tests.
 - Every user-story task uses its story label; setup/foundational/polish tasks do not.
 - Tasks cite constrained fields in `data-model.md` rather than duplicating their unchanged rules here.
 - Offline scripted evidence does not establish live-provider reliability, domain acceptance, billing, or delegated execution.
+
+## Phase 6: Convergence
+
+- [X] T028 Prevent `EvaluationReportBuilder.BuildExperiment` from marking a pair matched when its reference observation is absent. Preserve planned slots, distinguish a missing reference from an unrun candidate and keep condition differences separate. Verify cancellation before the first trial and a partially completed reference in JSON and Markdown per FR-011 and the missing-reference edge case (contradicts)
+- [X] T029 Capture available input and output token counts from `EvaluationJudge` responses during calibration and grading. Carry them through shared execution to the single judge charge and whole-run totals without retaining content. Verify known and partially unknown usage across multiple alternatives in both formats per FR-012 and SC-006 (partial)
+- [X] T030 Expose effective output-token limits separately from profile ceilings in experiment previews and both report forms. Include the selected group rules and case/check membership so verdicts can be reconstructed. Verify arbitrary cell IDs, distinct limits under one cap and independent groups without exposing raw prompts, arguments or replacement wording or changing the legacy comparison wire shape per FR-009, FR-012 and SC-006 (partial)
+- [X] T031 Derive paired counts per alternative from canonical experiment rows, distinguishing matched, unmatched and inconclusive evidence without counting the reference as extra work. Show equivalent counts and explain absent intervals for zero observations in both formats. Extend `ComparisonReportTests` with mixed complete, confounded and unrun cases per FR-012 and T024 (partial)

@@ -185,7 +185,8 @@ internal sealed partial class EvaluationComparisonPlanner
                 var differences = i > 0 && cells[0].Supported && request.Factor.Kind == ExperimentFactor.Revision
                     ? Differences(work.Revisions[0], revision, work.Conditions[0], condition) : [];
                 cells.Add(new(id, true, definition.Version, planned, [], differences, condition,
-                    revision.Profile.PricingRevision, revision.Profile.MaximumCost));
+                    revision.Profile.PricingRevision, revision.Profile.MaximumCost,
+                    revision.Definition.Agent.MaximumOutputTokens, revision.Profile.MaximumOutputTokens));
             }
             catch (Exception ex) when (ex is NotSupportedException or HttpRequestException or InvalidOperationException)
             {

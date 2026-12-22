@@ -183,7 +183,7 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
             while (resolved.Plan.Conditions.Any(c => c.Revision == label))
                 label += "-shared";
             shared = new(label, judgeProfile.Type.ToString(), budget.ReservedSpend - cells.Sum(c => c.Cost),
-                judgeProfile.PricingRevision);
+                judgeProfile.PricingRevision, judge?.Tokens?.Input, judge?.Tokens?.Output);
         }
         while (cells.Count < resolved.Revisions.Count)
             cells.Add(new([], 0, 0, Started: false));

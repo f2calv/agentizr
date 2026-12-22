@@ -16,9 +16,9 @@ public sealed class EvaluationExperimentTests
         var pack = new EvaluationPack(1, "sample", "1", [new("case", [new("question",
             [new("answer", "mandatory", new EvaluationCheck.Answer(["secret-text"]))])])]);
         var preview = new ExperimentPreview(true, [
-            new("reference", true, "same", 1, [], [], condition),
-            new("short", true, "same", 1, [], [], condition with { SettingsDigest = "other" }),
-            new("different", true, "same", 1, [], ["model"], condition with { Model = "different" })],
+            new("reference", true, "same", 1, [], [], condition, EffectiveOutputTokens: 512, ProfileOutputTokenLimit: 512),
+            new("short", true, "same", 1, [], [], condition with { SettingsDigest = "other" }, EffectiveOutputTokens: 128, ProfileOutputTokenLimit: 512),
+            new("different", true, "same", 1, [], ["model"], condition with { Model = "different" }, EffectiveOutputTokens: 256, ProfileOutputTokenLimit: 512)],
             new(4, 30, 4, "USD", 3, 3, []));
         static EvaluationTrial Trial(string status) => new("case", 1, "same",
             [new(1, false, "secret-text", [], null)], status, TimeSpan.Zero)

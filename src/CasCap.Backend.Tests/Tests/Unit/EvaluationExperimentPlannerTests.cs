@@ -81,6 +81,8 @@ public sealed class EvaluationExperimentPlannerTests
         var result = await ResolveAsync(request);
         var execution = result.Execution!;
         Assert.Equal([512, 128, 256], execution.Revisions.Select(r => r.Definition.Agent.MaximumOutputTokens));
+        Assert.Equal([512, 128, 256], result.Preview.Cells.Select(c => c.EffectiveOutputTokens));
+        Assert.All(result.Preview.Cells, c => Assert.Equal(512, c.ProfileOutputTokenLimit));
         Assert.All(execution.Revisions, r => Assert.Equal("v1", r.Definition.Version));
         Assert.All(result.Preview.Cells, c => Assert.Empty(c.ConfoundingDifferences));
         Assert.Equal(6, result.Preview.BudgetPlan.MinimumRequests);

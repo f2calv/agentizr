@@ -21,6 +21,40 @@ public sealed class ComparisonReportTests
         [new("first", JsonSerializer.SerializeToElement(100)), new("second", JsonSerializer.SerializeToElement(200))],
         new(3, 30, 0, "USD"));
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Experiment_CancelledReferencePreservesSlots(int completed)
+    {
+        var condition = new ComparisonPreview.Condition("base", "edge", "chat", null, "tools", "1", "settings", "text", "1", []);
+        var preview = new ExperimentPreview(true, [
+            new("reference", true, "base", 2, [], [], condition, EffectiveOutputTokens: 512, ProfileOutputTokenLimit: 512),
+            new("short", true, "base", 2, [], [], condition with { SettingsDigest = "short" }, EffectiveOutputTokens: 100, ProfileOutputTokenLimit: 512)],
+            new(4, 30, 0, "USD", 4, 0, []));
+        var pack = new EvaluationPack(1, "sample", "1", [new("case", [new("question",
+            [new("answer", "mandatory", new EvaluationCheck.Answer(["yes"]))])])]);
+        var trial = new EvaluationTrial("case", 1, "base", [new(1, false, "yes", [], null)], "passed", TimeSpan.Zero)
+        {
+            Checks = [new(1, "answer", "pass", "matched")],
+        };
+        var report = EvaluationReportBuilder.BuildExperiment(pack, preview, Experiment().Factor, [],
+            new("source", "digest", 2, "cancelled", TimeSpan.Zero, completed,
+                [new(completed == 0 ? [] : [trial], 0, 0), new([], 0, 0)], null));
+        Assert.Equal(2, report.Pairs.Count);
+        Assert.All(report.Pairs, pair => Assert.Empty(pair.ConditionDifferences));
+        Assert.False(report.Pairs[1].Matched);
+        Assert.Equal("unmatched", report.Pairs[1].Classification);
+        Assert.Equal(completed == 1 ? "inconclusive" : "unmatched", report.Pairs[0].Classification);
+        var json = JsonSerializer.SerializeToElement(report, JsonSerializerOptions.Web);
+        var counts = json.GetProperty("pairCounts")[0];
+        Assert.Equal(completed, counts.GetProperty("matched").GetInt32());
+        Assert.Equal(2 - completed, counts.GetProperty("unmatched").GetInt32());
+        Assert.Equal(completed, counts.GetProperty("inconclusive").GetInt32());
+        var markdown = ComparisonReportFormatter.ToMarkdown(report);
+        Assert.Contains($"| short | {completed} | {2 - completed} | {completed} |", markdown, StringComparison.Ordinal);
+        Assert.Contains(json.GetProperty("intervalNote").GetString()!, markdown, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Experiment_CalibratesOnceAndChargesEveryJudgement()
     {
@@ -67,7 +101,13 @@ public sealed class ComparisonReportTests
             .ExecuteExperimentAsync("compare", false, new(request, preview.Preview.PreviewDigest!), token);
         var report = Assert.IsType<ExperimentReport>(run.Report);
         Assert.Equal(8, factory.ComparisonAttempts);
-        Assert.Equal(5m, Assert.Single(report.UsageAndCost, c => c.CellId is null).Usage.EstimatedCost);
+        var shared = Assert.Single(report.UsageAndCost, c => c.CellId is null).Usage;
+        Assert.Equal(5m, shared.EstimatedCost);
+        Assert.Equal(15L, shared.InputTokens);
+        Assert.Equal(5L, shared.OutputTokens);
+        Assert.Equal(24L, report.Totals.InputTokens);
+        Assert.Equal(8L, report.Totals.OutputTokens);
+        Assert.Contains("| 15 | 5 | 5 | USD |", ComparisonReportFormatter.ToMarkdown(report), StringComparison.Ordinal);
         Assert.Equal(5m, report.Totals.EstimatedCost);
         Assert.Equal(["regression", "unchanged"], report.Pairs.Select(p => p.Classification));
     }
@@ -133,7 +173,11 @@ public sealed class ComparisonReportTests
         using var http = host.CreateClient();
         var token = TestContext.Current.CancellationToken;
         await new AgentDefinitionAdminClient(http).PublishAsync("compare", AgentDefinitionTestData.CreatePublishRequest("base", "model"), token);
-        var request = Experiment();
+        var request = Experiment() with
+        {
+            Groups = [new("quality", "private-marker", [new("case", "answer")], new(0.95)),
+                new("strict", "Independent", [new("case", "answer")], new(ZeroTolerance: true))],
+        };
         using var scope = host.Services.CreateScope();
         var preview = await scope.ServiceProvider.GetRequiredService<EvaluationPreviewService>()
             .PreviewExperimentAsync("compare", false, request, token);
@@ -146,13 +190,22 @@ public sealed class ComparisonReportTests
         Assert.Equal(expected, report.Status);
         Assert.Equal(attempts, host.ComparisonAttempts);
         Assert.Equal(attempts, report.Totals.Requests);
-        Assert.Equal(3, report.GroupResults.Count);
+        Assert.Equal(6, report.GroupResults.Count);
+        Assert.Equal([512, 100, 200], report.Cells.Select(c => c.EffectiveOutputTokens));
+        Assert.All(report.Cells, c => Assert.Equal(512, c.ProfileOutputTokenLimit));
         Assert.Equal(2, report.Pairs.Count);
         if (cancel || toolLoop)
             Assert.Equal("unrun", report.Pairs[1].Candidate.Status);
         else
             Assert.Equal(["regression", "unchanged"], report.Pairs.Select(p => p.Classification));
         var markdown = ComparisonReportFormatter.ToMarkdown(report);
+        Assert.Contains("| first | 100 | 512 |", markdown, StringComparison.Ordinal);
+        Assert.Contains("| quality | 0.95 | case | answer |", markdown, StringComparison.Ordinal);
+        Assert.Contains("| strict | zero tolerance | case | answer |", markdown, StringComparison.Ordinal);
+        var groups = JsonSerializer.SerializeToElement(report, JsonSerializerOptions.Web).GetProperty("groups");
+        Assert.Equal(0.95, groups[0].GetProperty("rule").GetProperty("minimumPassRate").GetDouble());
+        Assert.True(groups[1].GetProperty("rule").GetProperty("zeroTolerance").GetBoolean());
+        Assert.Equal("answer", groups[0].GetProperty("members")[0].GetProperty("checkId").GetString());
         foreach (var output in new[] { markdown, JsonSerializer.Serialize(report, JsonSerializerOptions.Web) })
         {
             Assert.DoesNotContain("private-marker", output, StringComparison.Ordinal);
@@ -324,9 +377,9 @@ public sealed class ComparisonReportTests
     {
         var before = new ComparisonPreview.Condition("base", "edge", "chat", null, "tools", "1", "settings", "text", "1", []);
         var preview = new ExperimentPreview(true, [
-            new("reference", true, "base", 1, [], [], before),
-            new("revised", true, "next", 1, [], [], before with { Revision = "next" }),
-            new("other", true, "third", 1, [], ["model"], before with { Revision = "third", Model = "other-model" })],
+            new("reference", true, "base", 1, [], [], before, EffectiveOutputTokens: 128, ProfileOutputTokenLimit: 512),
+            new("revised", true, "next", 1, [], [], before with { Revision = "next" }, EffectiveOutputTokens: 128, ProfileOutputTokenLimit: 512),
+            new("other", true, "third", 1, [], ["model"], before with { Revision = "third", Model = "other-model" }, EffectiveOutputTokens: 128, ProfileOutputTokenLimit: 512)],
             new(7, 30, 10, "USD", 3, 3, []));
         var pack = new EvaluationPack(1, "sample", "1", [new("case", [new("private-marker",
             [new("answer", "mandatory", new EvaluationCheck.Answer(["private-marker"]))])])]);
@@ -338,11 +391,18 @@ public sealed class ComparisonReportTests
         var report = EvaluationReportBuilder.BuildExperiment(pack, preview, new(ExperimentFactor.Revision), [],
             new("source", "digest", 1, "complete", TimeSpan.Zero, 7,
                 [new([Trial("base", false)], 1, 10), new([Trial("next", true)], 2, 20), new([Trial("third", true)], 3, 30)],
-                new("judge", "edge", 4, "pricing")));
+                new("judge", "edge", 4, "pricing", 12, null)));
+        Assert.Equal(1, report.PairCounts[0].Fixes);
+        Assert.Equal(1, report.PairCounts[1].Unmatched);
+        var shared = JsonSerializer.SerializeToElement(report, JsonSerializerOptions.Web).GetProperty("usageAndCost")[3].GetProperty("usage");
+        Assert.Equal(12, shared.GetProperty("inputTokens").GetInt32());
+        Assert.Equal(JsonValueKind.Null, shared.GetProperty("outputTokens").ValueKind);
+        Assert.Null(report.Totals.OutputTokens);
         Assert.Equal(["fix", "unmatched"], report.Pairs.Select(p => p.Classification));
         Assert.Equal(10m, report.Totals.EstimatedCost);
         var markdown = ComparisonReportFormatter.ToMarkdown(report);
         Assert.Contains("Shared judge", markdown, StringComparison.Ordinal);
+        Assert.Contains("| 12 | unknown | 4 | USD |", markdown, StringComparison.Ordinal);
         Assert.Contains("| 10 | USD |", markdown, StringComparison.Ordinal);
         foreach (var output in new[] { markdown, JsonSerializer.Serialize(report, JsonSerializerOptions.Web) })
         {

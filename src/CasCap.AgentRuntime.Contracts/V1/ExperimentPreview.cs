@@ -11,7 +11,9 @@ public sealed record ExperimentPreview(bool Ready, IReadOnlyList<ExperimentPrevi
         IReadOnlyList<string> UnsupportedReasons, IReadOnlyList<string> ConfoundingDifferences,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ComparisonPreview.Condition? Conditions = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PricingRevision = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? MaximumCostPerRequest = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? MaximumCostPerRequest = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EffectiveOutputTokens = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ProfileOutputTokenLimit = null);
 
     /// <summary>Minimum work and shared hard ceilings, including the independent judge.</summary>
     public sealed record Budget(int MaximumProviderRequests, int MaximumElapsedSeconds, decimal MaximumEstimatedSpend,

@@ -19,7 +19,8 @@ public static class EvaluationReportBuilder
     }
 
     /// <summary>One conservative charge per revision, plus a separate row for the shared judge if used.</summary>
-    public sealed record Charge(string Revision, string Provider, decimal Estimate, string PricingRevision);
+    public sealed record Charge(string Revision, string Provider, decimal Estimate, string PricingRevision,
+        long? InputTokens = null, long? OutputTokens = null);
 
     /// <summary>Observations stay partitioned even when configurations share a definition version.</summary>
     public sealed record CellEvidence(IReadOnlyList<EvaluationTrial> Trials, decimal Cost, long ElapsedMilliseconds,
@@ -59,25 +60,29 @@ public static class EvaluationReportBuilder
                         reference.Add(key, trial);
                     else
                     {
-                        var matched = cell.ConfoundingDifferences.Count == 0;
                         var before = reference[key];
+                        var matched = before.Status != "unrun" && cell.ConfoundingDifferences.Count == 0;
                         pairs.Add(new(cell.Id, item.Id, repetition, before, trial, matched, cell.ConfoundingDifferences,
                             EvaluationPairMatcher.Classify(before, trial, matched)));
                     }
                 }
             }
-            cells.Add(new(cell.Id, condition, cell.PlannedTrials, data.ElapsedMilliseconds, summaries));
+            if (cell.EffectiveOutputTokens is not { } effective || cell.ProfileOutputTokenLimit is not { } ceiling)
+                throw new ArgumentException("Missing resolved output limits.", nameof(preview));
+            cells.Add(new(cell.Id, condition, cell.PlannedTrials, data.ElapsedMilliseconds, summaries, effective, ceiling));
             results.AddRange(ScoreGroups(cell.Id, groups, summaries));
             var turns = data.Trials.SelectMany(t => t.Observations).ToArray();
             charges.Add(new(cell.Id, new(condition.Revision, condition.Provider, Total(turns.Select(o => o.Usage?.InputTokenCount)),
                 Total(turns.Select(o => o.Usage?.OutputTokenCount)), data.Cost, currency, cell.PricingRevision)));
         }
         if (evidence.Judge is { } judge)
-            charges.Add(new(null, new(judge.Revision, judge.Provider, null, null, judge.Estimate, currency, judge.PricingRevision)));
+            charges.Add(new(null, new(judge.Revision, judge.Provider, judge.InputTokens, judge.OutputTokens,
+                judge.Estimate, currency, judge.PricingRevision)));
         return new(1, evidence.SourceRevision, pack.PackId, pack.Revision, evidence.PackDigest, factor,
             cells, pairs, results, charges, new(evidence.Attempts, Total(charges.Select(c => c.Usage.InputTokens)),
                 Total(charges.Select(c => c.Usage.OutputTokens)), charges.Sum(c => c.Usage.EstimatedCost), currency),
-            evidence.Status, (long)evidence.Elapsed.TotalMilliseconds);
+            evidence.Status, (long)evidence.Elapsed.TotalMilliseconds,
+            [.. groups.Select(g => new ExperimentReport.Group(g.Id, g.Members, g.Rule))]);
     }
 
     /// <summary>Builds the canonical two-revision report from a single approved pack.</summary>

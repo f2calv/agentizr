@@ -45,6 +45,8 @@ Using scripted responses, preview and execute a reference with at least two alte
 4. Unsupported cells appear in preview with no inference. Execution is unavailable until a revised preview has a supported reference, at least one supported alternative and fresh approval; no provider substitution occurs.
 5. Separate request, deadline and spend exhaustion cases start no dispatch beyond the shared allowance and account for every planned trial as completed, unfinished or unrun.
 6. JSON and human-readable reports agree on cell conditions, pairs, group counts, verdicts, uncertainty, elapsed time, usage and charges, with no raw conversation or tool values.
+7. Compare each effective output limit with its profile ceiling and trace each group rule to its case/check members. Count inconclusive pairs within matched slots; a missing reference is unmatched. With no observed passes or failures, expect no Wilson interval.
+8. Count calibration and grading tokens once in the shared judge row. Missing input or output usage makes that total unknown independently; a retry without complete usage cannot supply an exact total.
 
 ## Focused test commands
 

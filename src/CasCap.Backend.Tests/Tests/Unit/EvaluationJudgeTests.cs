@@ -5,6 +5,18 @@ namespace CasCap.Tests.Unit;
 [Trait("Category", "Agent Runtime")]
 public sealed class EvaluationJudgeTests
 {
+    [Fact]
+    public void TokenTotals_MissingOutputDoesNotEraseInputOrBecomeZero()
+    {
+        var totals = new EvaluationJudge.TokenTotals();
+        Assert.Null(totals.Input);
+        totals.Add(new() { InputTokenCount = 3, OutputTokenCount = 1 });
+        totals.Add(new() { InputTokenCount = 4 });
+        totals.Add(new() { InputTokenCount = 2, OutputTokenCount = 1 });
+        Assert.Equal(9L, totals.Input);
+        Assert.Null(totals.Output);
+    }
+
     private const string Pass = """{"verdict":"pass"}""";
     private const string Fail = """{"verdict":"fail"}""";
     internal static readonly EvaluationJudgeOptions.Rubric Feedback = new("feedback", "1",
