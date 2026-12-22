@@ -56,7 +56,7 @@ dotnet test --project src/CasCap.Backend.Tests/CasCap.Backend.Tests.csproj \
   CasCap.Tests.Unit.EvaluationJudgeTests CasCap.Tests.Unit.EvaluationBudgetTests
 dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj \
   --artifacts-path "$out" --filter-class CasCap.IntegrationTests.AgentDefinitionAdministrationProtocolTests \
-  CasCap.IntegrationTests.AdministrationApiTests
+  CasCap.IntegrationTests.AdministrationApiTests CasCap.IntegrationTests.ComparisonReportTests
 ```
 
 ### Pre-consolidation evidence

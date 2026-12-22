@@ -12,23 +12,21 @@ public static class EvaluationVerdictCalculator
         var incomplete = false;
         foreach (var check in turn.Checks.Where(c => c.Importance != "advisory"))
         {
-            var passed = 0;
-            var failed = 0;
-            foreach (var trial in trials)
-            {
-                var verdict = trial.SingleOrDefault(v => v.TurnIndex == turnIndex && v.CheckId == check.Id);
-                if (verdict?.Verdict == "pass")
-                    passed++;
-                else if (verdict?.Verdict == "fail")
-                    failed++;
-            }
-            if (check.Importance == "mandatory" && failed > 0)
+            var outcomes = trials.Select(t => t.SingleOrDefault(v => v.TurnIndex == turnIndex && v.CheckId == check.Id)?.Verdict).ToArray();
+            var verdict = CalculateCheck(check, outcomes.Count(v => v == "pass"), outcomes.Count(v => v == "fail"), planned);
+            if (verdict == "fail")
                 return "fail";
-            if (passed + failed != planned)
-                incomplete = true;
-            else if (check.Importance == "threshold" && (double)passed / planned < check.MinimumPassRate)
-                return "fail";
+            incomplete |= verdict == "inconclusive";
         }
         return incomplete ? "inconclusive" : "pass";
+    }
+
+    internal static string CalculateCheck(EvaluationCheck check, int passed, int failed, int planned)
+    {
+        if (check.Importance == "mandatory" && failed > 0)
+            return "fail";
+        if (passed + failed != planned)
+            return "inconclusive";
+        return (double)passed / planned >= (check.MinimumPassRate ?? 1) ? "pass" : "fail";
     }
 }
