@@ -3,6 +3,14 @@ namespace CasCap.AgentRuntime.Client.Abstractions;
 /// <summary>Administers immutable tenant agent definitions through the control-plane API.</summary>
 public interface IAgentDefinitionAdminClient
 {
+    /// <summary>Resolve every experiment cell without inference. Only ready previews carry an approval.</summary>
+    public Task<ExperimentPreview> PreviewExperimentAsync(
+        string agentName, ExperimentRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Run the exact approved experiment once. Never automatically retry this operation.</summary>
+    public Task<ExperimentReport> RunExperimentAsync(
+        string agentName, RunExperimentRequest request, CancellationToken cancellationToken);
+
     /// <summary>Resolve conditions and ceilings without starting inference.</summary>
     public Task<ComparisonPreview> PreviewComparisonAsync(
         string agentName, ComparisonRequest request, CancellationToken cancellationToken);

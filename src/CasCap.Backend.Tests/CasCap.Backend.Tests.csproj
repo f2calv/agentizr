@@ -9,6 +9,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\CasCap.AgentRuntime.Evaluation.Tests\Tests\ConsumerParityTestData.cs" Link="Tests\ConsumerParityTestData.cs" />
+    <None Include="..\CasCap.AgentRuntime.Evaluation.Tests\Tests\TestData\consumer-parity\*.json"
+          Link="Tests\TestData\consumer-parity\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\CasCap.Backend\CasCap.Backend.csproj" />
     <ProjectReference Include="..\CasCap.Data\CasCap.Data.csproj" />
     <ProjectReference Include="..\CasCap.AgentRuntime.Client\CasCap.AgentRuntime.Client.csproj" />

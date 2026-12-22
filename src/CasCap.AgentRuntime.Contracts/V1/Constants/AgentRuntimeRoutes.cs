@@ -81,6 +81,12 @@ public static class AgentRuntimeRoutes
     /// <summary>Execute an approved comparison.</summary>
     public const string Comparisons = Definitions + "/comparisons";
 
+    /// <summary>Preview all configurations without inference.</summary>
+    public const string ExperimentPreview = Experiments + "/preview";
+
+    /// <summary>Execute an approved controlled experiment.</summary>
+    public const string Experiments = Definitions + "/experiments";
+
     /// <summary>Gets the route for deactivating the active definition.</summary>
     public const string DefinitionDeactivation = "/definitions/active/deactivate";
 

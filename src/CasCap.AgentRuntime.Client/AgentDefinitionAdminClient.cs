@@ -9,24 +9,24 @@ namespace CasCap.AgentRuntime.Client;
 public sealed class AgentDefinitionAdminClient(HttpClient httpClient) : IAgentDefinitionAdminClient
 {
     /// <inheritdoc/>
-    public async Task<ComparisonPreview> PreviewComparisonAsync(
-        string agentName, ComparisonRequest request, CancellationToken cancellationToken)
-    {
-        using var response = await httpClient.PostAsJsonAsync(
-            BuildPath(agentName, AgentRuntimeRoutes.ComparisonPreview), request, cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        return await ReadRequiredAsync<ComparisonPreview>(response, cancellationToken).ConfigureAwait(false);
-    }
+    public Task<ExperimentPreview> PreviewExperimentAsync(
+        string agentName, ExperimentRequest request, CancellationToken cancellationToken) =>
+        PostAsync<ExperimentRequest, ExperimentPreview>(agentName, AgentRuntimeRoutes.ExperimentPreview, request, cancellationToken);
 
     /// <inheritdoc/>
-    public async Task<ComparisonReport> RunComparisonAsync(
-        string agentName, RunComparisonRequest request, CancellationToken cancellationToken)
-    {
-        using var response = await httpClient.PostAsJsonAsync(
-            BuildPath(agentName, AgentRuntimeRoutes.Comparisons), request, cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        return await ReadRequiredAsync<ComparisonReport>(response, cancellationToken).ConfigureAwait(false);
-    }
+    public Task<ExperimentReport> RunExperimentAsync(
+        string agentName, RunExperimentRequest request, CancellationToken cancellationToken) =>
+        PostAsync<RunExperimentRequest, ExperimentReport>(agentName, AgentRuntimeRoutes.Experiments, request, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<ComparisonPreview> PreviewComparisonAsync(
+        string agentName, ComparisonRequest request, CancellationToken cancellationToken) =>
+        PostAsync<ComparisonRequest, ComparisonPreview>(agentName, AgentRuntimeRoutes.ComparisonPreview, request, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<ComparisonReport> RunComparisonAsync(
+        string agentName, RunComparisonRequest request, CancellationToken cancellationToken) =>
+        PostAsync<RunComparisonRequest, ComparisonReport>(agentName, AgentRuntimeRoutes.Comparisons, request, cancellationToken);
 
     /// <inheritdoc/>
     public async Task<AgentDefinitionSnapshotResponse> PublishAsync(
@@ -138,6 +138,15 @@ public sealed class AgentDefinitionAdminClient(HttpClient httpClient) : IAgentDe
             cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         return await ReadRequiredAsync<AgentDefinitionActivationResponse[]>(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<TResponse> PostAsync<TRequest, TResponse>(
+        string agentName, string route, TRequest request, CancellationToken cancellationToken)
+    {
+        using var response = await httpClient.PostAsJsonAsync(
+            BuildPath(agentName, route), request, cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await ReadRequiredAsync<TResponse>(response, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<T?> GetOptionalAsync<T>(string path, CancellationToken cancellationToken)

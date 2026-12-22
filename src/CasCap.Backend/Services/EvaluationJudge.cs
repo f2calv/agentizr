@@ -7,6 +7,26 @@ internal sealed class EvaluationJudge(
     EvaluationRubricCatalog catalog,
     Func<string, string, CancellationToken, Task<string?>> respond)
 {
+    /// <summary>Sequential calibration and grading share totals, never response content.</summary>
+    internal sealed class TokenTotals
+    {
+        private long? _input = 0;
+        private long? _output = 0;
+        private bool _attempted;
+
+        internal long? Input => _attempted ? _input : null;
+        internal long? Output => _attempted ? _output : null;
+
+        internal void Add(Microsoft.Extensions.AI.UsageDetails? usage)
+        {
+            _attempted = true;
+            _input += usage?.InputTokenCount;
+            _output += usage?.OutputTokenCount;
+        }
+    }
+
+    internal TokenTotals? Tokens { get; private init; }
+
     internal static async Task<(EvaluationJudge Judge, EvaluationAgentFactory.ComparisonClient Lease)> CreateComparisonAsync(
         EvaluationRubricCatalog catalog, EvaluationAgentFactory factory, EvaluationComparisonOptions.Profile profile,
         EvaluationBudget budget, CancellationToken cancellationToken)
@@ -25,13 +45,29 @@ internal sealed class EvaluationJudge(
         };
         var provider = new ProviderConfig { Type = profile.Type, ModelName = profile.Model, Endpoint = profile.Endpoint };
         var lease = await factory.CreateComparisonAsync(agent, provider, profile, budget, [], cancellationToken);
+        var totals = new TokenTotals();
         var judge = new EvaluationJudge(catalog, async (instructions, evidence, token) =>
         {
-            var response = await lease.Client.GetResponseAsync(
-                [new(Microsoft.Extensions.AI.ChatRole.System, instructions), new(Microsoft.Extensions.AI.ChatRole.User, evidence)],
-                new() { MaxOutputTokens = profile.MaximumOutputTokens }, token);
-            return response.Text;
-        });
+            var before = budget.Attempts;
+            Microsoft.Extensions.AI.UsageDetails? usage = null;
+            try
+            {
+                var response = await lease.Client.GetResponseAsync(
+                    [new(Microsoft.Extensions.AI.ChatRole.System, instructions), new(Microsoft.Extensions.AI.ChatRole.User, evidence)],
+                    new() { MaxOutputTokens = profile.MaximumOutputTokens }, token);
+                usage = response.Usage;
+                return response.Text;
+            }
+            finally
+            {
+                var attempts = budget.Attempts - before;
+                if (attempts > 0)
+                    totals.Add(attempts == 1 ? usage : null);
+            }
+        })
+        {
+            Tokens = totals,
+        };
         return (judge, lease);
     }
 

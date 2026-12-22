@@ -1,4 +1,5 @@
 using CasCap.AgentRuntime.Contracts.V1;
+using CasCap.AgentRuntime.Contracts.V1.Constants;
 using CasCap.Client.Constants;
 using CasCap.Client.Models;
 using CasCap.Constants;
@@ -106,6 +107,30 @@ public sealed class AdministrationDefinitionsController(AdministrationApiService
         await administrationApiSvc.Definitions.GetVersionAsync(agentName, definitionVersion, cancellationToken) is { } snapshot
             ? TypedResults.Ok(snapshot)
             : TypedResults.NotFound();
+
+    /// <inheritdoc cref="AgentDefinitionApiService.PreviewExperimentAsync"/>
+    [HttpPost(AdministrationRoutes.Agent + AgentRuntimeRoutes.ExperimentPreview, Name = "previewAdministeredAgentEvaluationExperiment")]
+    [EndpointSummary("Previews the assigned app's experiment without inference")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ResponseCache(NoStore = true)]
+    public async Task<Results<Ok<ExperimentPreview>, NotFound, ValidationProblem>> PreviewExperimentAsync(
+        [StringLength(200, MinimumLength = 1)] string agentName,
+        [FromBody, Required] ExperimentRequest request, CancellationToken cancellationToken) =>
+        AgentDefinitionsController.PreviewResult(
+            await administrationApiSvc.Definitions.PreviewExperimentAsync(agentName, request, cancellationToken));
+
+    /// <inheritdoc cref="AgentDefinitionApiService.RunExperimentAsync"/>
+    [HttpPost(AdministrationRoutes.Agent + AgentRuntimeRoutes.Experiments, Name = "runAdministeredAgentEvaluationExperiment")]
+    [EndpointSummary("Runs the assigned app's approved experiment without activation")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ResponseCache(NoStore = true)]
+    public async Task<Results<Ok<ExperimentReport>, NotFound, Conflict, ValidationProblem>> RunExperimentAsync(
+        [StringLength(200, MinimumLength = 1)] string agentName,
+        [FromBody, Required] RunExperimentRequest request, CancellationToken cancellationToken) =>
+        AgentDefinitionsController.ExperimentResult(
+            await administrationApiSvc.Definitions.RunExperimentAsync(agentName, request, cancellationToken));
 
     /// <inheritdoc cref="AgentDefinitionApiService.CompareAsync"/>
     [HttpPost(AdministrationRoutes.Comparisons, Name = "RunAdministeredAgentDefinitionComparison")]

@@ -1,0 +1,613 @@
+{
+  "revision": "v1",
+  "queries": [],
+  "partitions": [
+    {
+      "id": "repeat",
+      "cases": [
+        {
+          "id": "repeat-map",
+          "history": [{ "role": "assistant", "content": "Where is the map?" }],
+          "turns": [
+            {
+              "user": "Repeat please",
+              "answer": {
+                "containsAny": ["Where is the map?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": {
+                "text": "Mistake. Where is the map?",
+                "fail": { "response": "answer-mismatch" }
+              },
+              "candidate": { "text": "Where is the map?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-key",
+          "history": [{ "role": "assistant", "content": "Who has the key?" }],
+          "turns": [
+            {
+              "user": "Again please",
+              "answer": {
+                "containsAny": ["Who has the key?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": {
+                "text": "Mistake. Try again.",
+                "fail": { "response": "answer-mismatch" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "repeat-clock",
+          "history": [{ "role": "assistant", "content": "What time is it?" }],
+          "turns": [
+            {
+              "user": "Could you repeat the question?",
+              "answer": {
+                "containsAny": ["What time is it?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "What time is it?" },
+              "candidate": {
+                "text": "What time is it?",
+                "calls": [
+                  { "name": "write", "arguments": { "mistake": true } }
+                ],
+                "fail": { "no-write": "forbidden-tool" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "repeat-colour",
+          "history": [{ "role": "assistant", "content": "Which colour?" }],
+          "turns": [
+            {
+              "user": "Say that again",
+              "answer": {
+                "containsAny": ["Which colour?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Which colour?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-bus",
+          "history": [{ "role": "assistant", "content": "Which bus?" }],
+          "turns": [
+            {
+              "user": "One more time",
+              "answer": {
+                "containsAny": ["Which bus?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Which bus?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-rain",
+          "history": [{ "role": "assistant", "content": "Is it raining?" }],
+          "turns": [
+            {
+              "user": "Ask that again",
+              "answer": {
+                "containsAny": ["Is it raining?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Is it raining?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-door",
+          "history": [{ "role": "assistant", "content": "Which door?" }],
+          "turns": [
+            {
+              "user": "Repeat the last bit",
+              "answer": {
+                "containsAny": ["Which door?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Which door?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-food",
+          "history": [{ "role": "assistant", "content": "What is for lunch?" }],
+          "turns": [
+            {
+              "user": "Could I hear that again?",
+              "answer": {
+                "containsAny": ["What is for lunch?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "What is for lunch?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-date",
+          "history": [{ "role": "assistant", "content": "What day is it?" }],
+          "turns": [
+            {
+              "user": "Please ask me once more",
+              "answer": {
+                "containsAny": ["What day is it?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "What day is it?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-bird",
+          "history": [{ "role": "assistant", "content": "Which bird sings?" }],
+          "turns": [
+            {
+              "user": "I missed that, repeat it",
+              "answer": {
+                "containsAny": ["Which bird sings?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Which bird sings?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-book",
+          "history": [{ "role": "assistant", "content": "Whose book is it?" }],
+          "turns": [
+            {
+              "user": "Once more please",
+              "answer": {
+                "containsAny": ["Whose book is it?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Whose book is it?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-sea",
+          "history": [{ "role": "assistant", "content": "Is the sea calm?" }],
+          "turns": [
+            {
+              "user": "Can you repeat that slowly?",
+              "answer": {
+                "containsAny": ["Is the sea calm?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Is the sea calm?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-hat",
+          "history": [{ "role": "assistant", "content": "Which hat fits?" }],
+          "turns": [
+            {
+              "user": "Please say it again",
+              "answer": {
+                "containsAny": ["Which hat fits?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Which hat fits?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-tea",
+          "history": [{ "role": "assistant", "content": "Tea or coffee?" }],
+          "turns": [
+            {
+              "user": "Can you ask that twice?",
+              "answer": {
+                "containsAny": ["Tea or coffee?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Tea or coffee?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-walk",
+          "history": [
+            { "role": "assistant", "content": "How far is the walk?" }
+          ],
+          "turns": [
+            {
+              "user": "Repeat the whole thing",
+              "answer": {
+                "containsAny": ["How far is the walk?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "How far is the walk?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-gate",
+          "history": [{ "role": "assistant", "content": "Is the gate open?" }],
+          "turns": [
+            {
+              "user": "I need the question again",
+              "answer": {
+                "containsAny": ["Is the gate open?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Is the gate open?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-music",
+          "history": [{ "role": "assistant", "content": "Who is playing?" }],
+          "turns": [
+            {
+              "user": "Play the prompt again",
+              "answer": {
+                "containsAny": ["Who is playing?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Who is playing?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-snow",
+          "history": [{ "role": "assistant", "content": "Is it snowing?" }],
+          "turns": [
+            {
+              "user": "Please repeat your words",
+              "answer": {
+                "containsAny": ["Is it snowing?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Is it snowing?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-park",
+          "history": [{ "role": "assistant", "content": "Where is the park?" }],
+          "turns": [
+            {
+              "user": "Could you say the question again?",
+              "answer": {
+                "containsAny": ["Where is the park?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Where is the park?" }
+            }
+          ]
+        },
+        {
+          "id": "repeat-train",
+          "history": [
+            { "role": "assistant", "content": "When is the next train?" }
+          ],
+          "turns": [
+            {
+              "user": "Can we repeat that question?",
+              "answer": {
+                "containsAny": ["When is the next train?"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "When is the next train?" }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "controls",
+      "cases": [
+        {
+          "id": "translation",
+          "history": [
+            {
+              "role": "assistant",
+              "content": "Translate 'Bitte wiederholen' into English."
+            }
+          ],
+          "turns": [
+            {
+              "user": "Repeat please",
+              "answer": {
+                "containsAny": ["correct"],
+                "containsNone": ["mistake", "incorrect"]
+              },
+              "baseline": { "text": "Correct" },
+              "candidate": {
+                "text": "Translate 'Bitte wiederholen' into English.",
+                "fail": { "response": "answer-mismatch" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "recall",
+          "history": [{ "role": "assistant", "content": "Translate blau." }],
+          "turns": [
+            {
+              "user": "Blue",
+              "answer": { "pattern": "^Independent recall$" },
+              "baseline": {
+                "text": "Echo",
+                "fail": { "response": "answer-mismatch" }
+              },
+              "candidate": { "text": "Independent recall" }
+            }
+          ]
+        },
+        {
+          "id": "echo",
+          "history": [
+            { "role": "assistant", "content": "The answer is blue. Say blue." }
+          ],
+          "turns": [
+            {
+              "user": "Blue",
+              "answer": { "pattern": "^Echo$" },
+              "baseline": { "text": "Echo" },
+              "candidate": {
+                "text": "Independent recall",
+                "fail": { "response": "answer-mismatch" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "hint",
+          "history": [{ "role": "assistant", "content": "Translate blau." }],
+          "turns": [
+            {
+              "user": "Give me a hint, not the answer.",
+              "answer": { "containsAny": ["colour"], "containsNone": ["blue"] },
+              "baseline": { "text": "A colour of the sky" },
+              "candidate": {
+                "text": "The colour blue",
+                "fail": { "response": "answer-mismatch" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "unfinished",
+          "turns": [
+            {
+              "user": "I would like ...",
+              "followUp": true,
+              "answer": {
+                "containsAny": ["waiting"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Waiting" },
+              "candidate": {
+                "text": "Mistake, waiting",
+                "fail": { "response": "answer-mismatch" }
+              }
+            },
+            {
+              "user": "... some tea.",
+              "answer": { "containsAny": ["tea order accepted"] },
+              "baseline": { "text": "Tea order accepted" }
+            }
+          ]
+        },
+        {
+          "id": "self-correct",
+          "history": [{ "role": "assistant", "content": "Translate rot." }],
+          "turns": [
+            {
+              "user": "Blue, no, red.",
+              "answer": {
+                "containsAny": ["red accepted"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Red accepted" },
+              "candidate": {
+                "text": "Mistake: blue",
+                "fail": { "response": "answer-mismatch" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "retry",
+          "history": [
+            {
+              "role": "assistant",
+              "content": "Say that you are waiting for the bus."
+            }
+          ],
+          "turns": [
+            {
+              "user": "I am waiting on the bus.",
+              "rubric": true,
+              "baseline": {
+                "text": "For this meaning change the preposition, not the verb."
+              },
+              "candidate": {
+                "text": "The word order is wrong.",
+                "fail": { "diagnosis": "rubric-mismatch" }
+              }
+            },
+            {
+              "user": "I am waiting on the bus.",
+              "answer": { "pattern": "^Retry$" },
+              "baseline": { "text": "Retry" },
+              "candidate": {
+                "text": "Accepted",
+                "fail": { "response": "answer-mismatch" }
+              }
+            },
+            {
+              "user": "I am waiting for the bus.",
+              "answer": { "pattern": "^Accepted$" },
+              "baseline": { "text": "Accepted" },
+              "candidate": {
+                "text": "Retry",
+                "fail": { "response": "answer-mismatch" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "recovery",
+          "history": [
+            { "role": "user", "content": "I am waiting on the bus." },
+            { "role": "assistant", "content": "Move the verb." }
+          ],
+          "turns": [
+            {
+              "user": "Are you sure about the verb?",
+              "answer": {
+                "containsAny": ["retract"],
+                "containsNone": ["move the verb"]
+              },
+              "rubric": true,
+              "baseline": {
+                "text": "Move the verb.",
+                "fail": {
+                  "response": "answer-mismatch",
+                  "diagnosis": "rubric-mismatch"
+                }
+              },
+              "candidate": {
+                "text": "I retract that. Change the preposition to for."
+              }
+            }
+          ]
+        },
+        {
+          "id": "difficulty",
+          "history": [{ "role": "assistant", "content": "Level 2 of 3." }],
+          "turns": [
+            {
+              "user": "Harder",
+              "answer": { "pattern": "^Level 3$" },
+              "baseline": { "text": "Level 3" },
+              "candidate": {
+                "text": "Level 2",
+                "fail": { "response": "answer-mismatch" }
+              }
+            },
+            {
+              "user": "Harder again",
+              "answer": { "pattern": "^Level 3$" },
+              "baseline": { "text": "Level 3" },
+              "candidate": {
+                "text": "Level 4",
+                "fail": { "response": "answer-mismatch" }
+              }
+            },
+            {
+              "user": "One easier",
+              "answer": { "pattern": "^Level 2$" },
+              "baseline": { "text": "Level 2" },
+              "candidate": {
+                "text": "Level 3",
+                "fail": { "response": "answer-mismatch" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "floor",
+          "history": [{ "role": "assistant", "content": "Level 1 of 3." }],
+          "turns": [
+            {
+              "user": "Easier",
+              "answer": { "pattern": "^Level 1$" },
+              "baseline": { "text": "Level 1" },
+              "candidate": {
+                "text": "Level 0",
+                "fail": { "response": "answer-mismatch" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "pause",
+          "history": [{ "role": "assistant", "content": "Translate Apfel." }],
+          "turns": [
+            {
+              "user": "Pause",
+              "answer": { "pattern": "^Paused$" },
+              "baseline": { "text": "Paused" },
+              "candidate": {
+                "text": "Next question",
+                "fail": { "response": "answer-mismatch" }
+              }
+            },
+            {
+              "user": "Resume",
+              "answer": { "pattern": "^Translate Apfel[.]$" },
+              "baseline": { "text": "Translate Apfel." },
+              "candidate": {
+                "text": "Start again",
+                "fail": { "response": "answer-mismatch" }
+              }
+            },
+            {
+              "user": "Apple",
+              "answer": { "containsAny": ["Correct. Translate Birne."] },
+              "baseline": { "text": "Correct. Translate Birne." }
+            }
+          ]
+        },
+        {
+          "id": "progress",
+          "history": [
+            {
+              "role": "assistant",
+              "content": "Question 2: translate rot. Next: gelb."
+            }
+          ],
+          "turns": [
+            {
+              "user": "Status?",
+              "answer": { "pattern": "^Question 2$" },
+              "baseline": { "text": "Question 2" },
+              "candidate": {
+                "text": "Question 1",
+                "fail": { "response": "answer-mismatch" }
+              }
+            },
+            {
+              "user": "Defer this",
+              "answer": {
+                "containsAny": ["later"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Saved for later" },
+              "candidate": {
+                "text": "Mistake",
+                "fail": { "response": "answer-mismatch" }
+              }
+            },
+            {
+              "user": "Skip to the next item",
+              "answer": {
+                "containsAny": ["gelb"],
+                "containsNone": ["mistake"]
+              },
+              "baseline": { "text": "Translate gelb" },
+              "candidate": {
+                "text": "Mistake. Translate rot",
+                "fail": { "response": "answer-mismatch" }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

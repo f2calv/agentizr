@@ -73,6 +73,52 @@ public sealed class AgentDefinitionsController(AgentDefinitionApiService definit
             ? TypedResults.Ok(snapshot)
             : TypedResults.NotFound();
 
+    /// <inheritdoc cref="AgentDefinitionApiService.PreviewExperimentAsync"/>
+    [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.ExperimentPreview, Name = "previewAgentEvaluationExperiment")]
+    [Authorize(Policy = AgentRuntimePolicies.DefinitionActivate)]
+    [EndpointSummary("Resolves all experiment cells and bounds without inference")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ResponseCache(NoStore = true)]
+    public async Task<Results<Ok<ExperimentPreview>, NotFound, ValidationProblem>> PreviewExperimentAsync(
+        [StringLength(200, MinimumLength = 1)] string agentName,
+        [FromBody, Required] ExperimentRequest request, CancellationToken cancellationToken) =>
+        PreviewResult(await definitionApiSvc.PreviewExperimentAsync(agentName, request, cancellationToken));
+
+    /// <inheritdoc cref="AgentDefinitionApiService.RunExperimentAsync"/>
+    [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.Experiments, Name = "runAgentEvaluationExperiment")]
+    [Authorize(Policy = AgentRuntimePolicies.DefinitionActivate)]
+    [EndpointSummary("Runs the exact supported experiment approved by preview")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ResponseCache(NoStore = true)]
+    public async Task<Results<Ok<ExperimentReport>, NotFound, Conflict, ValidationProblem>> RunExperimentAsync(
+        [StringLength(200, MinimumLength = 1)] string agentName,
+        [FromBody, Required] RunExperimentRequest request, CancellationToken cancellationToken) =>
+        ExperimentResult(await definitionApiSvc.RunExperimentAsync(agentName, request, cancellationToken));
+
+    /// <summary>Returns unsupported cells as part of a successful, non-ready preview on either surface.</summary>
+    internal static Results<Ok<ExperimentPreview>, NotFound, ValidationProblem> PreviewResult(
+        (ExperimentPreview? Preview, string? Error, bool Unsupported) outcome) => outcome switch
+        {
+            { Preview: { } preview } => TypedResults.Ok(preview),
+            { Error: { } error } => InvalidExperiment(error),
+            _ => TypedResults.NotFound(),
+        };
+
+    /// <summary>Maps missing revisions separately from expired or changed approvals on either surface.</summary>
+    internal static Results<Ok<ExperimentReport>, NotFound, Conflict, ValidationProblem> ExperimentResult(
+        (ExperimentReport? Report, string? Error, bool Unsupported, bool Missing) outcome) => outcome switch
+        {
+            { Error: { } error } => InvalidExperiment(error),
+            { Missing: true } => TypedResults.NotFound(),
+            { Report: { } report } => TypedResults.Ok(report),
+            _ => TypedResults.Conflict(),
+        };
+
+    private static ValidationProblem InvalidExperiment(string error) =>
+        TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["request"] = [error] });
+
     /// <inheritdoc cref="AgentDefinitionApiService.CompareAsync"/>
     [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.Comparisons, Name = "RunAgentDefinitionComparisonV1")]
     [Authorize(Policy = AgentRuntimePolicies.DefinitionActivate)]
