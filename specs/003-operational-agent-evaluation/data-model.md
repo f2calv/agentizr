@@ -71,7 +71,7 @@ Write-once terminal redacted result attached to an accepted run reservation.
 | `pairs` | Comparison projections | Matched sample counts and fix/regression/unchanged/inconclusive results; raw messages and tool payloads excluded. |
 | `usage`, `elapsed` | Nullable usage and duration | Missing usage is unknown. Relative times do not expose wall-clock audio or conversation content. |
 | `evidenceOrigin` | Enum | `scripted`, `liveText`, or `liveAudio`; modality alone cannot imply live acceptance. |
-| `acceptedAt`, `completedAt`, `expiresAt` | Timestamps | Expiry fixed at accepted run start; latest-attempt ordering uses `acceptedAt`, not completion time. |
+| `acceptedAt`, `completedAt`, `expiresAt` | Timestamps | Expiry fixed at accepted run start; order by the atomic acceptance sequence, never completion time or tied timestamps. |
 | `deletedAt` | Nullable timestamp | Deletion makes evidence immediately invisible and ineligible. A tombstone prevents late completion from restoring it. |
 
 Queries must filter `deletedAt` and `expiresAt` before returning evidence or evaluating a

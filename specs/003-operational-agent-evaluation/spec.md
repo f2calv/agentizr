@@ -11,7 +11,7 @@ in an explicit activation decision.
 
 ### Session 2026-12-22
 
-- Q: Which conflicting result counts? → A: Use the latest confirmed matching
+- Q: Which conflicting result counts? → A: Use the latest accepted matching
   full attempt per required suite and modality, even when interrupted. Never
   fall back to an earlier pass or displace full evidence with exploratory subsets.
 
@@ -199,7 +199,8 @@ keys, an immutable baseline, a broken candidate and a corrected candidate.
   modalities within policy freshness. Enforce each threshold and mandatory
   check. Missing, deleted, expired, stale, mismatched, partial or inconclusive
   required evidence fails closed, including when retention is unavailable.
-  For each required suite and modality use the most recently confirmed matching
+  Confirmation requests a run; acceptance is the service's one-time admission
+  before dispatch. For each suite and modality use the most recently accepted matching
   full attempt, ordered by acceptance rather than completion. Pending, interrupted,
   deleted or unsaved attempts cannot reveal an older pass as eligible. Require
   a fresh qualifying run instead. Exploratory subsets never supersede full runs.
@@ -226,7 +227,8 @@ keys, an immutable baseline, a broken candidate and a corrected candidate.
 - **SC-001**: Across two apps with identical agent names and case identifiers,
   no cross-app operation succeeds and no restricted content appears in evidence.
   Repeated confirmation produces one run and at most one retained result.
-- **SC-002**: Every scripted case and aggregate matches the shared answer key,
+- **SC-002**: Every scripted case and aggregate matches the independently
+  reviewed expected verdicts pinned to that suite revision before execution,
   including missing references, mandatory violations, unavailable judgements,
   partial results and unknown usage. Expiry and purge meet FR-002.
 - **SC-003**: A reviewer completes both pack comparisons from administration
