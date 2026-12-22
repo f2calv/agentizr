@@ -16,7 +16,7 @@ partial class AgentRuntimeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220082038_RealtimeLifecycleControls";
+    public override string LastMigrationId => "20261222165356_OperationalEvaluation";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1153,6 +1153,545 @@ partial class AgentRuntimeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("document_text_chunks", "agent_runtime");
             });
 
+        modelBuilder.Entity("CasCap.Entities.EvaluationActivationPolicyEntity", b =>
+            {
+                b.Property<string>("TenantId")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("tenant_id");
+
+                b.Property<string>("AppId")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("app_id");
+
+                b.Property<string>("AgentName")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("agent_name");
+
+                b.Property<long>("PolicyVersion")
+                    .HasColumnType("bigint")
+                    .HasColumnName("policy_version");
+
+                b.Property<string>("ActorId")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("actor_id");
+
+                b.Property<string>("ChangeKind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("change_kind");
+
+                b.Property<int?>("FreshnessDays")
+                    .HasColumnType("integer")
+                    .HasColumnName("freshness_days");
+
+                b.Property<long?>("PreviousVersion")
+                    .HasColumnType("bigint")
+                    .HasColumnName("previous_version");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("reason");
+
+                b.Property<DateTimeOffset>("RecordedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("recorded_at_utc");
+
+                b.Property<string>("RequiredSuitesJson")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("required_suites_json");
+
+                b.Property<string>("ThresholdsJson")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("thresholds_json");
+
+                b.HasKey("TenantId", "AppId", "AgentName", "PolicyVersion")
+                    .HasName("pk_evaluation_activation_policies");
+
+                b.HasIndex("TenantId", "AppId", "AgentName")
+                    .IsUnique()
+                    .HasDatabaseName("ux_evaluation_policy_root")
+                    .HasFilter("previous_version IS NULL");
+
+                b.HasIndex("TenantId", "AppId", "AgentName", "PreviousVersion")
+                    .IsUnique()
+                    .HasDatabaseName("ux_evaluation_policy_successor");
+
+                b.ToTable("evaluation_activation_policies", "agent_runtime", t =>
+                    {
+                        t.HasCheckConstraint("ck_evaluation_policy_freshness", "freshness_days BETWEEN 1 AND 90");
+
+                        t.HasCheckConstraint("ck_evaluation_policy_version", "policy_version > 0 AND previous_version < policy_version");
+                    });
+            });
+
+        modelBuilder.Entity("CasCap.Entities.EvaluationApprovalClaimEntity", b =>
+            {
+                var acceptanceSequence = b.Property<long>("AcceptanceSequence")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("acceptance_sequence");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(acceptanceSequence);
+
+                b.Property<string>("AgentName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("agent_name");
+
+                b.Property<string>("AppId")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("app_id");
+
+                b.Property<string>("ApprovalDigest")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("approval_digest");
+
+                b.Property<DateTimeOffset>("ApprovalExpiresAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("approval_expires_at_utc");
+
+                b.Property<bool>("CancellationRequested")
+                    .IsConcurrencyToken()
+                    .HasColumnType("boolean")
+                    .HasColumnName("cancellation_requested");
+
+                b.Property<DateTimeOffset>("ExecutionDeadlineUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("execution_deadline_utc");
+
+                b.Property<string>("OwnerId")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("owner_id");
+
+                b.Property<string>("RunId")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("run_id");
+
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("tenant_id");
+
+                b.HasKey("AcceptanceSequence")
+                    .HasName("pk_evaluation_approval_claims");
+
+                b.HasIndex("ApprovalExpiresAtUtc", "ExecutionDeadlineUtc")
+                    .HasDatabaseName("ix_evaluation_claims_expiry");
+
+                b.HasIndex("TenantId", "AppId", "RunId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_evaluation_claims_run");
+
+                b.HasIndex("TenantId", "AppId", "AgentName", "ApprovalDigest")
+                    .IsUnique()
+                    .HasDatabaseName("ux_evaluation_claims_approval");
+
+                b.ToTable("evaluation_approval_claims", "agent_runtime");
+            });
+
+        modelBuilder.Entity("CasCap.Entities.EvaluationAttemptBarrierEntity", b =>
+            {
+                b.Property<string>("TenantId")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("tenant_id");
+
+                b.Property<string>("AppId")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("app_id");
+
+                b.Property<string>("AgentName")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("agent_name");
+
+                b.Property<string>("CandidateVersion")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("candidate_version");
+
+                b.Property<string>("SuiteId")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("suite_id");
+
+                b.Property<string>("SuiteRevision")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("suite_revision");
+
+                b.Property<string>("Modality")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("modality");
+
+                b.Property<string>("ConditionsDigest")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("conditions_digest");
+
+                b.Property<long>("AcceptanceSequence")
+                    .IsConcurrencyToken()
+                    .HasColumnType("bigint")
+                    .HasColumnName("acceptance_sequence");
+
+                b.HasKey("TenantId", "AppId", "AgentName", "CandidateVersion", "SuiteId", "SuiteRevision", "Modality", "ConditionsDigest")
+                    .HasName("pk_evaluation_attempt_barriers");
+
+                b.ToTable("evaluation_attempt_barriers", "agent_runtime", t =>
+                    {
+                        t.HasCheckConstraint("ck_evaluation_attempt_barriers_sequence", "acceptance_sequence > 0");
+                    });
+            });
+
+        modelBuilder.Entity("CasCap.Entities.EvaluationDecisionEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<bool>("Activated")
+                    .HasColumnType("boolean")
+                    .HasColumnName("activated");
+
+                b.Property<string>("AgentName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("agent_name");
+
+                b.Property<string>("AppId")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("app_id");
+
+                b.Property<string>("CandidateVersion")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("candidate_version");
+
+                b.Property<string>("DecisionActor")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("decision_actor");
+
+                b.Property<bool>("Eligible")
+                    .HasColumnType("boolean")
+                    .HasColumnName("eligible");
+
+                b.Property<string>("EvidenceRunIdsJson")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("evidence_run_ids_json");
+
+                b.Property<string>("ObservedActiveVersion")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("observed_active_version");
+
+                b.Property<long?>("PolicyVersion")
+                    .HasColumnType("bigint")
+                    .HasColumnName("policy_version");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("reason");
+
+                b.Property<string>("ReasonCodesJson")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("reason_codes_json");
+
+                b.Property<DateTimeOffset>("RecordedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("recorded_at_utc");
+
+                b.Property<string>("SuiteModalitiesJson")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("suite_modalities_json");
+
+                b.Property<string>("TenantId")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("tenant_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_evaluation_decisions");
+
+                b.HasIndex("TenantId", "AppId", "AgentName", "PolicyVersion")
+                    .HasDatabaseName("ix_evaluation_decisions_policy");
+
+                b.ToTable("evaluation_decisions", "agent_runtime", t =>
+                    {
+                        t.HasCheckConstraint("ck_evaluation_decisions_activated", "NOT activated OR eligible");
+                    });
+            });
+
+        modelBuilder.Entity("CasCap.Entities.EvaluationEvidenceEntity", b =>
+            {
+                b.Property<string>("TenantId")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("tenant_id");
+
+                b.Property<string>("AppId")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("app_id");
+
+                b.Property<string>("AgentName")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("agent_name");
+
+                b.Property<string>("RunId")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("run_id");
+
+                b.Property<string>("BaselineVersion")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("baseline_version");
+
+                b.Property<string>("CandidateVersion")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("candidate_version");
+
+                b.Property<string>("ChecksJson")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("checks_json");
+
+                b.Property<string>("ConditionsDigest")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("conditions_digest");
+
+                b.Property<string>("ConditionsJson")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("conditions_json");
+
+                b.Property<long?>("ElapsedMilliseconds")
+                    .HasColumnType("bigint")
+                    .HasColumnName("elapsed_milliseconds");
+
+                b.Property<string>("EvidenceOrigin")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("evidence_origin");
+
+                b.Property<int>("EvidenceSchemaVersion")
+                    .HasColumnType("integer")
+                    .HasColumnName("evidence_schema_version");
+
+                b.Property<string>("FixtureDigest")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("fixture_digest");
+
+                b.Property<string>("GraderRevision")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("grader_revision");
+
+                b.Property<string>("LimitsJson")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("limits_json");
+
+                b.Property<string>("Modality")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("modality");
+
+                b.Property<string>("PairsJson")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("pairs_json");
+
+                b.Property<string>("SelectedCaseIdsJson")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("selected_case_ids_json");
+
+                b.Property<string>("SelectionKind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("selection_kind");
+
+                b.Property<string>("SuiteId")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("suite_id");
+
+                b.Property<string>("SuiteRevision")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("suite_revision");
+
+                b.Property<string>("UsageJson")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("usage_json");
+
+                b.HasKey("TenantId", "AppId", "AgentName", "RunId")
+                    .HasName("pk_evaluation_evidence");
+
+                b.ToTable("evaluation_evidence", "agent_runtime", t =>
+                    {
+                        t.HasCheckConstraint("ck_evaluation_evidence_elapsed", "elapsed_milliseconds >= 0");
+
+                        t.HasCheckConstraint("ck_evaluation_evidence_origin", "evidence_origin IN ('scripted', 'liveText', 'liveAudio')");
+
+                        t.HasCheckConstraint("ck_evaluation_evidence_schema", "evidence_schema_version > 0");
+
+                        t.HasCheckConstraint("ck_evaluation_evidence_selection", "selection_kind IN ('full', 'exploratorySubset')");
+                    });
+            });
+
+        modelBuilder.Entity("CasCap.Entities.EvaluationRunEntity", b =>
+            {
+                b.Property<string>("TenantId")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("tenant_id");
+
+                b.Property<string>("AppId")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("app_id");
+
+                b.Property<string>("AgentName")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("agent_name");
+
+                b.Property<string>("RunId")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("run_id");
+
+                b.Property<long>("AcceptanceSequence")
+                    .HasColumnType("bigint")
+                    .HasColumnName("acceptance_sequence");
+
+                b.Property<DateTimeOffset>("AcceptedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("accepted_at_utc");
+
+                b.Property<DateTimeOffset?>("DeletedAtUtc")
+                    .IsConcurrencyToken()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("deleted_at_utc");
+
+                b.Property<DateTimeOffset>("ExecutionDeadlineUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("execution_deadline_utc");
+
+                b.Property<string>("ExecutionStatus")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("execution_status");
+
+                b.Property<DateTimeOffset>("ExpiresAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at_utc");
+
+                b.Property<string>("RetentionStatus")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("retention_status");
+
+                b.Property<DateTimeOffset?>("TerminalAtUtc")
+                    .IsConcurrencyToken()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("terminal_at_utc");
+
+                b.Property<DateTimeOffset>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.HasKey("TenantId", "AppId", "AgentName", "RunId")
+                    .HasName("pk_evaluation_runs");
+
+                b.HasIndex("DeletedAtUtc")
+                    .HasDatabaseName("ix_evaluation_runs_deleted")
+                    .HasFilter("deleted_at_utc IS NOT NULL");
+
+                b.HasIndex("ExecutionDeadlineUtc")
+                    .HasDatabaseName("ix_evaluation_runs_unfinished")
+                    .HasFilter("terminal_at_utc IS NULL AND deleted_at_utc IS NULL");
+
+                b.HasIndex("ExpiresAtUtc")
+                    .HasDatabaseName("ix_evaluation_runs_expiry");
+
+                b.HasIndex("TenantId", "AppId", "RunId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_evaluation_runs_identifier");
+
+                b.HasIndex("TenantId", "AppId", "AgentName", "AcceptanceSequence")
+                    .IsUnique()
+                    .HasDatabaseName("ux_evaluation_runs_history");
+
+                b.ToTable("evaluation_runs", "agent_runtime", t =>
+                    {
+                        t.HasCheckConstraint("ck_evaluation_runs_execution", "(terminal_at_utc IS NULL AND execution_status IN ('accepted', 'running')) OR\n(terminal_at_utc IS NOT NULL AND execution_status IN\n    ('complete', 'failed', 'partial', 'cancelled', 'interrupted', 'unavailable', 'inconclusive'))");
+
+                        t.HasCheckConstraint("ck_evaluation_runs_retention", "(deleted_at_utc IS NOT NULL AND retention_status = 'deleted') OR\n(deleted_at_utc IS NULL AND (retention_status = 'expired' OR\n    (terminal_at_utc IS NULL AND retention_status = 'pending') OR\n    (terminal_at_utc IS NOT NULL AND retention_status IN ('retained', 'failed'))))");
+
+                        t.HasCheckConstraint("ck_evaluation_runs_sequence", "acceptance_sequence > 0");
+
+                        t.HasCheckConstraint("ck_evaluation_runs_window", "expires_at_utc > accepted_at_utc AND execution_deadline_utc > accepted_at_utc");
+                    });
+            });
+
         modelBuilder.Entity("CasCap.Entities.KnowledgeDocumentEntity", b =>
             {
                 b.Property<string>("Id")
@@ -1496,6 +2035,41 @@ partial class AgentRuntimeDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired()
                     .HasConstraintName("fk_document_text_chunks_generation");
+            });
+
+        modelBuilder.Entity("CasCap.Entities.EvaluationActivationPolicyEntity", b =>
+            {
+                b.HasOne("CasCap.Entities.EvaluationActivationPolicyEntity", null)
+                    .WithMany()
+                    .HasForeignKey("TenantId", "AppId", "AgentName", "PreviousVersion")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_evaluation_policy_previous");
+            });
+
+        modelBuilder.Entity("CasCap.Entities.EvaluationDecisionEntity", b =>
+            {
+                b.HasOne("CasCap.Entities.EvaluationActivationPolicyEntity", null)
+                    .WithMany()
+                    .HasForeignKey("TenantId", "AppId", "AgentName", "PolicyVersion")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_evaluation_decisions_policy");
+            });
+
+        modelBuilder.Entity("CasCap.Entities.EvaluationEvidenceEntity", b =>
+            {
+                b.HasOne("CasCap.Entities.EvaluationRunEntity", "Run")
+                    .WithOne("Evidence")
+                    .HasForeignKey("CasCap.Entities.EvaluationEvidenceEntity", "TenantId", "AppId", "AgentName", "RunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_evaluation_evidence_run");
+
+                b.Navigation("Run");
+            });
+
+        modelBuilder.Entity("CasCap.Entities.EvaluationRunEntity", b =>
+            {
+                b.Navigation("Evidence");
             });
 #pragma warning restore 612, 618
     }

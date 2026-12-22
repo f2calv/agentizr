@@ -69,11 +69,30 @@ public sealed partial class AgentRuntimeDbContext(
     /// <summary>Gets leased realtime call ownership records and recently ended calls' summaries.</summary>
     public DbSet<RealtimeCallEntity> RealtimeCalls => Set<RealtimeCallEntity>();
 
+    /// <summary>Gets expiring approval and cancellation records, including non-retained runs.</summary>
+    public DbSet<EvaluationApprovalClaimEntity> EvaluationApprovalClaims => Set<EvaluationApprovalClaimEntity>();
+
+    /// <summary>Gets retained operational evaluation reservations.</summary>
+    public DbSet<EvaluationRunEntity> EvaluationRuns => Set<EvaluationRunEntity>();
+
+    /// <summary>Gets write-once redacted results. Check visibility through the associated run.</summary>
+    public DbSet<EvaluationEvidenceEntity> EvaluationEvidence => Set<EvaluationEvidenceEntity>();
+
+    /// <summary>Gets latest full-attempt sequences independent of retention.</summary>
+    public DbSet<EvaluationAttemptBarrierEntity> EvaluationAttemptBarriers => Set<EvaluationAttemptBarrierEntity>();
+
+    /// <summary>Gets applied configuration revisions and their change audit.</summary>
+    public DbSet<EvaluationActivationPolicyEntity> EvaluationActivationPolicies => Set<EvaluationActivationPolicyEntity>();
+
+    /// <summary>Gets activation decisions, including rejections.</summary>
+    public DbSet<EvaluationDecisionEntity> EvaluationDecisions => Set<EvaluationDecisionEntity>();
+
     /// <inheritdoc/>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var schema = Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite" ? null : Schema;
         ConfigureDocumentIndexing(modelBuilder, schema);
+        ConfigureOperationalEvaluation(modelBuilder, schema);
 
         modelBuilder.Entity<RealtimeCallEntity>(entity =>
         {
