@@ -84,6 +84,7 @@ public sealed class EndpointSmokeTests(AgentizrWebApplicationFactory factory)
             "DeleteAgentSessionSnapshotV1", "GetAgentOverridesV1", "SetAgentOverridesV1",
             "GetAgentInstructionsV1", "PublishAgentDefinitionV1", "GetAgentDefinitionHistoryV1",
             "GetActiveAgentDefinitionV1", "GetAgentDefinitionVersionV1", "EvaluateAgentDefinitionV1",
+            "PreviewAgentDefinitionComparisonV1", "RunAgentDefinitionComparisonV1",
             "ActivateAgentDefinitionV1", "GetAgentDefinitionActivationHistoryV1", "DeactivateAgentDefinitionV1",
             "CreateRealtimeCallV1", "EndRealtimeCallV1", "GetRealtimeCapabilitiesV1", "GetRealtimeToolActivityV1",
             "CheckRealtimeResumeV1", "SubmitRealtimeLifecycleV1", "GetRealtimeSummaryV1",
@@ -131,6 +132,8 @@ public sealed class EndpointSmokeTests(AgentizrWebApplicationFactory factory)
             ("GetActiveAgentDefinitionV1", 200, typeof(AgentDefinitionSnapshotResponse)),
             ("GetAgentDefinitionVersionV1", 200, typeof(AgentDefinitionSnapshotResponse)),
             ("EvaluateAgentDefinitionV1", 200, typeof(AgentEvaluationResponse)),
+            ("PreviewAgentDefinitionComparisonV1", 200, typeof(ComparisonPreview)),
+            ("RunAgentDefinitionComparisonV1", 200, typeof(ComparisonReport)),
             ("ActivateAgentDefinitionV1", 204, typeof(void)),
             ("GetAgentDefinitionActivationHistoryV1", 200, typeof(IReadOnlyList<AgentDefinitionActivationResponse>)),
             ("DeactivateAgentDefinitionV1", 204, typeof(void)),
@@ -177,7 +180,8 @@ public sealed class EndpointSmokeTests(AgentizrWebApplicationFactory factory)
                 Assert.DoesNotContain(responses, response => response.StatusCode == 400);
             if (!noNotFound.Contains(name))
                 Assert.Contains(responses, response => response.StatusCode == 404);
-            if (name is "PublishAgentDefinitionV1" or "ActivateAgentDefinitionV1" or "DeactivateAgentDefinitionV1")
+            if (name is "PublishAgentDefinitionV1" or "ActivateAgentDefinitionV1" or "DeactivateAgentDefinitionV1"
+                or "PreviewAgentDefinitionComparisonV1" or "RunAgentDefinitionComparisonV1")
                 Assert.Contains(responses, response => response.StatusCode == 501);
             if (isRuntime && !runtimeReadOnly.Contains(name))
                 Assert.Equal(typeof(ProblemDetails),
@@ -186,6 +190,7 @@ public sealed class EndpointSmokeTests(AgentizrWebApplicationFactory factory)
                 Assert.DoesNotContain(responses, response => response.StatusCode == 409);
         }
         Assert.Contains(descriptions["PublishAgentDefinitionV1"].SupportedResponseTypes, response => response.StatusCode == 409);
+        Assert.Contains(descriptions["RunAgentDefinitionComparisonV1"].SupportedResponseTypes, response => response.StatusCode == 409);
     }
 
     [Fact]
