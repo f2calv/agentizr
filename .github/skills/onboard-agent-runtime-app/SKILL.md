@@ -134,4 +134,4 @@ For a responder alias, add a dormant workload alias to the Signalizr chart inste
 | Script | Purpose |
 | --- | --- |
 | [New-AgentRuntimeIdentities.ps1](scripts/New-AgentRuntimeIdentities.ps1) | Creates the tenant's execution and administration applications, the execution certificate and the Key Vault settings and caller mappings |
-| [Publish-AgentDefinition.ps1](scripts/Publish-AgentDefinition.ps1) | Publishes definition JSON files for one tenant with an ephemeral admin certificate, then activates them |
+| [Publish-AgentDefinition.ps1](scripts/Publish-AgentDefinition.ps1) | Publishes and activates definitions, or runs a trusted [evaluation operation](../agentizr-evaluation/SKILL.md) instead, using a temporary publisher certificate |
