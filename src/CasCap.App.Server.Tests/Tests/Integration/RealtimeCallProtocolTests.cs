@@ -487,6 +487,7 @@ public sealed class RealtimeCallProtocolTests : IAsyncLifetime
 
         Assert.NotNull(response);
         Assert.Equal(FakeRealtimeHandler.Answer, response.SdpAnswer);
+        Assert.False(string.IsNullOrWhiteSpace(response.DefinitionVersion));
         Assert.DoesNotContain(FakeRealtimeHandler.ProviderCallId, response.CallId, StringComparison.Ordinal);
         var secret = _factory.Handler.Latest("client_secrets");
         Assert.Equal(FakeRealtimeHandler.ApiKey, secret.ApiKey);

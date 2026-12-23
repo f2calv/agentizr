@@ -292,6 +292,7 @@ public sealed class RealtimeCallService
                 Response = new RealtimeCallResponse
                 {
                     CallId = call.CallId,
+                    DefinitionVersion = definition.Version,
                     LifecycleVersion = negotiated ? policy!.Version : null,
                     DeadlineUtc = negotiated ? call.DeadlineUtc : null,
                     ServerNowUtc = negotiated ? clock.GetUtcNow() : null,

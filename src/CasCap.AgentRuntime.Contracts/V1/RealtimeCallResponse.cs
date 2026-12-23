@@ -4,6 +4,11 @@ namespace CasCap.AgentRuntime.Contracts.V1;
 /// <remarks>The provider's own call identifier and ephemeral credentials never leave the runtime.</remarks>
 public sealed record RealtimeCallResponse
 {
+    /// <summary>Gets the immutable agent revision selected for this call, when supplied by the runtime.</summary>
+    /// <example>1</example>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefinitionVersion { get; init; }
+
     /// <summary>Gets whether the runtime accepted opt-in tool activity collection for this call.</summary>
     /// <example>false</example>
     public bool ToolActivityEnabled { get; init; }
