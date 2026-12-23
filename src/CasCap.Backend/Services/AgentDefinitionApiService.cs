@@ -146,12 +146,15 @@ public sealed class AgentDefinitionApiService
             })
             .ToArray();
 
-    private AgentDefinitionSnapshotResponse MapSnapshot(AgentDefinitionSnapshotItem snapshot) => new()
+    private AgentDefinitionSnapshotResponse MapSnapshot(AgentDefinitionSnapshotItem snapshot) =>
+        MapSnapshot(snapshot, _administrationSvc.Project(snapshot.Definition));
+
+    private AgentDefinitionSnapshotResponse MapSnapshot(AgentDefinitionSnapshotItem snapshot, AgentDefinition definition) => new()
     {
-        AgentName = snapshot.Definition.Name,
+        AgentName = definition.Name,
         DefinitionVersion = snapshot.Definition.Version,
         SchemaVersion = snapshot.SchemaVersion,
-        Definition = JsonSerializer.SerializeToElement(snapshot.Definition, _definitionJsonOptions),
+        Definition = JsonSerializer.SerializeToElement(definition, _definitionJsonOptions),
         PublishedAtUtc = snapshot.PublishedAtUtc,
         PublishedBy = snapshot.PublishedBy,
         ChangeReason = snapshot.ChangeReason,

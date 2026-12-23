@@ -13,7 +13,8 @@ internal sealed class AgentDefinitionEvaluator(
     ILoggerFactory loggerFactory,
     EvaluationToolBinder binder,
     IProviderCredentialStore credentialStore,
-    IOptions<AgentDefinitionPolicyConfig> policyConfig)
+    IOptions<AgentDefinitionPolicyConfig> policyConfig,
+    AgentPublicNames? publicNames = null)
 {
     private static readonly TimeSpan RegexValidationTimeout = TimeSpan.FromSeconds(1);
 
@@ -97,7 +98,7 @@ internal sealed class AgentDefinitionEvaluator(
                     runs.Count);
             return new AgentEvaluationResponse
             {
-                AgentName = definition.Name,
+                AgentName = publicNames?.Public(definition.Name) ?? definition.Name,
                 DefinitionVersion = definition.Version,
                 Passed = passRate >= request.MinimumPassRate,
                 PassRate = passRate,

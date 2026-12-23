@@ -8,7 +8,8 @@ namespace CasCap.Services;
 public sealed class AgentDiscoveryService(
     IOptions<TenantAuthenticationConfig> authenticationConfig,
     IAgentDefinitionAdministrationStore administrationStore,
-    RealtimeCallService realtimeCallSvc)
+    RealtimeCallService realtimeCallSvc,
+    AgentPublicNames? publicNames = null)
 {
     private const int PageSize = 100;
 
@@ -16,7 +17,8 @@ public sealed class AgentDiscoveryService(
     public async Task<AgentDiscoveryPageResponse> GetAgentsAsync(
         int offset, ClaimsPrincipal caller, CancellationToken cancellationToken)
     {
-        var page = await administrationStore.GetAgentsAsync(null, offset, PageSize, cancellationToken);
+        var page = await (publicNames?.ListAsync(null, offset, PageSize, cancellationToken)
+            ?? administrationStore.GetAgentsAsync(null, offset, PageSize, cancellationToken));
         var textAllowed = !authenticationConfig.Value.Enabled
             || AgentRuntimeAuthorization.HasPermission(caller, AgentRuntimePermissions.Execute);
         var voiceAllowed = !authenticationConfig.Value.Enabled
@@ -29,7 +31,7 @@ public sealed class AgentDiscoveryService(
                 items.Add(new AgentDiscoveryResponse
                 {
                     AgentName = item.AgentName,
-                    DisplayName = definition.Agent.Name,
+                    DisplayName = definition.Agent.Name == definition.Name ? item.AgentName : definition.Agent.Name,
                     Description = definition.Agent.Description,
                     TextEnabled = textAllowed,
                     VoiceEnabled = voiceAllowed && await realtimeCallSvc.CanUseVoiceAsync(definition, caller, cancellationToken),

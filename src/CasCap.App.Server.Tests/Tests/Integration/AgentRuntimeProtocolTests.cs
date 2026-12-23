@@ -11,6 +11,27 @@ public sealed class AgentRuntimeProtocolTests(AgentizrWebApplicationFactory fact
     : IClassFixture<AgentizrWebApplicationFactory>
 {
     [Fact]
+    public async Task PublicName_SharesExistingSessionWithoutChangingOtherTenants()
+    {
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["CasCap:AgentRuntimeConfig:Tenants:default:PublicAgentNames:assistant"] = "guide",
+                ["CasCap:AgentRuntimeConfig:Tenants:other:PublicAgentNames:assistant"] = "elsewhere",
+            })));
+        using var http = host.CreateClient();
+        var client = new AgentRuntimeClient(http);
+        var token = TestContext.Current.CancellationToken;
+        const string session = "shared-conversation";
+        var response = await client.RunAgentAsync("assistant", new RunAgentRequest { SessionId = session, Input = "hello" }, token);
+        Assert.NotNull(response);
+        Assert.True((await client.GetSessionAsync("guide", session, token))!.Exists);
+        Assert.Null(await client.GetSessionAsync("elsewhere", session, token));
+        await client.ResetSessionAsync("guide", session, token);
+        Assert.False((await client.GetSessionAsync("assistant", session, token))!.Exists);
+    }
+
+    [Fact]
     public async Task RunAgent_ReturnsVersionedResponse()
     {
         using var httpClient = factory.CreateClient();

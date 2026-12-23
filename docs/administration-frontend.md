@@ -117,6 +117,13 @@ The apps page lists each app's caller applications by the display name configure
 `TenantAuthenticationConfig:CallerApplicationNames`, with the identifier in a tooltip; an
 application without a configured name shows its identifier.
 
+Set `CasCap:AgentRuntimeConfig:Tenants:example:PublicAgentNames:assistant` to `guide` to list
+and address `assistant` as `guide` in administration and runtime discovery. Choose an unused
+name, including inactive versions. Both HTTP routes resolve to the same stored key, so old
+links and client settings continue to work. Definitions returned over HTTP project the new
+name; stored snapshots, sessions, evaluation evidence and internal bindings retain their keys.
+Remove the mapping to roll back and switch clients using the new route back to the stored key.
+
 Activation and deactivation send the active version the page displayed. If another administrator
 changed it first, the server answers 409 and the page refreshes instead of overwriting their
 decision. Replicas may keep serving the previous version for the short active-definition cache

@@ -42,7 +42,7 @@ public sealed class AdministrationDefinitionsController(AdministrationApiService
 
         var snapshot = outcome.Snapshot!;
         return TypedResults.Created(
-            AdministrationRoutes.Format(AdministrationRoutes.DefinitionVersion, appId, agentName, snapshot.DefinitionVersion),
+            AdministrationRoutes.Format(AdministrationRoutes.DefinitionVersion, appId, snapshot.AgentName, snapshot.DefinitionVersion),
             snapshot);
     }
 

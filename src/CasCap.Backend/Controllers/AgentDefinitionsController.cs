@@ -35,7 +35,7 @@ public sealed class AgentDefinitionsController(AgentDefinitionApiService definit
             return TypedResults.StatusCode(StatusCodes.Status501NotImplemented);
 
         var snapshot = outcome.Snapshot!;
-        var location = AgentRuntimeRoutes.AgentGroup.Replace("{agentName}", Uri.EscapeDataString(agentName), StringComparison.Ordinal)
+        var location = AgentRuntimeRoutes.AgentGroup.Replace("{agentName}", Uri.EscapeDataString(snapshot.AgentName), StringComparison.Ordinal)
             + AgentRuntimeRoutes.DefinitionVersion.Replace("{definitionVersion}", Uri.EscapeDataString(snapshot.DefinitionVersion), StringComparison.Ordinal);
         return TypedResults.Created(location, snapshot);
     }

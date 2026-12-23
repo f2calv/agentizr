@@ -58,8 +58,12 @@ public static partial class AppHost
         services.AddProblemDetails();
         services.AddExceptionHandler<AgentSessionConflictHandler>();
         services.AddHealthChecks();
+        services.AddScoped<AgentPublicNames>();
         services.AddControllers(options =>
-            options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true)
+        {
+            options.Filters.Add<Filters.AgentNameFilter>();
+            options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+        })
             .AddApplicationPart(typeof(Controllers.AgentRuntimeController).Assembly);
         services.AddScoped<AgentRuntimeApiService>();
         services.AddScoped(services => new AgentDefinitionApiService(

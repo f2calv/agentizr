@@ -11,8 +11,12 @@ internal sealed class AgentDefinitionAdministrationService(
     IActorContext actorContext,
     IMcpCredentialStore mcpCredentialStore,
     IAgentDefinitionAdministrationStore administrationStore,
-    AgentDefinitionEvaluator evaluator)
+    AgentDefinitionEvaluator evaluator,
+    AgentPublicNames? publicNames = null)
 {
+    /// <summary>Projects a stored definition for HTTP clients.</summary>
+    internal AgentDefinition Project(AgentDefinition definition) => publicNames?.Project(definition) ?? definition;
+
     private const int MaximumDelegationDepth = 5;
 
     private static readonly JsonSerializerOptions DefinitionJsonOptions = new(JsonSerializerOptions.Web)
@@ -116,6 +120,8 @@ internal sealed class AgentDefinitionAdministrationService(
             return new AgentDefinitionPublishOutcome { ValidationError = "Definition is not a valid agent/provider document." };
         }
 
+        if (publicNames is not null && payload?.Agent?.Tools is not null)
+            payload = payload with { Agent = publicNames.ForPublication(payload.Agent, agentName) };
         var validationError = ValidatePayload(agentName, payload, request.SchemaVersion);
         if (validationError is not null)
             return new AgentDefinitionPublishOutcome { ValidationError = validationError };
@@ -315,7 +321,8 @@ internal sealed class AgentDefinitionAdministrationService(
         int skip,
         int take,
         CancellationToken cancellationToken) =>
-        administrationStore.GetAgentsAsync(nameFilter, skip, take, cancellationToken);
+        publicNames?.ListAsync(nameFilter, skip, take, cancellationToken)
+            ?? administrationStore.GetAgentsAsync(nameFilter, skip, take, cancellationToken);
 
     /// <summary>Counts the agents with at least one published version in each authorized tenant.</summary>
     public ValueTask<IReadOnlyDictionary<string, int>> CountAgentsAsync(
