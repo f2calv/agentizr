@@ -42,6 +42,15 @@ public sealed class AgentDefinitionApiService
         string agentName, RunExperimentRequest request, CancellationToken cancellationToken) =>
         _comparisons.ExecuteExperimentAsync(agentName, _browser, request, cancellationToken);
 
+    /// <summary>Run an approved synthetic draft with transient answer mismatch inspection.</summary>
+    public async Task<(ExperimentInspection? Report, string? Error, bool Unsupported, bool Missing)> InspectExperimentAsync(
+        string agentName, RunExperimentRequest request, CancellationToken cancellationToken)
+    {
+        var answers = new List<ExperimentInspection.Answer>();
+        var outcome = await _comparisons.ExecuteExperimentAsync(agentName, _browser, request, cancellationToken, inspection: answers);
+        return (outcome.Report is null ? null : new(outcome.Report, answers), outcome.Error, outcome.Unsupported, outcome.Missing);
+    }
+
     /// <summary>Previews a scoped comparison without invoking any model.</summary>
     public Task<(ComparisonPreview? Preview, string? Error, bool Unsupported)> PreviewAsync(
         string agentName, ComparisonRequest request, CancellationToken cancellationToken) =>

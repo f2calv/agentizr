@@ -100,6 +100,19 @@ public sealed class AgentDefinitionsController(AgentDefinitionApiService definit
         [FromBody, Required] RunExperimentRequest request, CancellationToken cancellationToken) =>
         ExperimentResult(await definitionApiSvc.RunExperimentAsync(agentName, request, cancellationToken));
 
+    /// <inheritdoc cref="AgentDefinitionApiService.InspectExperimentAsync"/>
+    [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.ExperimentInspection, Name = "inspectAgentEvaluationExperiment")]
+    [Authorize(Policy = AgentRuntimePolicies.DefinitionActivate)]
+    [AuthorizeMachineDraft]
+    [EndpointSummary("Runs an opted-in synthetic draft and returns transient failed answers; store only the report")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ResponseCache(NoStore = true)]
+    public async Task<Results<Ok<ExperimentInspection>, NotFound, Conflict, ValidationProblem>> InspectExperimentAsync(
+        [StringLength(200, MinimumLength = 1)] string agentName,
+        [FromBody, Required] RunExperimentRequest request, CancellationToken cancellationToken) =>
+        ExperimentResult(await definitionApiSvc.InspectExperimentAsync(agentName, request, cancellationToken));
+
     /// <summary>Returns unsupported cells as part of a successful, non-ready preview on either surface.</summary>
     internal static Results<Ok<ExperimentPreview>, NotFound, ValidationProblem> PreviewResult(
         (ExperimentPreview? Preview, string? Error, bool Unsupported) outcome) => outcome switch
@@ -110,8 +123,8 @@ public sealed class AgentDefinitionsController(AgentDefinitionApiService definit
         };
 
     /// <summary>Maps missing revisions separately from expired or changed approvals on either surface.</summary>
-    internal static Results<Ok<ExperimentReport>, NotFound, Conflict, ValidationProblem> ExperimentResult(
-        (ExperimentReport? Report, string? Error, bool Unsupported, bool Missing) outcome) => outcome switch
+    internal static Results<Ok<T>, NotFound, Conflict, ValidationProblem> ExperimentResult<T>(
+        (T? Report, string? Error, bool Unsupported, bool Missing) outcome) where T : class => outcome switch
         {
             { Error: { } error } => InvalidExperiment(error),
             { Missing: true } => TypedResults.NotFound(),

@@ -207,6 +207,18 @@ Use `AgentDefinitionAdminClient.PreviewExperimentAsync` and `RunExperimentAsync`
 with the exact previewed request and digest. Browser approvals cannot be transferred.
 Save the redacted report when the run returns; never automatically retry a paid run.
 
+For synthetic troubleshooting only, a host can additionally enable
+`CasCap:EvaluationComparisonOptions:AllowSyntheticAnswerInspection` (off by default).
+Use only reviewed synthetic inputs and tool fixtures. Preview the machine draft with
+`inspectSyntheticAnswers: true`, then send the approved `{ request, previewDigest }`
+to `POST /api/v1/agents/{agentName}/definitions/experiments/inspect` **instead of**
+the ordinary run route. This runs the experiment once; it cannot retrieve old answers.
+The response contains the normal redacted `report` and transient `answers` for
+`answer-mismatch` turns keyed by cell, case, repetition and turn. The model can echo
+instructions or fixture data. Inspect text only in a private, non-recorded session.
+Never log or persist the envelope or answers; save only `report`. The standard report
+helper is for ordinary runs, not this endpoint. No browser or history access is added.
+
 ### Comparing published revisions on llama.cpp
 
 For a trusted, isolated llama.cpp server exposing OpenAI-compatible chat without

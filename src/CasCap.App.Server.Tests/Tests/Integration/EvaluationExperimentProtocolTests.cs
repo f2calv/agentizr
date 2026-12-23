@@ -32,7 +32,9 @@ public sealed class EvaluationExperimentProtocolTests
         var explorer = host.Services.GetRequiredService<IApiDescriptionGroupCollectionProvider>();
         var routes = explorer.ApiDescriptionGroups.Items.SelectMany(group => group.Items)
             .Where(api => api.RelativePath?.Contains("/definitions/experiments", StringComparison.Ordinal) == true).ToArray();
-        Assert.Equal(4, routes.Length);
+        Assert.Equal(5, routes.Length);
+        var inspection = Assert.Single(routes, api => api.RelativePath!.EndsWith("/inspect", StringComparison.Ordinal));
+        Assert.Equal(typeof(ExperimentInspection), Assert.Single(inspection.SupportedResponseTypes, r => r.StatusCode == 200).Type);
         foreach (var admin in new[] { false, true })
             foreach (var preview in new[] { false, true })
                 AssertOperation(routes, admin, preview);
@@ -97,6 +99,8 @@ public sealed class EvaluationExperimentProtocolTests
         var token = TestContext.Current.CancellationToken;
         await client.PublishAsync(Agent, AgentDefinitionTestData.CreatePublishRequest("base", "model"), token);
         var request = Draft();
+        using var disabled = await http.PostAsJsonAsync(Machine + Preview, request with { InspectSyntheticAnswers = true }, token);
+        Assert.Equal(HttpStatusCode.BadRequest, disabled.StatusCode);
         var preview = await client.PreviewExperimentAsync(Agent, request, token);
         Assert.True(preview.Ready);
         var run = new RunExperimentRequest(request, preview.PreviewDigest!);
@@ -112,6 +116,54 @@ public sealed class EvaluationExperimentProtocolTests
         Assert.Equal(2, offline.ComparisonAttempts);
         Assert.NotEqual(report.Cells[0].Conditions.InstructionsDigest, report.Cells[1].Conditions.InstructionsDigest);
         Assert.DoesNotContain("private-draft", JsonSerializer.Serialize(report), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Inspection_RequiresSeparateApprovalAndReturnsOnlyFailedSyntheticAnswers()
+    {
+        using var factory = TenantSecurityStartupTests.CreateAuthenticatedFactory("Development");
+        using var offline = new AgentDefinitionAdministrationWebApplicationFactory
+        {
+            Reply = attempt => attempt == 1 ? "42 passing" : "7 synthetic mismatch",
+        };
+        using var host = factory.WithWebHostBuilder(builder =>
+        {
+            offline.ConfigureOfflineDefinitions(builder);
+            ConfigureTestBearer(builder);
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["CasCap:EvaluationComparisonOptions:AllowMachineDraftInstructions"] = "true",
+                ["CasCap:EvaluationComparisonOptions:AllowSyntheticAnswerInspection"] = "true",
+            }));
+        });
+        using var http = host.CreateClient();
+        http.DefaultRequestHeaders.Add(TestBearer.Permissions, TestBearer.Both);
+        var client = new AgentDefinitionAdminClient(http);
+        var token = TestContext.Current.CancellationToken;
+        await client.PublishAsync(Agent, AgentDefinitionTestData.CreatePublishRequest("base", "model"), token);
+        var normal = Draft();
+        var request = normal with { InspectSyntheticAnswers = true };
+        var ordinary = await client.PreviewExperimentAsync(Agent, normal, token);
+        var preview = await client.PreviewExperimentAsync(Agent, request, token);
+        var run = new RunExperimentRequest(request, preview.PreviewDigest!);
+        const string inspect = Machine + "/inspect";
+        using var wrong = await http.PostAsJsonAsync(inspect, run with { PreviewDigest = ordinary.PreviewDigest! }, token);
+        Assert.Equal(HttpStatusCode.Conflict, wrong.StatusCode);
+        using var misplaced = await http.PostAsJsonAsync(Machine, run, token);
+        Assert.Equal(HttpStatusCode.BadRequest, misplaced.StatusCode);
+        using var restricted = host.CreateClient();
+        restricted.DefaultRequestHeaders.Add(TestBearer.Permissions, AgentRuntimePermissions.DefinitionActivate);
+        using var denied = await restricted.PostAsJsonAsync(inspect, run, token);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(0, offline.ComparisonAttempts);
+        using var response = await http.PostAsJsonAsync(inspect, run, token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var result = Assert.IsType<ExperimentInspection>(await response.Content.ReadFromJsonAsync<ExperimentInspection>(token));
+        Assert.Equal(new ExperimentInspection.Answer("draft", "case", 1, 1, "7 synthetic mismatch"), Assert.Single(result.Answers));
+        Assert.DoesNotContain("synthetic mismatch", JsonSerializer.Serialize(result.Report), StringComparison.Ordinal);
+        Assert.DoesNotContain("private-", JsonSerializer.Serialize(result), StringComparison.Ordinal);
+        Assert.Equal(2, offline.ComparisonAttempts);
     }
 
     private static ExperimentRequest Draft()

@@ -14,11 +14,15 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
     /// <summary>Revalidates an experiment before starting the shared comparison loop.</summary>
     internal async Task<(ExperimentReport? Report, string? Error, bool Unsupported, bool Missing)> ExecuteExperimentAsync(
         string agentName, bool administration, RunExperimentRequest approval, CancellationToken disconnected,
-        CancellationToken stop = default)
+        CancellationToken stop = default, List<ExperimentInspection.Answer>? inspection = null)
     {
         disconnected.ThrowIfCancellationRequested();
         if (approval?.Request is null || string.IsNullOrWhiteSpace(approval.PreviewDigest))
             return (null, "The request and preview digest are required.", false, false);
+        if (approval.Request.InspectSyntheticAnswers != (inspection is not null)
+            || inspection is not null && (administration || !options.Value.AllowSyntheticAnswerInspection
+                || approval.Request.Factor?.Kind != ExperimentFactor.Instructions))
+            return (null, "Inspection requires an opted-in machine draft and the inspection endpoint.", false, false);
         (EvaluationPreviewService.Approved Plan, ExperimentPreview Preview)? checkedPlan;
         try
         {
@@ -38,6 +42,15 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
         var evidence = await RunCellsAsync(plan.Plan, disconnected, stop);
         if (evidence is null)
             return (null, null, false, false);
+        if (inspection is not null)
+        {
+            foreach (var (index, cell) in evidence.Cells.Index())
+                foreach (var trial in cell.Trials)
+                    foreach (var turn in trial.Observations)
+                        if (turn.Error is null && !turn.AwaitingFollowUp && trial.Checks.Any(check =>
+                            check.TurnIndex == turn.TurnIndex && check.Verdict == "fail" && check.Reason == "answer-mismatch"))
+                            inspection.Add(new(plan.Preview.Cells[index].Id, trial.CaseId, trial.Repetition, turn.TurnIndex, turn.Answer));
+        }
         return (EvaluationReportBuilder.BuildExperiment(plan.Plan.Resolution.Pack, plan.Preview,
             approval.Request.Factor, approval.Request.Groups, evidence), null, false, false);
     }
