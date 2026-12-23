@@ -62,8 +62,8 @@ $skills = Resolve-Path .github/skills
 $helper = Join-Path $skills 'agentizr-evaluation/scripts/Invoke-AgentExperiment.ps1'
 & "$skills/onboard-agent-runtime-app/scripts/Publish-AgentDefinition.ps1" `
     -EntraTenantId $directory -Tenant $app -ApiBaseAddress $origin -Experiment {
-        param($agentsUri, $credential)
-        & $helper -DefinitionsUri "$agentsUri/$agent/definitions" -Credential $credential -Request $request
+        param($agentsUri, $token)
+        & $helper -DefinitionsUri "$agentsUri/$agent/definitions" -AccessToken $token -Request $request
     }
 ```
 

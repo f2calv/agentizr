@@ -7,7 +7,7 @@ Preview a machine experiment or dispatch one approved instruction pair.
 Uses the supplied request limits as hard bounds. Reserves a new report file before dispatch.
 .PARAMETER DefinitionsUri
 Trusted HTTPS agent definitions endpoint.
-.PARAMETER Credential
+.PARAMETER AccessToken
 Short-lived secure bearer token.
 .PARAMETER Request
 In-memory ExperimentRequest with operator-approved limits.
@@ -20,14 +20,14 @@ Expected server instruction digest for the alternative.
 .PARAMETER ReportPath
 New local file for the redacted report.
 .EXAMPLE
-./Invoke-AgentExperiment.ps1 -DefinitionsUri $uri -Credential $credential -Request $request
+./Invoke-AgentExperiment.ps1 -DefinitionsUri $uri -AccessToken $token -Request $request
 .NOTES
 Requires a mapped activation caller and, for drafts, publish permission and host opt-in.
 #>
 [CmdletBinding(SupportsShouldProcess, DefaultParameterSetName = 'Preview')]
 param(
     [Parameter(Mandatory)][uri] $DefinitionsUri,
-    [Parameter(Mandatory)][securestring] $Credential,
+    [Parameter(Mandatory)][securestring] $AccessToken,
     [Parameter(Mandatory)][hashtable] $Request,
     [Parameter(Mandatory, ParameterSetName = 'Run')][switch] $Execute,
     [Parameter(Mandatory, ParameterSetName = 'Run')][ValidatePattern('^[A-Fa-f0-9]{64}$')][string] $ReferenceDigest,
@@ -44,7 +44,7 @@ function Invoke-ExperimentRequest {
     }
     $endpoint = "$DefinitionsUri/experiments"
     $http = @{
-        Authentication = 'Bearer'; Token = $Credential; MaximumRedirection = 0
+        Authentication = 'Bearer'; Token = $AccessToken; MaximumRedirection = 0
         Method = 'Post'; ContentType = 'application/json; charset=utf-8'; MaximumRetryCount = 0
     }
     $json = ConvertTo-Json -InputObject $Request -Depth 100 -Compress -WarningAction Stop

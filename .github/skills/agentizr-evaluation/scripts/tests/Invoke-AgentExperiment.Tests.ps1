@@ -7,7 +7,7 @@ Describe 'Machine experiment' {
         $script:helper = Join-Path $PSScriptRoot '..\Invoke-AgentExperiment.ps1'
         $script:arguments = @{
             DefinitionsUri = 'https://example.com/api/v1/agents/example/definitions'
-            Credential = ConvertTo-SecureString 'synthetic' -AsPlainText -Force
+            AccessToken = ConvertTo-SecureString 'synthetic' -AsPlainText -Force
             Request = @{
                 factor = @{ kind = 'draft-instructions' }
                 limits = @{ maxProviderRequests = 4; maxElapsedSeconds = 30; maxEstimatedSpend = 1; currency = 'USD' }
