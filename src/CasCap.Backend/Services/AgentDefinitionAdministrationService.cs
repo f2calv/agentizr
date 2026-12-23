@@ -474,17 +474,16 @@ internal sealed class AgentDefinitionAdministrationService(
         }
         if (payload.Provider.Type is not AgentType.OpenAI && payload.Provider.Endpoint is null)
             return $"Provider type {payload.Provider.Type} requires an endpoint.";
-        if (payload.Realtime is { } realtime)
-        {
-            var validationResults = new List<ValidationResult>();
-            if (!Validator.TryValidateObject(realtime, new ValidationContext(realtime), validationResults, validateAllProperties: true))
-                return validationResults[0].ErrorMessage ?? "Realtime configuration is invalid.";
-            if (!realtime.Endpoint.IsAbsoluteUri || realtime.Endpoint.Scheme != Uri.UriSchemeHttps
-                || realtime.Endpoint.AbsolutePath != "/")
-                return "Realtime endpoint must be an HTTPS root endpoint without an API path.";
-            if (ValidateEndpoint(realtime.Endpoint, policyConfig.Value.AllowedProviderAuthorities) is { } realtimeError)
-                return $"Realtime endpoint {realtimeError}";
-        }
+        if (payload.Realtime is not { } realtime)
+            return null;
+        var validationResults = new List<ValidationResult>();
+        if (!Validator.TryValidateObject(realtime, new ValidationContext(realtime), validationResults, validateAllProperties: true))
+            return validationResults[0].ErrorMessage ?? "Realtime configuration is invalid.";
+        if (!realtime.Endpoint.IsAbsoluteUri || realtime.Endpoint.Scheme != Uri.UriSchemeHttps
+            || realtime.Endpoint.AbsolutePath != "/")
+            return "Realtime endpoint must be an HTTPS root endpoint without an API path.";
+        if (ValidateEndpoint(realtime.Endpoint, policyConfig.Value.AllowedProviderAuthorities) is { } realtimeError)
+            return $"Realtime endpoint {realtimeError}";
         return null;
     }
 
