@@ -736,6 +736,10 @@
             "type": "array",
             "items": { "type": "string" }
           },
+          "caseDescriptions": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
           "profileIds": {
             "type": "array",
             "items": { "type": "string" }

@@ -120,22 +120,23 @@ internal sealed class AgentDefinitionAdministrationService(
             return new AgentDefinitionPublishOutcome { ValidationError = "Definition is not a valid agent/provider document." };
         }
 
-        if (publicNames is not null && payload?.Agent?.Tools is not null)
+        if (payload?.Agent is null || payload.Provider is null)
+            return new AgentDefinitionPublishOutcome { ValidationError = "Definition must contain non-null agent and provider objects." };
+        if (publicNames is not null && payload.Agent.Tools is not null)
             payload = payload with { Agent = publicNames.ForPublication(payload.Agent, agentName) };
         var validationError = ValidatePayload(agentName, payload, request.SchemaVersion);
         if (validationError is not null)
             return new AgentDefinitionPublishOutcome { ValidationError = validationError };
-        var validatedPayload = payload!;
 
         var definition = new AgentDefinition
         {
             Name = agentName,
             Version = request.DefinitionVersion,
-            Agent = validatedPayload.Agent,
-            Provider = validatedPayload.Provider with { ApiKey = null },
-            IsDiscoverable = validatedPayload.IsDiscoverable,
-            Realtime = validatedPayload.Realtime,
-            MetadataFilters = validatedPayload.MetadataFilters,
+            Agent = payload.Agent,
+            Provider = payload.Provider with { ApiKey = null },
+            IsDiscoverable = payload.IsDiscoverable,
+            Realtime = payload.Realtime,
+            MetadataFilters = payload.MetadataFilters,
         };
         try
         {
@@ -396,10 +397,8 @@ internal sealed class AgentDefinitionAdministrationService(
         return null;
     }
 
-    private string? ValidatePayload(string agentName, AgentDefinitionPayload? payload, int schemaVersion)
+    private string? ValidatePayload(string agentName, AgentDefinitionPayload payload, int schemaVersion)
     {
-        if (payload?.Agent is null || payload.Provider is null)
-            return "Definition must contain non-null agent and provider objects.";
         if (!policyConfig.Value.SupportedSchemaVersions.Contains(schemaVersion))
             return $"Schema version {schemaVersion} is not supported.";
         if (payload.MetadataFilters is null)

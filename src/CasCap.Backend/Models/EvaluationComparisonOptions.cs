@@ -24,10 +24,10 @@ internal sealed record EvaluationComparisonOptions : IAppConfig
     public string Currency { get; init; } = "USD";
 
     [Range(typeof(decimal), "0", "1000000")]
-    public decimal MaximumSpend { get; init; }
+    public decimal MaximumSpend { get; set; }
 
     public Dictionary<string, Profile> Profiles { get; init; } = [];
-    public EvaluationJudgeOptions? Judge { get; init; }
+    public EvaluationJudgeOptions? Judge { get; set; }
 
     /// <summary>MaximumCost covers the entire supported context and output per request, not average usage.</summary>
     public sealed record Profile(AgentType Type, string Model, string Revision, Uri Endpoint, int MaximumInputBytes,

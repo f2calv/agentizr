@@ -114,6 +114,7 @@ public sealed class TenantSecurityStartupTests
             ["RunAgentDefinitionComparisonV1"] = AgentRuntimePolicies.DefinitionActivate,
             ["previewAgentEvaluationExperiment"] = AgentRuntimePolicies.DefinitionActivate,
             ["runAgentEvaluationExperiment"] = AgentRuntimePolicies.DefinitionActivate,
+            ["inspectAgentEvaluationExperiment"] = AgentRuntimePolicies.DefinitionActivate,
             ["previewAgentOperationalEvaluation"] = AgentRuntimePolicies.DefinitionActivate,
             ["runAgentOperationalEvaluation"] = AgentRuntimePolicies.DefinitionActivate,
             ["cancelAgentOperationalEvaluation"] = AgentRuntimePolicies.DefinitionActivate,
@@ -132,7 +133,7 @@ public sealed class TenantSecurityStartupTests
             ["GetAgentKnowledgePassageV1"] = AgentRuntimePolicies.KnowledgeSearch,
         };
 
-        Assert.Equal(36, protectedEndpoints.Count(endpoint => !AdministrationAccessService.IsAdministrationEndpoint(endpoint.Metadata)));
+        Assert.Equal(37, protectedEndpoints.Count(endpoint => !AdministrationAccessService.IsAdministrationEndpoint(endpoint.Metadata)));
         Assert.Equal(39, protectedEndpoints.Count(endpoint => AdministrationAccessService.IsAdministrationEndpoint(endpoint.Metadata)));
         // Session description, sign-in and sign-out must be reachable before an administrator signs in.
         Assert.Equal(3, sessionEndpoints.Length);

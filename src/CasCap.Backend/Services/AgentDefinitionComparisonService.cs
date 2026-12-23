@@ -43,16 +43,20 @@ internal sealed class AgentDefinitionComparisonService(EvaluationPreviewService 
         if (evidence is null)
             return (null, null, false, false);
         if (inspection is not null)
-        {
-            foreach (var (index, cell) in evidence.Cells.Index())
-                foreach (var trial in cell.Trials)
-                    foreach (var turn in trial.Observations)
-                        if (turn.Error is null && !turn.AwaitingFollowUp && trial.Checks.Any(check =>
-                            check.TurnIndex == turn.TurnIndex && check.Verdict == "fail" && check.Reason == "answer-mismatch"))
-                            inspection.Add(new(plan.Preview.Cells[index].Id, trial.CaseId, trial.Repetition, turn.TurnIndex, turn.Answer));
-        }
+            inspection.AddRange(FailedAnswers(plan.Preview, evidence));
         return (EvaluationReportBuilder.BuildExperiment(plan.Plan.Resolution.Pack, plan.Preview,
             approval.Request.Factor, approval.Request.Groups, evidence), null, false, false);
+    }
+
+    private static IEnumerable<ExperimentInspection.Answer> FailedAnswers(ExperimentPreview preview,
+        EvaluationReportBuilder.ExperimentEvidence evidence)
+    {
+        foreach (var (index, cell) in evidence.Cells.Index())
+            foreach (var trial in cell.Trials)
+                foreach (var turn in trial.Observations)
+                    if (turn.Error is null && !turn.AwaitingFollowUp && trial.Checks.Any(check =>
+                        check.TurnIndex == turn.TurnIndex && check.Verdict == "fail" && check.Reason == "answer-mismatch"))
+                        yield return new(preview.Cells[index].Id, trial.CaseId, trial.Repetition, turn.TurnIndex, turn.Answer);
     }
 
     internal async Task<(ComparisonReport? Report, string? Error, bool Unsupported, bool Missing)> ExecuteAsync(
