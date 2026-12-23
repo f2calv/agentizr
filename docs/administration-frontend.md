@@ -132,6 +132,23 @@ name-only access for definitions without the setting.
 The selection applies only when a realtime section exists and does not change text execution or
 ongoing calls.
 
+## Checking a synthetic chat suite
+
+Before registration, set `CASCAP_EVALUATION_SUITE` to an absolute path containing a JSON
+array with one approved chat suite. Put a sibling `*.examples.json` beside the `*.json`
+input. Its `conforming` object maps every case ID to an ordered array of synthetic replies.
+Its non-empty `broken` array identifies each `case`, one-based `turn`, `check` and deliberately
+incorrect `answer`. Use text checks and no-call expectations for this offline test.
+
+```powershell
+dotnet test --project src\CasCap.Backend.Tests -c Release --filter-class CasCap.Tests.Unit.ConsumerEvaluationFixtureTests
+```
+
+A skipped test means no input was selected. A pass verifies the examples against the catalog
+and grader, not the published definitions. For caller-qualified remote tools, pin a synthetic
+manifest for each definition revision. These declarations cannot invoke a remote function or
+convey a caller identity. Live access still requires the normal delegated identity.
+
 ## Built-In Document Preparation Template
 
 On **New agent**, select **Use document-preparation (PdfReconciliationV2)** to start from the

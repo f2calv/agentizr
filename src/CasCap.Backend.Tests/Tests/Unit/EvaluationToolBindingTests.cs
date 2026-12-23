@@ -12,6 +12,18 @@ public sealed class EvaluationToolBindingTests
         JsonSerializer.SerializeToElement(new { type = "object" }), "available");
 
     [Fact]
+    public async Task BindOffline_CallerQualifiedSourceRequiresPinnedNonExecutableDeclarations()
+    {
+        var source = Source with { CallerIdentityEnabled = true, Credential = "synthetic", IncludeTools = ["read"] };
+        await Assert.ThrowsAsync<ArgumentException>(() => BindAsync(source, null));
+        var binding = Assert.Single(await BindAsync(source, new(1, [Read, Read with { Name = "other" }])));
+        Assert.Equal("read", binding.Tool.Name);
+        Assert.Null(binding.DiscoverySource);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await binding.Tool.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task BindOffline_ReappliesSourcePolicyAndPreservesDeferredDeclarations()
     {
         var write = Read with { Name = "write", ReadOnly = false, Availability = "deferred" };
