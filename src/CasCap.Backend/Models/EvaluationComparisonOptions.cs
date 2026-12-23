@@ -28,11 +28,14 @@ internal sealed record EvaluationComparisonOptions : IAppConfig
 
     /// <summary>MaximumCost covers the entire supported context and output per request, not average usage.</summary>
     public sealed record Profile(AgentType Type, string Model, string Revision, Uri Endpoint, int MaximumInputBytes,
-        int MaximumOutputTokens, decimal? MaximumCost, string PricingRevision, bool Tools = false, bool AllowOverride = false)
+        int MaximumOutputTokens, decimal? MaximumCost, string PricingRevision, bool Tools = false, bool AllowOverride = false,
+        bool AnonymousLlamaCpp = false)
     {
         internal bool Supported => Type is AgentType.AzureOpenAI or AgentType.OpenAI or AgentType.Ollama
-            && Endpoint is { IsAbsoluteUri: true } && (Endpoint.Scheme == Uri.UriSchemeHttps
-                || Type == AgentType.Ollama && Endpoint.Scheme == Uri.UriSchemeHttp)
+            && Endpoint is { IsAbsoluteUri: true }
+            && (!AnonymousLlamaCpp || Type == AgentType.OpenAI && Endpoint.AbsolutePath == "/v1/")
+            && (Endpoint.Scheme == Uri.UriSchemeHttps
+                || (Type == AgentType.Ollama || AnonymousLlamaCpp) && Endpoint.Scheme == Uri.UriSchemeHttp)
             && Endpoint.UserInfo.Length == 0 && Endpoint.Query.Length == 0 && Endpoint.Fragment.Length == 0
             && !string.IsNullOrWhiteSpace(Model) && !string.IsNullOrWhiteSpace(Revision)
             && !string.IsNullOrWhiteSpace(PricingRevision) && MaximumCost is >= 0 and <= 1000000

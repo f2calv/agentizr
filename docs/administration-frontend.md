@@ -207,6 +207,41 @@ Use `AgentDefinitionAdminClient.PreviewExperimentAsync` and `RunExperimentAsync`
 with the exact previewed request and digest. Browser approvals cannot be transferred.
 Save the redacted report when the run returns; never automatically retry a paid run.
 
+### Comparing published revisions on llama.cpp
+
+For a trusted, isolated llama.cpp server exposing OpenAI-compatible chat without
+authentication, add an entry under `CasCap:EvaluationComparisonOptions:Profiles`:
+
+```json
+{
+  "Edge": {
+    "Type": "OpenAI",
+    "AnonymousLlamaCpp": true,
+    "Endpoint": "https://example.com/v1/",
+    "Model": "example-model",
+    "Revision": "example-revision",
+    "MaximumInputBytes": 32768,
+    "MaximumOutputTokens": 1024,
+    "MaximumCost": 0,
+    "PricingRevision": "local-unmetered",
+    "Tools": true,
+    "AllowOverride": true
+  }
+}
+```
+
+The opt-in applies only to evaluation. It sends no credentials and permits HTTP on a
+trusted network; prefer HTTPS. Use synthetic cases only. Confirm the exact loaded
+model, template, tool support and context budget. Zero metered cost does not mean zero
+compute cost. Standard OpenAI profiles still require HTTPS and credentials.
+
+Set `commonProfile` to `Edge` on the comparison preview and execution requests,
+with an inactive candidate and `pack.toolSurfaces` pinned for both versions.
+Do not request discovery with pinned declarations. Verify both preview conditions
+before approving. The `model-profile` experiment factor instead runs the original
+provider as the reference and may incur cloud spend. Neither operation changes the
+active definition or verifies realtime audio.
+
 ## Built-In Document Preparation Template
 
 On **New agent**, select **Use document-preparation (PdfReconciliationV2)** to start from the

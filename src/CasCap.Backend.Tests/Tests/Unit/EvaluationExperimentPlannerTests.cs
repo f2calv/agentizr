@@ -19,6 +19,24 @@ public sealed class EvaluationExperimentPlannerTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task CommonProfile_UsesPinnedToolsAndAnonymousEdgeForBothRevisions()
+    {
+        var pack = Request(new(ExperimentFactor.Profile), "edge").Pack;
+        var request = new ComparisonRequest("v1", "v2", pack, new(4, 30, 0m, "USD"), CommonProfile: "edge");
+        var planner = Planner();
+        var resolved = Assert.IsType<EvaluationComparisonPlanner.Resolution>(await planner.ResolveAsync(Agent, request, Token));
+        Assert.Empty(resolved.Plan.Discovery);
+        Assert.Equal(2, resolved.Revisions.Count);
+        Assert.All(resolved.Revisions, revision =>
+        {
+            Assert.True(revision.Profile.AnonymousLlamaCpp);
+            Assert.Equal("read", Assert.Single(revision.Bindings).Tool.Name);
+        });
+        await Assert.ThrowsAsync<ValidationException>(() => planner.ResolveAsync(Agent,
+            request with { AllowedDiscovery = ["v1:tools/list:1"] }, Token));
+    }
+
+    [Fact]
     public async Task ResolveExperimentAsync_ProfileBundle()
     {
         var request = Request(new(ExperimentFactor.Profile), "other");
@@ -250,6 +268,13 @@ public sealed class EvaluationExperimentPlannerTests
             {
                 ["test"] = profile,
                 ["alias"] = profile,
+                ["edge"] = profile with
+                {
+                    Type = AgentType.OpenAI,
+                    Endpoint = new Uri("http://example.com/v1/"),
+                    AnonymousLlamaCpp = true,
+                    MaximumCost = 0m,
+                },
                 ["other"] = profile with { Model = "other-model", MaximumOutputTokens = 256, MaximumCost = 2m },
                 ["no-tools"] = profile with { Model = "plain", Tools = false },
                 ["judge"] = profile with { Model = "review-model", MaximumCost = 2m },

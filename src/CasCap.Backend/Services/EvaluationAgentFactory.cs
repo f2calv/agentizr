@@ -34,8 +34,10 @@ internal sealed class EvaluationAgentFactory(
         if (!profile.Supported || provider.Type != profile.Type || provider.ModelName != profile.Model
             || provider.Endpoint != profile.Endpoint || provider.UseResponsesApi || tools.Count > 0 && !profile.Tools)
             throw new NotSupportedException("Comparison provider does not match the approved profile.");
-        var credential = credentialStore.GetTokenCredential(agent.Provider);
-        if (provider.Type != AgentType.Ollama)
+        var credential = provider.Type == AgentType.AzureOpenAI ? credentialStore.GetTokenCredential(agent.Provider) : null;
+        if (profile.AnonymousLlamaCpp)
+            provider = provider with { ApiKey = null };
+        else if (provider.Type != AgentType.Ollama)
             provider = provider with { ApiKey = await credentialStore.GetApiKeyAsync(agent.Provider, token) };
         var transport = handlerFactory.CreateHandler(nameof(EvaluationBudgetHandler));
         var http = new HttpClient(new EvaluationBudgetHandler(budget, profile, transport, dispatch))
@@ -46,7 +48,7 @@ internal sealed class EvaluationAgentFactory(
         try
         {
             var (client, aiAgent, instructions) = AgentExtensions.CreateComparisonAgent(
-                provider, agent, http, tools, credential);
+                provider, agent, http, tools, credential, profile.AnonymousLlamaCpp);
             return new(http, client, aiAgent, instructions);
         }
         catch
