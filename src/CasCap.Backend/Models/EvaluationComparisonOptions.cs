@@ -5,6 +5,9 @@ internal sealed record EvaluationComparisonOptions : IAppConfig
 {
     public static string ConfigurationSectionName => "CasCap:EvaluationComparisonOptions";
 
+    /// <summary>Allows authenticated definition publishers with activation permission to evaluate inline drafts.</summary>
+    public bool AllowMachineDraftInstructions { get; init; }
+
     [Range(1, 1000000)]
     public int MaximumRequests { get; init; } = 1000;
 

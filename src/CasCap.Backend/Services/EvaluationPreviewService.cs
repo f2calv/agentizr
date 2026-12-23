@@ -16,8 +16,6 @@ internal sealed class EvaluationPreviewService(EvaluationComparisonPlanner plann
     {
         if (request is null)
             return (null, "Invalid experiment request.", false);
-        if (!administration && request.Factor?.Kind == ExperimentFactor.Instructions)
-            return (null, "Draft instructions require administration access.", false);
         try
         {
             var resolved = await planner.ResolveExperimentAsync(agentName, request, token);

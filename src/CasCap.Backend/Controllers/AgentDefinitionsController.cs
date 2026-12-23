@@ -1,6 +1,7 @@
 using CasCap.AgentRuntime.Contracts.V1;
 using CasCap.AgentRuntime.Contracts.V1.Constants;
 using CasCap.Constants;
+using CasCap.Filters;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -76,6 +77,7 @@ public sealed class AgentDefinitionsController(AgentDefinitionApiService definit
     /// <inheritdoc cref="AgentDefinitionApiService.PreviewExperimentAsync"/>
     [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.ExperimentPreview, Name = "previewAgentEvaluationExperiment")]
     [Authorize(Policy = AgentRuntimePolicies.DefinitionActivate)]
+    [AuthorizeMachineDraft]
     [EndpointSummary("Resolves all experiment cells and bounds without inference")]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -88,6 +90,7 @@ public sealed class AgentDefinitionsController(AgentDefinitionApiService definit
     /// <inheritdoc cref="AgentDefinitionApiService.RunExperimentAsync"/>
     [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.Experiments, Name = "runAgentEvaluationExperiment")]
     [Authorize(Policy = AgentRuntimePolicies.DefinitionActivate)]
+    [AuthorizeMachineDraft]
     [EndpointSummary("Runs the exact supported experiment approved by preview")]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

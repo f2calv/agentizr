@@ -170,6 +170,17 @@ bounded comparison. Editing any draft invalidates that approval. Each cell repor
 parent revision and an instruction digest, not the draft text. No version is published,
 activated or made eligible for activation by an experiment.
 
+For automation, `CasCap:EvaluationComparisonOptions:AllowMachineDraftInstructions`
+defaults to `false`. With tenant authentication enabled and this option set to `true`,
+the existing `POST /api/v1/agents/{agentName}/definitions/experiments/preview` and
+`POST /api/v1/agents/{agentName}/definitions/experiments` routes accept the same draft
+factor. Both calls require a mapped bearer caller with a stable actor identifier and
+both `agent.definition.activate` and `agent.definition.publish`. Anonymous development
+access is not sufficient. Other factors keep their existing permissions.
+Use `AgentDefinitionAdminClient.PreviewExperimentAsync` and `RunExperimentAsync`
+with the exact previewed request and digest. Browser approvals cannot be transferred.
+Save the redacted report when the run returns; never automatically retry a paid run.
+
 ## Built-In Document Preparation Template
 
 On **New agent**, select **Use document-preparation (PdfReconciliationV2)** to start from the
