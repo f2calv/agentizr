@@ -27,6 +27,8 @@ internal sealed class ApprovedEvaluationSuiteCatalog : IApprovedEvaluationSuiteC
             var ids = pack.Cases.Select(c => c.Id).ToArray();
             var digest = EvaluationApproval.Digest(pack);
             if (!ids.All(EvaluationRedaction.Id) || descriptor.CaseIds?.SequenceEqual(ids) == false
+                || descriptor.CaseDescriptions?.Any(entry => !ids.Contains(entry.Key, StringComparer.Ordinal)
+                    || string.IsNullOrWhiteSpace(entry.Value) || entry.Value.Length > 300 || entry.Value.Any(char.IsControl)) == true
                 || pack.Cases.SelectMany(c => c.Turns).SelectMany(t => t.Checks).Any(c => !EvaluationRedaction.Id(c.Id))
                 || suite.FixtureDigest != "" && suite.FixtureDigest != digest)
                 throw new ValidationException("Invalid suite identifiers or fixture digest.");
@@ -37,6 +39,7 @@ internal sealed class ApprovedEvaluationSuiteCatalog : IApprovedEvaluationSuiteC
                 Descriptor = descriptor with
                 {
                     CaseIds = Array.AsReadOnly(ids),
+                    CaseDescriptions = descriptor.CaseDescriptions?.ToDictionary().AsReadOnly(),
                     Modalities = descriptor.Modalities.ToList().AsReadOnly(),
                     ProfileIds = descriptor.ProfileIds?.ToList().AsReadOnly(),
                 },
@@ -81,6 +84,7 @@ internal sealed class ApprovedEvaluationSuiteCatalog : IApprovedEvaluationSuiteC
             SuiteId = "chat-smoke",
             SuiteRevision = "1",
             DisplayName = "Synthetic chat smoke check",
+            CaseDescriptions = new Dictionary<string, string> { ["greeting"] = "Check that the model responds to a simple greeting request." },
             GraderRevision = "evaluation-v1",
             Modalities = [EvaluationModality.Chat],
         };

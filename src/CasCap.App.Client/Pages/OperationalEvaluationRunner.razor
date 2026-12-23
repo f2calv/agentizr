@@ -65,17 +65,26 @@
         {
             <MudAlert Severity="Severity.Warning">Select different versions.</MudAlert>
         }
-        <MudText Typo="Typo.h6" HtmlTag="h2">@(Subset ? "Exploratory subset" : "Full suite")</MudText>
+        <MudTooltip Text="Select a few cases to investigate a change, or select all cases for a full comparison. Only a full run can satisfy a full-suite policy.">
+            <MudText Typo="Typo.h6" HtmlTag="h2">@(Subset ? "Exploratory subset" : "Full suite")</MudText>
+        </MudTooltip>
+        @if (_suite.CaseDescriptions is { Count: > 0 })
+        {
+            <MudText Typo="Typo.body2">@_selected.Count of @_suite.CaseIds?.Count selected. Hover over a case or focus it for an example.</MudText>
+        }
         <MudStack Row="true" Wrap="Wrap.Wrap">
             @foreach (var id in _suite.CaseIds ?? [])
             {
-                <MudCheckBox @key="id" T="bool" Label="@id" Disabled="_busy" Value="_selected.Contains(id)"
-                             ValueChanged="selected => SelectCase(id, selected)" />
+                var help = _suite.CaseDescriptions?.GetValueOrDefault(id);
+                <MudTooltip @key="id" Text="@help" ShowOnFocus="true" Placement="Placement.Top" Delay="250">
+                    <MudCheckBox T="bool" Label="@id" AriaLabel="@(help is null ? id : $"{id}: {help}")"
+                                 Disabled="_busy" Value="_selected.Contains(id)" ValueChanged="selected => SelectCase(id, selected)" />
+                </MudTooltip>
             }
         </MudStack>
         @if (Subset)
         {
-            <MudAlert Severity="Severity.Info">Select at least one case. Exploratory results cannot satisfy a full-suite policy.</MudAlert>
+            <MudAlert Severity="Severity.Info">@(_selected.Count == 0 ? "Select at least one case." : "Exploratory results cannot satisfy a full-suite policy.")</MudAlert>
         }
         <MudText Typo="Typo.h6" HtmlTag="h2">Total limits · no retries or audio</MudText>
         <MudStack Row="true" Wrap="Wrap.Wrap">

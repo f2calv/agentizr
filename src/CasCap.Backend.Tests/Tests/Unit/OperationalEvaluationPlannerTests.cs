@@ -164,6 +164,12 @@ public sealed class OperationalEvaluationPlannerTests
         Assert.Single(options.Suites);
         var catalog = new ApprovedEvaluationSuiteCatalog(Options.Create(options));
         Assert.Equal(["greeting", "second"], Assert.Single(catalog.List()).CaseIds);
+        Assert.NotEmpty(Assert.Single(catalog.List()).CaseDescriptions!["greeting"]);
+        var invalid = suite with { Descriptor = suite.Descriptor with { CaseDescriptions = new Dictionary<string, string> { ["missing"] = "Unknown case" } } };
+        Assert.Throws<ValidationException>(() => new ApprovedEvaluationSuiteCatalog(Options.Create(options with
+        {
+            SuitesJson = JsonSerializer.Serialize(new[] { invalid }),
+        })));
         var subset = Request with { Selection = new() { Kind = EvaluationSelectionKind.ExploratorySubset, CaseIds = ["second"] } };
         var selected = Assert.Single(Assert.Single(catalog.Resolve(subset).Pack.Cases).Turns);
         Assert.True(selected.ToolResponses!["query"][0].GetProperty("ok").GetBoolean());

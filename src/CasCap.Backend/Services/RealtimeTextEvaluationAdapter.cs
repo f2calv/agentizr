@@ -145,6 +145,16 @@ internal sealed class RealtimeTextEvaluationAdapter
             SuiteId = Suite,
             SuiteRevision = "1",
             DisplayName = "Scripted realtime replay",
+            CaseDescriptions = new Dictionary<string, string>
+            {
+                ["intact"] = "Replay a complete turn with the expected transcript and response.",
+                ["silence"] = "Replay a quiet interval with no speech to recognise.",
+                ["early"] = "Check what happens when the turn ends before the speaker finishes.",
+                ["interrupted"] = "Replay an interruption during a turn.",
+                ["altered"] = "Check whether a changed transcript is distinguished from a wrong response.",
+                ["missing"] = "Replay speech without a transcript. Missing evidence cannot prove recognition.",
+                [Retry] = "Compare feedback on the same wrong answer twice, then a corrected answer.",
+            },
             GraderRevision = Grader,
             Modalities = [EvaluationModality.RealtimeText, EvaluationModality.SyntheticAudio],
             ProfileIds = [Profile],

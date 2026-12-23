@@ -144,10 +144,24 @@ incorrect `answer`. Use text checks and no-call expectations for this offline te
 dotnet test --project src\CasCap.Backend.Tests -c Release --filter-class CasCap.Tests.Unit.ConsumerEvaluationFixtureTests
 ```
 
+A suite descriptor can include `caseDescriptions` keyed by case ID. Use a short public
+explanation or synthetic example (up to 300 characters). The runner shows it on hover
+or keyboard focus. Do not include private data, answer keys or hidden fixture contents.
+
 A skipped test means no input was selected. A pass verifies the examples against the catalog
 and grader, not the published definitions. For caller-qualified remote tools, pin a synthetic
 manifest for each definition revision. These declarations cannot invoke a remote function or
 convey a caller identity. Live access still requires the normal delegated identity.
+
+### Testing draft instructions without publication
+
+The administration experiment API accepts `draft-instructions` as a single factor with
+no target. Choose a published inline reference, supply one to seven distinct instruction
+strings as alternative values and provide pinned `toolSurfaces` (an empty object for no
+remote sources). Discovery is not allowed. Preview first, then explicitly approve the
+bounded comparison. Editing any draft invalidates that approval. Each cell reports the
+parent revision and an instruction digest, not the draft text. No version is published,
+activated or made eligible for activation by an experiment.
 
 ## Built-In Document Preparation Template
 

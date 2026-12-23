@@ -14,4 +14,6 @@ public sealed record ExperimentFactor(string Kind, [property: JsonIgnore(Conditi
     public const string Schema = "tool-input-schema";
     /// <summary>Inactive alternative revision.</summary>
     public const string Revision = "definition-revision";
+    /// <summary>Transient inline instructions for a fixture-only administration experiment.</summary>
+    public const string Instructions = "draft-instructions";
 }

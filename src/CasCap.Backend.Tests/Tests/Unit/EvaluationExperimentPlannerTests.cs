@@ -126,6 +126,32 @@ public sealed class EvaluationExperimentPlannerTests
     }
 
     [Fact]
+    public async Task ResolveExperimentAsync_DraftInstructionsStayTransientAndBoundToApproval()
+    {
+        var request = Request(new(ExperimentFactor.Instructions), "New synthetic instructions.");
+        var result = await ResolveAsync(request);
+        var revisions = result.Execution!.Revisions;
+        Assert.Equal("Answer test requests.", revisions[0].Definition.Agent.Instructions);
+        Assert.Equal(revisions[0].Definition.Agent with { Instructions = "New synthetic instructions." }, revisions[1].Definition.Agent);
+        Assert.Equal(revisions[0].Definition.Version, revisions[1].Definition.Version);
+        Assert.Equal(revisions[0].Bindings, revisions[1].Bindings);
+        var factory = new CapturingFactory();
+        var runner = new EvaluationTrialRunner(factory, AgentDefinitionEvaluatorTests.CreateBinder(), NullLoggerFactory.Instance);
+        var trial = await runner.RunAsync(revisions[1].Definition, result.Execution.Pack.Cases[0], 1,
+            revisions[1].Bindings, TimeSpan.FromSeconds(5), Token);
+        Assert.Equal("complete", trial.Status);
+        Assert.Equal("New synthetic instructions.", factory.Instructions);
+        var cells = result.Preview.Cells;
+        Assert.NotNull(cells[0].Conditions!.InstructionsDigest);
+        Assert.NotEqual(cells[0].Conditions!.InstructionsDigest, cells[1].Conditions!.InstructionsDigest);
+        Assert.DoesNotContain("New synthetic instructions.", JsonSerializer.Serialize(result.Preview), StringComparison.Ordinal);
+        var changed = await ResolveAsync(Request(request.Factor, "Different draft."));
+        Assert.NotEqual(result.Execution.Fingerprint, changed.Execution!.Fingerprint);
+        await Assert.ThrowsAsync<ValidationException>(() => ResolveAsync(request with { Pack = request.Pack with { ToolSurfaces = null } }));
+        await Assert.ThrowsAsync<ValidationException>(() => ResolveAsync(Request(request.Factor, new string('a', 100_001))));
+    }
+
+    [Fact]
     public async Task ResolveExperimentAsync_RevisionScopeAndConfounding()
     {
         var request = Request(new(ExperimentFactor.Revision), "v2");
@@ -156,6 +182,9 @@ public sealed class EvaluationExperimentPlannerTests
 
     [Theory]
     [InlineData(ExperimentFactor.Profile, null, "\"test\"")]
+    [InlineData(ExperimentFactor.Instructions, null, "\"Answer test requests.\"")]
+    [InlineData(ExperimentFactor.Instructions, null, "\"  \"")]
+    [InlineData(ExperimentFactor.Instructions, null, "42")]
     [InlineData(ExperimentFactor.Profile, null, "\"alias\"")]
     [InlineData(ExperimentFactor.Setting, OutputTokens, "512")]
     [InlineData(ExperimentFactor.Setting, "temperature", "1")]
@@ -241,11 +270,13 @@ public sealed class EvaluationExperimentPlannerTests
     private sealed class CapturingFactory : IEvaluationAgentFactory
     {
         public AIFunction? Tool { get; private set; }
+        public string? Instructions { get; private set; }
         public bool IsOffline => true;
 
         public (AIAgent Agent, string Instructions) Create(ProviderConfig provider, AgentConfig agent, List<AITool> tools)
         {
             Tool = Assert.IsAssignableFrom<AIFunction>(Assert.Single(tools));
+            Instructions = agent.Instructions;
             return new ScriptedEvaluationAgentFactory(ScriptedEvaluationAgentFactory.Answer("yes")).Create(provider, agent, tools);
         }
     }

@@ -180,7 +180,7 @@ internal sealed partial class EvaluationComparisonPlanner(
             MinimumSpend += calls * profile.MaximumCost!.Value;
         }
 
-        public ComparisonPreview.Condition Add(Revision revision, string? commonProfile)
+        public ComparisonPreview.Condition Add(Revision revision, string? commonProfile, string? instructionsDigest = null)
         {
             var (definition, _, bindings) = revision;
             var profile = revision.Profile;
@@ -210,7 +210,10 @@ internal sealed partial class EvaluationComparisonPlanner(
             Reserve(profile, pack.Cases.Sum(c => c.Turns.Count) * trials);
             var condition = new ComparisonPreview.Condition(definition.Version, profile.Type.ToString(), profile.Model, commonProfile,
                 Digest(surface), profile.Revision, Digest(new { agent.MaximumOutputTokens, provider.ReasoningEffort, name }),
-                "text", "evaluation-v1", RubricRevisions);
+                "text", "evaluation-v1", RubricRevisions)
+            {
+                InstructionsDigest = instructionsDigest,
+            };
             Conditions.Add(condition);
             return condition;
         }
