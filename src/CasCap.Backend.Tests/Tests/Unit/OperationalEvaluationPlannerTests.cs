@@ -146,6 +146,40 @@ public sealed class OperationalEvaluationPlannerTests
     };
 
     [Fact]
+    public void SuitesFile_BindsAndSnapshotsTheApprovedArray()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        const string file = "evaluation-suites.json";
+        var path = Path.Combine(directory.FullName, file);
+        try
+        {
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [$"{OperationalEvaluationOptions.ConfigurationSectionName}:SuitesFile"] = file,
+            }).Build();
+            var options = configuration.GetSection(OperationalEvaluationOptions.ConfigurationSectionName).Get<OperationalEvaluationOptions>()!;
+            Assert.Throws<FileNotFoundException>(() => options.LoadSuitesFile(directory.FullName));
+            Assert.Throws<ValidationException>(() => (options with { SuitesJson = "[]" }).LoadSuitesFile(directory.FullName));
+            Assert.Throws<ValidationException>(() => (options with { SuitesFile = "../outside.json" }).LoadSuitesFile(directory.FullName));
+            File.WriteAllText(path, "[");
+            Assert.Throws<JsonException>(() => options.LoadSuitesFile(directory.FullName));
+
+            var suite = ApprovedEvaluationSuiteCatalog.Sample();
+            File.WriteAllText(path, JsonSerializer.Serialize(new[] { suite }, JsonSerializerOptions.Web));
+            options.LoadSuitesFile(directory.FullName);
+            File.Delete(path);
+            var catalog = new ApprovedEvaluationSuiteCatalog(Options.Create(options));
+            Assert.Equal(suite.Descriptor.SuiteId, Assert.Single(catalog.List()).SuiteId);
+            Assert.Equal(EvaluationApproval.Digest(suite.Pack), catalog.Resolve(Request).FixtureDigest);
+        }
+        finally
+        {
+            File.Delete(path);
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public void Resolve_ApprovedJsonSnapshot()
     {
         var sample = new ApprovedEvaluationSuiteCatalog(Options.Create(new OperationalEvaluationOptions())).Resolve(Request);

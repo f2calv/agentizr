@@ -15,9 +15,10 @@ public sealed class ConsumerEvaluationFixtureTests
     [Fact(SkipUnless = nameof(Enabled), Skip = "Set CASCAP_EVALUATION_SUITE to a synthetic chat suite file.")]
     public async Task ChatSuite_ConformingAndBrokenExamples()
     {
-        var path = Environment.GetEnvironmentVariable(SuiteVariable)!;
+        var path = Path.GetFullPath(Environment.GetEnvironmentVariable(SuiteVariable)!);
         var token = TestContext.Current.CancellationToken;
-        var options = new OperationalEvaluationOptions { SuitesJson = await File.ReadAllTextAsync(path, token) };
+        var options = new OperationalEvaluationOptions { SuitesFile = Path.GetFileName(path) };
+        options.LoadSuitesFile(Path.GetDirectoryName(path)!);
         var catalog = new ApprovedEvaluationSuiteCatalog(Options.Create(options));
         var descriptor = Assert.Single(catalog.List());
         Assert.Equal("chat", Assert.Single(descriptor.Modalities));

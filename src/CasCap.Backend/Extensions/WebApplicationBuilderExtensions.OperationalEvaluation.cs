@@ -9,6 +9,7 @@ public static partial class WebApplicationBuilderExtensions
     {
         builder.Services.AddOptionsWithValidateOnStart<OperationalEvaluationOptions>()
             .BindConfiguration(OperationalEvaluationOptions.ConfigurationSectionName)
+            .PostConfigure(options => options.LoadSuitesFile(builder.Environment.ContentRootPath))
             .ValidateDataAnnotations()
             .Validate(options =>
             {
@@ -24,7 +25,7 @@ public static partial class WebApplicationBuilderExtensions
             }, "Invalid approved evaluation suite JSON, identifiers or fixtures.")
             .Validate(_ => !builder.Configuration.GetSection(OperationalEvaluationOptions.ConfigurationSectionName)
                 .GetSection(nameof(OperationalEvaluationOptions.Suites)).GetChildren().Any(),
-                "Supply approved Suites as a single JSON string, not flattened configuration keys.")
+                "Use SuitesFile or supply Suites as one JSON string, not flattened configuration keys.")
             .Validate(options => !options.HistoryEnabled || postgresEnabled,
                 "Operational evaluation history requires PostgreSQL.")
             .Validate(options => options.ActivationPolicies is not null && (postgresEnabled || options.ActivationPolicies.Length == 0),

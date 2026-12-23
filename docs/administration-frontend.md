@@ -139,6 +139,32 @@ name-only access for definitions without the setting.
 The selection applies only when a realtime section exists and does not change text execution or
 ongoing calls.
 
+## Registering approved suites
+
+Bind application settings from appsettings. Keep the defaults on the options types and
+override only deployment-specific values. For a large catalog, mount a read-only JSON
+file in the server content root alongside the private appsettings overlay:
+
+```json
+{
+  "CasCap": {
+    "OperationalEvaluationOptions": {
+      "SuitesFile": "evaluation-suites.json"
+    }
+  }
+}
+```
+
+The file is the complete reviewed array of approved suites, not an appsettings section.
+The server reads it once at startup using the typed suite contract, preserving JSON
+types in constraints and tool responses. Missing files, invalid fixtures and simultaneous
+inline `Suites` and `SuitesFile` settings prevent startup. Without either source the
+built-in samples apply. Keep any revisions required by activation policies.
+
+Store large non-secret files outside inline Helm values and reference the ConfigMap
+by name. Roll the pods after changing either file. Keep credentials in the secret
+provider and use environment variables only for host switches or workload selection.
+
 ## Checking a synthetic chat suite
 
 Before registration, set `CASCAP_EVALUATION_SUITE` to an absolute path containing a JSON
