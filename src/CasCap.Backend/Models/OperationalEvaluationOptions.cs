@@ -11,7 +11,7 @@ internal sealed record OperationalEvaluationOptions : IAppConfig
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         NumberHandling = JsonNumberHandling.Strict,
     };
-    private readonly ApprovedEvaluationSuite[]? _registrations;
+    private ApprovedEvaluationSuite[]? _registrations;
 
     /// <inheritdoc/>
     public static string ConfigurationSectionName => "CasCap:OperationalEvaluationOptions";
@@ -33,11 +33,32 @@ internal sealed record OperationalEvaluationOptions : IAppConfig
     [ConfigurationKeyName(nameof(Suites))]
     public string? SuitesJson { get; init; }
 
+    /// <summary>Optional approved suite array in a separate file relative to the host content root.</summary>
+    [MinLength(1)]
+    public string? SuitesFile { get; init; }
+
+    /// <summary>Capture the typed file once before startup validation and catalog construction.</summary>
+    internal void LoadSuitesFile(string contentRoot)
+    {
+        if (SuitesFile is null)
+            return;
+        if (SuitesJson is not null || _registrations is not null)
+            throw new ValidationException("Configure only one approved suite source.");
+        if (string.IsNullOrWhiteSpace(SuitesFile) || Path.GetFileName(SuitesFile) != SuitesFile
+            || !SuitesFile.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            throw new ValidationException("SuitesFile must name a JSON file in the content root.");
+
+        using var stream = File.OpenRead(Path.Combine(contentRoot, SuitesFile));
+        _registrations = JsonSerializer.Deserialize<ApprovedEvaluationSuite[]>(stream, Json)
+            ?? throw new ValidationException("Expected an approved suite array in SuitesFile.");
+    }
+
     /// <summary>Typed host registrations bypass the configuration binder, which cannot preserve JSON element kinds.</summary>
     internal ApprovedEvaluationSuite[] Suites
     {
         get => (SuitesJson, _registrations) switch
         {
+            (null, null) when SuitesFile is not null => throw new ValidationException("Approved suite file was not loaded."),
             (null, var registrations) => registrations ?? [ApprovedEvaluationSuiteCatalog.Sample(), RealtimeTextEvaluationAdapter.Sample()],
             (var json, null) => JsonSerializer.Deserialize<ApprovedEvaluationSuite[]>(json, Json)
                 ?? throw new ValidationException("Expected approved suites."),

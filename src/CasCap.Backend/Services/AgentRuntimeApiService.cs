@@ -9,7 +9,8 @@ namespace CasCap.Services;
 /// <summary>Maps runtime operations to version 1 DTOs and orchestrates execution streams.</summary>
 public sealed class AgentRuntimeApiService(
     AgentExecutionCoordinator coordinator,
-    AgentSessionControlService controlSvc)
+    AgentSessionControlService controlSvc,
+    AgentPublicNames publicNames)
 {
     /// <summary>Gets tenant-scoped agent session status.</summary>
     public async Task<AgentSessionInfoResponse?> GetSessionAsync(
@@ -167,7 +168,7 @@ public sealed class AgentRuntimeApiService(
             SingleReader = true,
             SingleWriter = true,
         });
-        var execution = ExecuteStreamAsync(agentName, request, coordinator, channel.Writer, cancellationToken);
+        var execution = ExecuteStreamAsync(agentName, request, channel.Writer, cancellationToken);
         // Surface acquisition failures before JSON streaming commits a successful HTTP status.
         try
         {
@@ -197,10 +198,9 @@ public sealed class AgentRuntimeApiService(
         }
     }
 
-    private static async Task ExecuteStreamAsync(
+    private async Task ExecuteStreamAsync(
         string agentName,
         RunAgentRequest request,
-        AgentExecutionCoordinator coordinator,
         ChannelWriter<RunAgentStreamItem> writer,
         CancellationToken cancellationToken)
     {
@@ -234,7 +234,7 @@ public sealed class AgentRuntimeApiService(
         BypassSession = request.BypassSession,
     };
 
-    private static RunAgentResponse MapResponse(RunAgentRequest request, AgentExecutionResult result) => new()
+    private RunAgentResponse MapResponse(RunAgentRequest request, AgentExecutionResult result) => new()
     {
         SessionId = request.SessionId,
         OutputText = result.OutputText,
@@ -279,10 +279,10 @@ public sealed class AgentRuntimeApiService(
             : [],
     };
 
-    private static RunAgentEvent MapEvent(AgentExecutionEvent executionEvent, bool includeDiagnosticDetails) => new()
+    private RunAgentEvent MapEvent(AgentExecutionEvent executionEvent, bool includeDiagnosticDetails) => new()
     {
         Type = executionEvent.Type,
-        AgentName = executionEvent.AgentName,
+        AgentName = executionEvent.AgentName is { } name ? publicNames.Public(name) : null,
         Depth = executionEvent.Depth,
         ModelName = executionEvent.ModelName,
         ElapsedMilliseconds = executionEvent.Elapsed?.TotalMilliseconds,

@@ -21,7 +21,11 @@ public sealed class OperationalEvaluationUiTests
         using var handler = new EvaluationHandler();
         var html = await RenderAsync<OperationalEvaluationRunner>(handler, Scope, "", async (root, controls) =>
         {
+            Assert.Contains(controls.OfType<MudTooltip>(), tooltip => tooltip.Text == "Repeat a pending question.");
+            Assert.Equal("first: Repeat a pending question.", controls.OfType<MudCheckBox<bool>>().Single(c => c.Label == "first").AriaLabel);
             await controls.OfType<MudCheckBox<bool>>().Single(c => c.Label == "second").ValueChanged.InvokeAsync(false);
+            Assert.Contains("1 of 2 selected", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.DoesNotContain("Select at least one case.", root.ToHtmlString(), StringComparison.Ordinal);
             await controls.OfType<MudSelect<string>>().Single(c => c.Label == "Profile").ValueChanged.InvokeAsync("compact");
             await ClickAsync(controls, "preview");
             Assert.Contains("pricing-v1", root.ToHtmlString(), StringComparison.Ordinal);
@@ -191,7 +195,8 @@ public sealed class OperationalEvaluationUiTests
                 {
                     new() { SuiteId = "audio", SuiteRevision = "v1", DisplayName = "Audio only", GraderRevision = "grader", Modalities = ["syntheticAudio"] },
                     new() { SuiteId = "suite", SuiteRevision = "v1", DisplayName = "Chat", GraderRevision = "grader",
-                        Modalities = ["chat"], CaseIds = ["first", "second"], ProfileIds = ["compact"] },
+                        Modalities = ["chat"], CaseIds = ["first", "second"], ProfileIds = ["compact"],
+                        CaseDescriptions = new Dictionary<string, string> { ["first"] = "Repeat a pending question." } },
                 });
             Assert.Equal(HttpMethod.Post, request.Method);
             Assert.Equal("test", Assert.Single(request.Headers.GetValues(AdministrationRoutes.AntiforgeryHeaderName)));

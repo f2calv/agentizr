@@ -144,16 +144,26 @@ public static partial class AgentExtensions
     /// <summary>Routes comparison attempts, including Azure SDK retries, through the supplied budget guard.</summary>
     public static (IChatClient chatClient, AIAgent agent, string instructions) CreateComparisonAgent(
         ProviderConfig provider, AgentConfig agentConfig, HttpClient httpClient, IEnumerable<AITool> tools,
-        TokenCredential? tokenCredential) =>
+        TokenCredential? tokenCredential, bool anonymousLlamaCpp = false) =>
         CreateAgentCore(provider, agentConfig, httpClient, tools, null, null, null, null, null, tokenCredential,
-            false, null, null, null, true);
+            false, null, null, null, true, anonymousLlamaCpp);
+
+    private sealed class AnonymousLlamaCppPolicy : AuthenticationPolicy
+    {
+        public override void Process(PipelineMessage message, IReadOnlyList<PipelinePolicy> pipeline, int currentIndex) =>
+            ProcessNext(message, pipeline, currentIndex);
+
+        public override ValueTask ProcessAsync(PipelineMessage message, IReadOnlyList<PipelinePolicy> pipeline, int currentIndex) =>
+            ProcessNextAsync(message, pipeline, currentIndex);
+    }
 
     private static (IChatClient chatClient, AIAgent agent, string instructions) CreateAgentCore(
         ProviderConfig provider, AgentConfig agentConfig, HttpClient? httpClient, IEnumerable<AITool>? tools,
         Action<ChatClientBuilder>? configureChatClient, Action<AIAgentBuilder>? configureAgent,
         Assembly? instructionsAssembly, AIConfig? aiConfig, string? otelSourceName, TokenCredential? tokenCredential,
         bool enableSensitiveTelemetryData, ILoggerFactory? loggerFactory, SessionCompactionConfig? sessionCompaction,
-        Func<AgentStructuredResponse, CancellationToken, ValueTask>? onStructuredResponse, bool comparison)
+        Func<AgentStructuredResponse, CancellationToken, ValueTask>? onStructuredResponse, bool comparison,
+        bool anonymousLlamaCpp = false)
     {
         var agentLogger = loggerFactory?.CreateLogger(nameof(AgentExtensions)) ?? NullLogger.Instance;
         var suppliedHttpClient = httpClient;
@@ -204,10 +214,6 @@ public static partial class AgentExtensions
         }
         else if (provider.Type == AgentType.OpenAI)
         {
-            var apiKey = provider.ApiKey
-                ?? throw new InvalidOperationException(
-                    $"Agent '{agentConfig.Name}' requires an {nameof(ProviderConfig.ApiKey)} for {nameof(AgentType.OpenAI)}.");
-
             var clientOptions = new OpenAIClientOptions
             {
                 Endpoint = provider.Endpoint,
@@ -216,7 +222,20 @@ public static partial class AgentExtensions
             if (suppliedHttpClient is not null)
                 clientOptions.Transport = new HttpClientPipelineTransport(suppliedHttpClient);
 
-            chatClientBuilder = new OpenAIClient(new ApiKeyCredential(apiKey), clientOptions)
+            OpenAIClient client;
+            if (anonymousLlamaCpp && comparison && provider.Endpoint is { IsAbsoluteUri: true, AbsolutePath: "/v1/" })
+            {
+#pragma warning disable OPENAI001 // The SDK's custom authentication policy constructor is experimental.
+                client = new OpenAIClient(new AnonymousLlamaCppPolicy(), clientOptions);
+#pragma warning restore OPENAI001
+            }
+            else
+            {
+                var apiKey = provider.ApiKey ?? throw new InvalidOperationException(
+                    $"Agent '{agentConfig.Name}' requires an {nameof(ProviderConfig.ApiKey)} for {nameof(AgentType.OpenAI)}.");
+                client = new OpenAIClient(new ApiKeyCredential(apiKey), clientOptions);
+            }
+            chatClientBuilder = client
                 .GetChatClient(provider.ModelName)
                 .AsIChatClient()
                 .AsBuilder();

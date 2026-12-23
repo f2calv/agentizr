@@ -117,6 +117,13 @@ The apps page lists each app's caller applications by the display name configure
 `TenantAuthenticationConfig:CallerApplicationNames`, with the identifier in a tooltip; an
 application without a configured name shows its identifier.
 
+Set `CasCap:AgentRuntimeConfig:Tenants:example:PublicAgentNames:assistant` to `guide` to list
+and address `assistant` as `guide` in administration and runtime discovery. Choose an unused
+name, including inactive versions. Both HTTP routes resolve to the same stored key, so old
+links and client settings continue to work. Definitions returned over HTTP project the new
+name; stored snapshots, sessions, evaluation evidence and internal bindings retain their keys.
+Remove the mapping to roll back and switch clients using the new route back to the stored key.
+
 Activation and deactivation send the active version the page displayed. If another administrator
 changed it first, the server answers 409 and the page refreshes instead of overwriting their
 decision. Replicas may keep serving the previous version for the short active-definition cache
@@ -131,6 +138,121 @@ permits authenticated learner calls; **Disabled** blocks new voice calls; **Lega
 name-only access for definitions without the setting.
 The selection applies only when a realtime section exists and does not change text execution or
 ongoing calls.
+
+## Registering approved suites
+
+Bind application settings from appsettings. Keep the defaults on the options types and
+override only deployment-specific values. For a large catalog, mount a read-only JSON
+file in the server content root alongside the private appsettings overlay:
+
+```json
+{
+  "CasCap": {
+    "OperationalEvaluationOptions": {
+      "SuitesFile": "evaluation-suites.json"
+    }
+  }
+}
+```
+
+The file is the complete reviewed array of approved suites, not an appsettings section.
+The server reads it once at startup using the typed suite contract, preserving JSON
+types in constraints and tool responses. Missing files, invalid fixtures and simultaneous
+inline `Suites` and `SuitesFile` settings prevent startup. Without either source the
+built-in samples apply. Keep any revisions required by activation policies.
+
+Store large non-secret files outside inline Helm values and reference the ConfigMap
+by name. Roll the pods after changing either file. Keep credentials in the secret
+provider and use environment variables only for host switches or workload selection.
+
+## Checking a synthetic chat suite
+
+Before registration, set `CASCAP_EVALUATION_SUITE` to an absolute path containing a JSON
+array with one approved chat suite. Put a sibling `*.examples.json` beside the `*.json`
+input. Its `conforming` object maps every case ID to an ordered array of synthetic replies.
+Its non-empty `broken` array identifies each `case`, one-based `turn`, `check` and deliberately
+incorrect `answer`. Use text checks and no-call expectations for this offline test.
+
+```powershell
+dotnet test --project src\CasCap.Backend.Tests -c Release --filter-class CasCap.Tests.Unit.ConsumerEvaluationFixtureTests
+```
+
+A suite descriptor can include `caseDescriptions` keyed by case ID. Use a short public
+explanation or synthetic example (up to 300 characters). The runner shows it on hover
+or keyboard focus. Do not include private data, answer keys or hidden fixture contents.
+
+A skipped test means no input was selected. A pass verifies the examples against the catalog
+and grader, not the published definitions. For caller-qualified remote tools, pin a synthetic
+manifest for each definition revision. These declarations cannot invoke a remote function or
+convey a caller identity. Live access still requires the normal delegated identity.
+
+### Testing draft instructions without publication
+
+The administration experiment API accepts `draft-instructions` as a single factor with
+no target. Choose a published inline reference, supply one to seven distinct instruction
+strings as alternative values and provide pinned `toolSurfaces` (an empty object for no
+remote sources). Discovery is not allowed. Preview first, then explicitly approve the
+bounded comparison. Editing any draft invalidates that approval. Each cell reports the
+parent revision and an instruction digest, not the draft text. No version is published,
+activated or made eligible for activation by an experiment.
+
+For automation, `CasCap:EvaluationComparisonOptions:AllowMachineDraftInstructions`
+defaults to `false`. With tenant authentication enabled and this option set to `true`,
+the existing `POST /api/v1/agents/{agentName}/definitions/experiments/preview` and
+`POST /api/v1/agents/{agentName}/definitions/experiments` routes accept the same draft
+factor. Both calls require a mapped bearer caller with a stable actor identifier and
+both `agent.definition.activate` and `agent.definition.publish`. Anonymous development
+access is not sufficient. Other factors keep their existing permissions.
+Use `AgentDefinitionAdminClient.PreviewExperimentAsync` and `RunExperimentAsync`
+with the exact previewed request and digest. Browser approvals cannot be transferred.
+Save the redacted report when the run returns; never automatically retry a paid run.
+
+For synthetic troubleshooting only, a host can additionally enable
+`CasCap:EvaluationComparisonOptions:AllowSyntheticAnswerInspection` (off by default).
+Use only reviewed synthetic inputs and tool fixtures. Preview the machine draft with
+`inspectSyntheticAnswers: true`, then send the approved `{ request, previewDigest }`
+to `POST /api/v1/agents/{agentName}/definitions/experiments/inspect` **instead of**
+the ordinary run route. This runs the experiment once; it cannot retrieve old answers.
+The response contains the normal redacted `report` and transient `answers` for
+`answer-mismatch` turns keyed by cell, case, repetition and turn. The model can echo
+instructions or fixture data. Inspect text only in a private, non-recorded session.
+Never log or persist the envelope or answers; save only `report`. The standard report
+helper is for ordinary runs, not this endpoint. No browser or history access is added.
+
+### Comparing published revisions on llama.cpp
+
+For a trusted, isolated llama.cpp server exposing OpenAI-compatible chat without
+authentication, add an entry under `CasCap:EvaluationComparisonOptions:Profiles`:
+
+```json
+{
+  "Edge": {
+    "Type": "OpenAI",
+    "AnonymousLlamaCpp": true,
+    "Endpoint": "https://example.com/v1/",
+    "Model": "example-model",
+    "Revision": "example-revision",
+    "MaximumInputBytes": 32768,
+    "MaximumOutputTokens": 1024,
+    "MaximumCost": 0,
+    "PricingRevision": "local-unmetered",
+    "Tools": true,
+    "AllowOverride": true
+  }
+}
+```
+
+The opt-in applies only to evaluation. It sends no credentials and permits HTTP on a
+trusted network; prefer HTTPS. Use synthetic cases only. Confirm the exact loaded
+model, template, tool support and context budget. Zero metered cost does not mean zero
+compute cost. Standard OpenAI profiles still require HTTPS and credentials.
+
+Set `commonProfile` to `Edge` on the comparison preview and execution requests,
+with an inactive candidate and `pack.toolSurfaces` pinned for both versions.
+Do not request discovery with pinned declarations. Verify both preview conditions
+before approving. The `model-profile` experiment factor instead runs the original
+provider as the reference and may incur cloud spend. Neither operation changes the
+active definition or verifies realtime audio.
 
 ## Built-In Document Preparation Template
 

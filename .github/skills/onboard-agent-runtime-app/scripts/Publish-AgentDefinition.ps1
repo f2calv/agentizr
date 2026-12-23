@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-#Requires -Version 7.4
+#Requires -Version 7.6
 
 <#
 .SYNOPSIS
@@ -29,10 +29,20 @@ Audit reason recorded with publication and activation. Never include secrets or 
 .PARAMETER ApiBaseAddress
 Runtime base address. When omitted, a port-forward to the in-cluster runtime is opened.
 
+.PARAMETER Experiment
+Trusted local operation receiving the HTTPS agents URI and temporary secure bearer token.
+This parameter set skips all publication and activation. Review the operation before use.
+
+.PARAMETER Namespace
+Namespace for the optional publication port-forward.
+
+.PARAMETER LocalPort
+Local port for the optional publication port-forward.
+
 .EXAMPLE
 ./Publish-AgentDefinition.ps1 -EntraTenantId <tenant-guid> -Tenant <tenant> -DefinitionPath ./CommsAgent.json -ChangeReason 'Initial tutor definition.' -WhatIf
 #>
-[CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+[CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High', DefaultParameterSetName = 'Publish')]
 param(
     [Parameter(Mandatory)]
     [guid] $EntraTenantId,
@@ -41,12 +51,17 @@ param(
     [ValidatePattern('^[a-z0-9-]+$')]
     [string] $Tenant,
 
-    [Parameter(Mandatory)]
+    [Parameter(Mandatory, ParameterSetName = 'Publish')]
     [string[]] $DefinitionPath,
 
-    [Parameter(Mandatory)]
+    [Parameter(Mandatory, ParameterSetName = 'Publish')]
     [string] $ChangeReason,
 
+    [Parameter(Mandatory, ParameterSetName = 'Experiment')]
+    [scriptblock] $Experiment,
+
+    [Parameter(Mandatory, ParameterSetName = 'Experiment')]
+    [Parameter(ParameterSetName = 'Publish')]
     [uri] $ApiBaseAddress,
 
     [string] $Namespace = 'agentizr',
@@ -113,7 +128,14 @@ function Get-AdminToken {
     }
 }
 
-$definitions = @($DefinitionPath | ForEach-Object {
+if ($MyInvocation.InvocationName -eq '.') { return }
+$experimentMode = $PSCmdlet.ParameterSetName -eq 'Experiment'
+if ($experimentMode -and ($ApiBaseAddress.Scheme -ne 'https' -or $ApiBaseAddress.UserInfo -or
+        $ApiBaseAddress.Query -or $ApiBaseAddress.Fragment)) {
+    throw 'Use a trusted HTTPS runtime origin for experiments.'
+}
+$definitions = @(if (!$experimentMode) {
+    $DefinitionPath | ForEach-Object {
         $definition = Get-Content -LiteralPath $_ -Raw | ConvertFrom-Json -Depth 100
         foreach ($property in 'agentName', 'definitionVersion', 'schemaVersion', 'definition') {
             if ($null -eq $definition.PSObject.Properties[$property]) {
@@ -121,7 +143,8 @@ $definitions = @($DefinitionPath | ForEach-Object {
             }
         }
         $definition
-    })
+    }
+})
 
 $apiApplications = @(Invoke-AzJson @('ad', 'app', 'list', '--filter', "displayName eq 'agentizr-api'", '--output', 'json'))
 $adminApplications = @(Invoke-AzJson @('ad', 'app', 'list', '--filter', "displayName eq 'agentizr-$Tenant-admin'", '--output', 'json'))
@@ -134,9 +157,14 @@ if (@($adminApplication.keyCredentials).Count -ne 0) {
     throw "agentizr-$Tenant-admin already has a credential; refusing to replace it."
 }
 
-Write-Host "Definitions to publish for tenant '$Tenant':"
-$definitions | ForEach-Object { Write-Host "  $($_.agentName) $($_.definitionVersion)" }
-if (!$PSCmdlet.ShouldProcess("tenant '$Tenant'", "Publish and activate $($definitions.Count) definition(s)")) {
+$operation = if ($experimentMode) {
+    'Run the supplied experiment operation with temporary publisher access'
+} else {
+    Write-Host "Definitions to publish for tenant '$Tenant':"
+    $definitions | ForEach-Object { Write-Host "  $($_.agentName) $($_.definitionVersion)" }
+    "Publish and activate $($definitions.Count) definition(s)"
+}
+if (!$PSCmdlet.ShouldProcess("tenant '$Tenant'", $operation)) {
     return
 }
 
@@ -155,10 +183,10 @@ try {
     $graphToken = $null
 
     $privateKey = [Security.Cryptography.RSA]::Create(3072)
-    $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new("CN=agentizr-$Tenant-admin-ephemeral", $privateKey,
+    $certificateRequest = [Security.Cryptography.X509Certificates.CertificateRequest]::new("CN=agentizr-$Tenant-admin-ephemeral", $privateKey,
         [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
     $notBefore = [DateTimeOffset]::UtcNow.AddMinutes(-5)
-    $certificate = $request.CreateSelfSigned($notBefore, $notBefore.AddHours(1))
+    $certificate = $certificateRequest.CreateSelfSigned($notBefore, $notBefore.AddHours(1))
     Set-ApplicationKeyCredential -ObjectId $adminApplication.id -Headers $graphHeaders -KeyCredential @(@{
             customKeyIdentifier = [Convert]::ToBase64String($certificate.GetCertHash())
             displayName         = 'agent-runtime-definition-publication'
@@ -172,6 +200,17 @@ try {
 
     $token = Get-AdminToken -ClientId $adminApplication.appId -Scope "api://$($apiApplication.appId)/.default" `
         -Certificate $certificate -PrivateKey $privateKey
+    if ($experimentMode) {
+        $secureToken = ConvertTo-SecureString $token -AsPlainText -Force
+        $token = $null
+        try {
+            & $Experiment "$($ApiBaseAddress.AbsoluteUri.TrimEnd('/'))/api/v1/agents" $secureToken
+        }
+        finally {
+            $secureToken.Dispose()
+        }
+        return
+    }
     $headers = @{ Authorization = "Bearer $token" }
     $token = $null
 
@@ -236,11 +275,22 @@ try {
 }
 finally {
     if ($null -ne $portForward -and -not $portForward.HasExited) { $portForward.Kill() }
-    if ($credentialInstalled) {
-        Set-ApplicationKeyCredential -ObjectId $adminApplication.id -Headers $graphHeaders -KeyCredential @()
-    }
     $headers = $null
-    $graphHeaders = $null
-    if ($null -ne $certificate) { $certificate.Dispose() }
     if ($null -ne $privateKey) { $privateKey.Dispose() }
+    if ($null -ne $certificate) {
+        $keyIdentifier = [Convert]::ToBase64String($certificate.GetCertHash())
+        $certificate.Dispose()
+    }
+    if ($credentialInstalled) {
+        $applicationUri = "https://graph.microsoft.com/v1.0/applications/$($adminApplication.id)?`$select=keyCredentials"
+        $keys = (Invoke-RestMethod -Uri $applicationUri -Headers $graphHeaders).keyCredentials
+        if ($keys.Count -ne 1 -or $keys[0].customKeyIdentifier -cne $keyIdentifier) {
+            throw 'Publisher keys changed unexpectedly. Review the temporary certificate before cleanup.'
+        }
+        Set-ApplicationKeyCredential -ObjectId $adminApplication.id -Headers $graphHeaders -KeyCredential @()
+        if ((Invoke-RestMethod -Uri $applicationUri -Headers $graphHeaders).keyCredentials.Count -ne 0) {
+            throw 'Temporary publisher certificate removal was not confirmed. Check the registration.'
+        }
+    }
+    $graphHeaders = $null
 }

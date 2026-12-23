@@ -31,8 +31,7 @@ internal sealed class EvaluationToolBinder(
     private static Binding[] SelectSnapshot(
         ToolSource source, int index, EvaluationPack.Manifest manifest, List<AITool> composed, ILogger logger)
     {
-        if (source.CallerIdentityEnabled)
-            throw new ArgumentException("A caller-qualified remote source is unavailable without a delegated identity.");
+        // SnapshotFunction cannot connect or execute. Caller identity belongs to live MCP discovery only.
         var declared = manifest.Declarations.Where(d => d.SourceIndex == index)
             .ToDictionary(d => d.Name, StringComparer.OrdinalIgnoreCase);
         if (declared.Count == 0)

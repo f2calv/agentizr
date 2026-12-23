@@ -44,9 +44,13 @@ public sealed class EvaluationBudgetTests
     private sealed class Transport : HttpMessageHandler
     {
         internal int Attempts { get; private set; }
+        internal bool SentCredentials { get; private set; }
+        internal Uri? Destination { get; private set; }
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Attempts++;
+            SentCredentials |= request.Headers.Authorization is not null || request.Headers.Contains("api-key");
+            Destination = request.RequestUri;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         }
     }
@@ -94,6 +98,41 @@ public sealed class EvaluationBudgetTests
             Assert.Equal(1, transport.Attempts);
             Assert.Equal(1, budget.Attempts);
         }
+    }
+
+    [Fact]
+    public async Task Comparison_LlamaCppUsesBoundedChatWithoutCredentials()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var profile = Profile with
+        {
+            Type = AgentType.OpenAI,
+            Endpoint = new Uri("http://example.com/v1/"),
+            MaximumInputBytes = 16384,
+            MaximumCost = 0m,
+            AnonymousLlamaCpp = true,
+        };
+        Assert.False((profile with { AnonymousLlamaCpp = false }).Supported);
+        Assert.False((profile with { Type = AgentType.AzureOpenAI }).Supported);
+        Assert.False((profile with { Endpoint = new Uri("http://example.com/") }).Supported);
+        var transport = new Transport();
+        var services = new ServiceCollection();
+        services.AddHttpClient(nameof(EvaluationBudgetHandler)).ConfigurePrimaryHttpMessageHandler(() => transport);
+        await using var servicesProvider = services.BuildServiceProvider();
+        var factory = new EvaluationAgentFactory(servicesProvider.GetRequiredService<IHttpClientFactory>(),
+            servicesProvider.GetRequiredService<IHttpMessageHandlerFactory>(), NullLoggerFactory.Instance,
+            new AgentDefinitionEvaluatorTests.NullCredentialStore());
+        using var budget = new EvaluationBudget(1, TimeSpan.FromSeconds(30), 0, TimeProvider.System, token);
+        var provider = new ProviderConfig { Type = profile.Type, Endpoint = profile.Endpoint, ModelName = profile.Model };
+        using var lease = await factory.CreateComparisonAsync(AgentDefinitionTestData.CreateAgent() with { MaximumOutputTokens = 10 },
+            provider, profile, budget, [], token);
+        var error = await Record.ExceptionAsync(() => lease.Client.GetResponseAsync("synthetic",
+            new ChatOptions { MaxOutputTokens = 10 }, token));
+        Assert.NotNull(error);
+        Assert.Equal(1, transport.Attempts);
+        Assert.Equal(new Uri(profile.Endpoint, "chat/completions"), transport.Destination);
+        Assert.False(transport.SentCredentials);
+        Assert.Equal(1, budget.Attempts);
     }
 
     [Fact]

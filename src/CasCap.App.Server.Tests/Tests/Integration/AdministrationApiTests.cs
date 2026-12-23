@@ -13,6 +13,65 @@ public sealed class AdministrationApiTests(AgentDefinitionAdministrationWebAppli
     private const string AppId = "default";
 
     [Fact]
+    public async Task PublicName_SearchReadPublishAndGuardedActivationShareOneHistory()
+    {
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.PostConfigure<AgentRuntimeConfig>(config => config.Tenants[AppId].PublicAgentNames.Add("assistant", "guide"))));
+        using var client = host.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        await AdministrationTestClient.PrepareAsync(client);
+        var page = await client.GetFromJsonAsync<AgentSummaryPageResponse>(
+            AdministrationRoutes.Format(AdministrationRoutes.Agents, AppId) + "?search=uid", token);
+        Assert.Equal("guide", Assert.Single(page!.Items).AgentName);
+        var active = AdministrationRoutes.Format(AdministrationRoutes.ActiveDefinition, AppId, "guide");
+        var original = await client.GetFromJsonAsync<AgentDefinitionSnapshotResponse>(active, token);
+        Assert.Equal("guide", original!.Definition.GetProperty("name").GetString());
+        Assert.Equal("guide", original.Definition.GetProperty("agent").GetProperty("name").GetString());
+        var request = AgentDefinitionTestData.CreatePublishRequest("v2") with
+        {
+            Definition = JsonSerializer.SerializeToElement(new
+            {
+                agent = AgentDefinitionTestData.CreateAgent("guide"),
+                provider = original.Definition.GetProperty("provider"),
+                isDiscoverable = true,
+            }),
+        };
+        using var published = await client.PostAsJsonAsync(
+            AdministrationRoutes.Format(AdministrationRoutes.Definitions, AppId, "guide"), request, token);
+        Assert.Equal(HttpStatusCode.Created, published.StatusCode);
+        Assert.Equal(AdministrationRoutes.Format(AdministrationRoutes.DefinitionVersion, AppId, "guide", "v2"),
+            published.Headers.Location?.OriginalString);
+        using var activated = await PutActivationAsync(client, "guide", "v2", "test-v1");
+        Assert.Equal(HttpStatusCode.NoContent, activated.StatusCode);
+        var previousRoute = AdministrationRoutes.Format(AdministrationRoutes.ActiveDefinition, AppId, "assistant");
+        var current = await client.GetFromJsonAsync<AgentDefinitionSnapshotResponse>(previousRoute, token);
+        Assert.Equal("v2", current!.DefinitionVersion);
+        Assert.Equal("guide", current.AgentName);
+        var discovery = await client.GetFromJsonAsync<AgentDiscoveryPageResponse>("/api/v1/agents", token);
+        var agent = Assert.Single(discovery!.Items);
+        Assert.Equal("guide", agent.AgentName);
+        Assert.Equal("guide", agent.DisplayName);
+        using var rollback = await PutActivationAsync(client, "assistant", "test-v1", "v2");
+        Assert.Equal(HttpStatusCode.NoContent, rollback.StatusCode);
+        Assert.Equal("test-v1", (await client.GetFromJsonAsync<AgentDefinitionSnapshotResponse>(active, token))!.DefinitionVersion);
+    }
+
+    [Fact]
+    public async Task PublicName_RejectsAnExistingInactiveTarget()
+    {
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.PostConfigure<AgentRuntimeConfig>(config => config.Tenants[AppId].PublicAgentNames.Add("assistant", "guide"))));
+        using var client = host.CreateClient();
+        using var scope = host.Services.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IAgentDefinitionAdministrationStore>();
+        var token = TestContext.Current.CancellationToken;
+        var original = await store.GetActiveAsync("assistant", token);
+        await store.PublishAsync(original!.Definition with { Name = "guide" }, 1, "test", "collision", token);
+        using var result = await client.GetAsync(AdministrationRoutes.Format(AdministrationRoutes.ActiveDefinition, AppId, "guide"), token);
+        Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
+    }
+
+    [Fact]
     public async Task Discovery_ListsAppsAgentsAndProviders()
     {
         using var client = factory.CreateClient();

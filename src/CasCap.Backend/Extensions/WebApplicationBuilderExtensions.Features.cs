@@ -116,7 +116,7 @@ public static partial class WebApplicationBuilderExtensions
         builder.Services.AddScoped<EvaluationAgentFactory>();
         builder.Services.AddScoped<IEvaluationAgentFactory>(services => services.GetRequiredService<EvaluationAgentFactory>());
         builder.Services.AddScoped<EvaluationToolBinder>();
-        builder.Services.AddOptions<EvaluationComparisonOptions>()
+        builder.Services.AddOptionsWithValidateOnStart<EvaluationComparisonOptions>()
             .BindConfiguration(EvaluationComparisonOptions.ConfigurationSectionName)
             .ValidateDataAnnotations()
             .Validate(o => o.Profiles.All(p => !string.IsNullOrWhiteSpace(p.Key) && p.Value is { Supported: true }),

@@ -59,7 +59,8 @@ internal sealed partial class EvaluationComparisonPlanner(
         foreach (var snapshot in snapshots)
         {
             var revision = await ResolveProviderAsync(snapshot.Definition, request.CommonProfile, work.Catalog, cancellationToken);
-            var bindings = await BindAsync(revision.Definition, work, request.AllowedDiscovery, fixtureOnly, cancellationToken);
+            var bindings = await BindAsync(revision.Definition, work, request.AllowedDiscovery,
+                fixtureOnly || pack.ToolSurfaces is not null, cancellationToken);
             work.Add(revision with { Bindings = bindings }, request.CommonProfile);
         }
         if (!work.Discovery.SetEquals(request.AllowedDiscovery ?? []))
@@ -180,7 +181,7 @@ internal sealed partial class EvaluationComparisonPlanner(
             MinimumSpend += calls * profile.MaximumCost!.Value;
         }
 
-        public ComparisonPreview.Condition Add(Revision revision, string? commonProfile)
+        public ComparisonPreview.Condition Add(Revision revision, string? commonProfile, string? instructionsDigest = null)
         {
             var (definition, _, bindings) = revision;
             var profile = revision.Profile;
@@ -210,7 +211,10 @@ internal sealed partial class EvaluationComparisonPlanner(
             Reserve(profile, pack.Cases.Sum(c => c.Turns.Count) * trials);
             var condition = new ComparisonPreview.Condition(definition.Version, profile.Type.ToString(), profile.Model, commonProfile,
                 Digest(surface), profile.Revision, Digest(new { agent.MaximumOutputTokens, provider.ReasoningEffort, name }),
-                "text", "evaluation-v1", RubricRevisions);
+                "text", "evaluation-v1", RubricRevisions)
+            {
+                InstructionsDigest = instructionsDigest,
+            };
             Conditions.Add(condition);
             return condition;
         }
@@ -237,7 +241,7 @@ internal sealed partial class EvaluationComparisonPlanner(
 
     private async Task CheckCredentialsAsync(string name, EvaluationComparisonOptions.Profile profile, CancellationToken token)
     {
-        if (!profile.Supported || profile.Type != AgentType.Ollama
+        if (!profile.Supported || !profile.AnonymousLlamaCpp && profile.Type != AgentType.Ollama
             && !(profile.Type == AgentType.AzureOpenAI && credentials.GetTokenCredential(name) is not null)
             && string.IsNullOrWhiteSpace(await credentials.GetApiKeyAsync(name, token)))
             throw new NotSupportedException("Profile credentials or pricing unavailable.");

@@ -14,6 +14,11 @@ internal sealed class EvaluationPreviewService(EvaluationComparisonPlanner plann
     internal async Task<(ExperimentPreview? Preview, string? Error, bool Unsupported)> PreviewExperimentAsync(
         string agentName, bool administration, ExperimentRequest request, CancellationToken token)
     {
+        if (request is null)
+            return (null, "Invalid experiment request.", false);
+        if (request.InspectSyntheticAnswers && (administration || !options.Value.AllowSyntheticAnswerInspection
+            || request.Factor?.Kind != ExperimentFactor.Instructions))
+            return (null, "Answer inspection requires an enabled synthetic machine draft.", false);
         try
         {
             var resolved = await planner.ResolveExperimentAsync(agentName, request, token);

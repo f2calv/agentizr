@@ -28,6 +28,19 @@ public sealed class RealtimeCallProtocolTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PublicName_ResolvesExistingVoiceCapabilities()
+    {
+        using var host = _factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.PostConfigure<AgentRuntimeConfig>(config => config.Tenants["default"].PublicAgentNames.Add("tutor", "guide"))));
+        using var http = host.CreateClient();
+        var client = new AgentRuntimeClient(http);
+        var token = TestContext.Current.CancellationToken;
+        var original = await client.GetRealtimeCapabilitiesAsync("tutor", token);
+        Assert.NotNull(original);
+        Assert.Equal(JsonSerializer.Serialize(original), JsonSerializer.Serialize(await client.GetRealtimeCapabilitiesAsync("guide", token)));
+    }
+
+    [Fact]
     public async Task End_OnlyNegotiatedOwnerCanRequestInactivityAndRepeatedDeletesReturnSettlement()
     {
         var token = TestContext.Current.CancellationToken;
@@ -474,6 +487,7 @@ public sealed class RealtimeCallProtocolTests : IAsyncLifetime
 
         Assert.NotNull(response);
         Assert.Equal(FakeRealtimeHandler.Answer, response.SdpAnswer);
+        Assert.False(string.IsNullOrWhiteSpace(response.DefinitionVersion));
         Assert.DoesNotContain(FakeRealtimeHandler.ProviderCallId, response.CallId, StringComparison.Ordinal);
         var secret = _factory.Handler.Latest("client_secrets");
         Assert.Equal(FakeRealtimeHandler.ApiKey, secret.ApiKey);

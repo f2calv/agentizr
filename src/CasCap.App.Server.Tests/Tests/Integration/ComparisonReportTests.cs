@@ -69,18 +69,15 @@ public sealed class ComparisonReportTests
         };
         var endpoint = new Uri("http://localhost:11434");
         using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
-            services.AddSingleton<IOptions<EvaluationComparisonOptions>>(Options.Create(new EvaluationComparisonOptions
+            services.PostConfigure<EvaluationComparisonOptions>(options =>
             {
-                MaximumSpend = 5,
-                Profiles = new()
-                {
-                    ["test"] = new(AgentType.Ollama, "model", "1", endpoint, 16384, 512, 0, "free", Tools: true),
-                    ["judge"] = new(AgentType.Ollama, "review", "2", endpoint, 16384, 512, 1, "synthetic"),
-                },
-                Judge = new("judge", "2", "verdict-v1", [new("quality", "1", "Check accuracy.", "1",
+                options.MaximumSpend = 5;
+                options.Profiles["test"] = new(AgentType.Ollama, "model", "1", endpoint, 16384, 512, 0, "free", Tools: true);
+                options.Profiles["judge"] = new(AgentType.Ollama, "review", "2", endpoint, 16384, 512, 1, "synthetic");
+                options.Judge = new("judge", "2", "verdict-v1", [new("quality", "1", "Check accuracy.", "1",
                     [new([new("user", "one"), new("assistant", "one")], true),
-                     new([new("user", "one"), new("assistant", "two")], false)])]),
-            }))));
+                     new([new("user", "one"), new("assistant", "two")], false)])]);
+            })));
         using var http = host.CreateClient();
         var token = TestContext.Current.CancellationToken;
         await new AgentDefinitionAdminClient(http).PublishAsync("compare", AgentDefinitionTestData.CreatePublishRequest("base", "model"), token);
@@ -128,15 +125,12 @@ public sealed class ComparisonReportTests
         using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {
             services.AddSingleton<TimeProvider>(clock);
-            services.AddSingleton<IOptions<EvaluationComparisonOptions>>(Options.Create(new EvaluationComparisonOptions
+            services.PostConfigure<EvaluationComparisonOptions>(options =>
             {
-                MaximumSpend = 3,
-                Profiles = new()
-                {
-                    ["test"] = new(AgentType.Ollama, "model", "1", new Uri("http://localhost:11434"),
-                        16384, 512, 1, "synthetic", Tools: true),
-                },
-            }));
+                options.MaximumSpend = 3;
+                options.Profiles["test"] = new(AgentType.Ollama, "model", "1", new Uri("http://localhost:11434"),
+                    16384, 512, 1, "synthetic", Tools: true);
+            });
         }));
         using var http = host.CreateClient();
         var token = TestContext.Current.CancellationToken;

@@ -33,6 +33,10 @@ public sealed record EvaluationSuiteResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? CaseIds { get; init; }
 
+    /// <summary>Optional public explanations keyed by case ID. Never derived from prompts or grading rules.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string>? CaseDescriptions { get; init; }
+
     /// <summary>Approved profile identifiers available for preview, subject to compatibility checks.</summary>
     /// <example>["standard"]</example>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

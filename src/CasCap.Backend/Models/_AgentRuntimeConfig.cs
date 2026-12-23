@@ -75,6 +75,17 @@ public sealed record AgentRuntimeConfig : IAppConfig, IValidatableObject
         }
         foreach (var (tenantId, tenant) in Tenants)
         {
+            var names = tenant.PublicAgentNames;
+            if (names.Values.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Count
+                || names.Any(pair => !ValidName(pair.Key) || !ValidName(pair.Value)
+                    || names.Keys.Contains(pair.Value, StringComparer.OrdinalIgnoreCase)
+                    || tenant.Agents.Keys.Contains(pair.Value, StringComparer.OrdinalIgnoreCase)))
+                yield return new ValidationResult("Public agent names must be unique route segments distinct from storage names.");
+
+            static bool ValidName(string? name) => !string.IsNullOrWhiteSpace(name) && name.Length <= 200
+                && name == name.Trim() && name is not ("." or "..") && !name.Any(char.IsControl)
+                && name.IndexOfAny(['/', '\\', '?', '#', '%']) < 0;
+
             foreach (var (agentName, realtime) in tenant.Realtime)
             {
                 var path = $"{nameof(Tenants)}:{tenantId}:{nameof(TenantAgentConfig.Realtime)}:{agentName}";
@@ -139,6 +150,9 @@ public sealed record TenantAgentConfig
 
     /// <summary>Gets agents keyed by stable agent name.</summary>
     public Dictionary<string, AgentConfig> Agents { get; init; } = [];
+
+    /// <summary>Maps stable agent keys to public HTTP names without moving definitions or sessions.</summary>
+    public Dictionary<string, string> PublicAgentNames { get; init; } = [];
 
     /// <summary>Gets agent names offered in tenant-scoped discovery; omitted agents remain accessible by name.</summary>
     public HashSet<string> DiscoverableAgents { get; init; } = [with(comparer: StringComparer.Ordinal)];

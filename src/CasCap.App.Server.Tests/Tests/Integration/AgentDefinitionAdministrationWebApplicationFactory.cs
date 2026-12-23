@@ -53,6 +53,12 @@ public class AgentDefinitionAdministrationWebApplicationFactory : AgentizrWebApp
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
+        ConfigureOfflineDefinitions(builder);
+    }
+
+    /// <summary>Installs the same definition store and synthetic transport on a tenant-authenticated host.</summary>
+    internal void ConfigureOfflineDefinitions(IWebHostBuilder builder)
+    {
         builder.ConfigureAppConfiguration((_, configuration) =>
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {

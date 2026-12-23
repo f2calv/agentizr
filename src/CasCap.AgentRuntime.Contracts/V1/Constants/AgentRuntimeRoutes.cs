@@ -87,6 +87,9 @@ public static class AgentRuntimeRoutes
     /// <summary>Execute an approved controlled experiment.</summary>
     public const string Experiments = Definitions + "/experiments";
 
+    /// <summary>Execute a separately opted-in synthetic draft inspection.</summary>
+    public const string ExperimentInspection = Experiments + "/inspect";
+
     /// <summary>Gets the route for deactivating the active definition.</summary>
     public const string DefinitionDeactivation = "/definitions/active/deactivate";
 

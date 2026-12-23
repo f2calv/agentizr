@@ -67,10 +67,13 @@ internal sealed partial class EvaluationComparisonPlanner
     private static void ValidateAlternatives(ExperimentRequest request)
     {
         if (request.Alternatives is not { Count: >= 1 and <= 7 } || request.Factor is not
-            ({ Kind: ExperimentFactor.Profile or ExperimentFactor.Revision, Target: null }
+            ({ Kind: ExperimentFactor.Profile or ExperimentFactor.Revision or ExperimentFactor.Instructions, Target: null }
             or { Kind: ExperimentFactor.Setting, Target: OutputTokens }
             or { Kind: ExperimentFactor.Description or ExperimentFactor.Schema, Target.Length: > 0 }))
             throw new ValidationException("Expected one supported factor and one to seven alternatives.");
+        if (request.Factor.Kind == ExperimentFactor.Instructions
+            && (request.Pack?.ToolSurfaces is null || request.AllowedDiscovery is { Count: > 0 }))
+            throw new ValidationException("Draft experiments require fixture-only tools and no remote discovery.");
         var ids = new HashSet<string>(StringComparer.Ordinal) { ReferenceId };
         var values = new HashSet<string>(StringComparer.Ordinal);
         foreach (var alternative in request.Alternatives)
@@ -90,6 +93,8 @@ internal sealed partial class EvaluationComparisonPlanner
             ExperimentFactor.Schema => Digest(EvaluationToolVariant.Values(value).Order(StringComparer.Ordinal)),
             ExperimentFactor.Revision when value.ValueKind == JsonValueKind.String
                 && ValidVersion(value.GetString()) && value.GetString() != request.Reference.DefinitionVersion => value.GetString()!,
+            ExperimentFactor.Instructions when value.ValueKind == JsonValueKind.String
+                && value.GetString() is { Length: <= 100_000 } text && !string.IsNullOrWhiteSpace(text) => Digest(text),
             ExperimentFactor.Profile or ExperimentFactor.Description when value.ValueKind == JsonValueKind.String
                 && !string.IsNullOrWhiteSpace(value.GetString()) && value.GetString()!.Length <= 4096 => value.GetString()!,
             _ => throw new ValidationException("Invalid alternative value for the selected factor."),
@@ -104,6 +109,10 @@ internal sealed partial class EvaluationComparisonPlanner
         var reference = await store.GetVersionAsync(agentName, request.Reference.DefinitionVersion, token);
         if (reference is null)
             return null;
+        if (request.Factor.Kind == ExperimentFactor.Instructions
+            && (!string.IsNullOrWhiteSpace(reference.Definition.Agent.InstructionsSource)
+                || request.Alternatives.Any(a => a.Value.GetString() == reference.Definition.Agent.Instructions)))
+            throw new ValidationException("Select an inline reference and distinct draft instructions.");
         var snapshots = new List<AgentDefinitionSnapshotItem> { reference };
         if (request.Factor.Kind != ExperimentFactor.Revision)
             return snapshots;
@@ -220,7 +229,8 @@ internal sealed partial class EvaluationComparisonPlanner
             if (!judgeAvailable)
                 throw new NotSupportedException();
             reason = "unsupported-tool-use";
-            var condition = work.Add(revision, factor.Kind == ExperimentFactor.Profile ? revision.Definition.Agent.Provider : null);
+            var condition = work.Add(revision, factor.Kind == ExperimentFactor.Profile ? revision.Definition.Agent.Provider : null,
+                factor.Kind == ExperimentFactor.Instructions ? Digest(revision.Definition.Agent.Instructions) : null);
             // Non-revision factors share the same bound surface and definition; only VariantAsync can change them.
             var differences = reference is not null && factor.Kind == ExperimentFactor.Revision
                 ? Differences(reference, revision, work.Conditions[0], condition) : [];
@@ -248,6 +258,9 @@ internal sealed partial class EvaluationComparisonPlanner
         {
             switch (factor.Kind)
             {
+                case ExperimentFactor.Instructions:
+                    definition = definition with { Agent = definition.Agent with { Instructions = alternative.Value.GetString() } };
+                    break;
                 case ExperimentFactor.Profile:
                     profile = alternative.Value.GetString();
                     if (profile == definition.Agent.Provider)
