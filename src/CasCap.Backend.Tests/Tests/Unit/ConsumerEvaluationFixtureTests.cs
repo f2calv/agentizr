@@ -38,6 +38,19 @@ public sealed class ConsumerEvaluationFixtureTests
                 new(item.Id, 1, "scripted", observations, "complete", TimeSpan.Zero), null, null, token);
             Assert.Equal(item.Turns.Sum(t => t.Checks.Count), trial.Checks.Count);
             Assert.All(trial.Checks, check => Assert.Equal("pass", check.Verdict));
+            foreach (var (turn, observation) in item.Turns.Zip(observations))
+            {
+                foreach (var check in turn.Checks)
+                {
+                    if (check.Rule is not EvaluationCheck.Tool { ForbiddenNames: { } names })
+                        continue;
+                    foreach (var name in names)
+                    {
+                        var attempted = observation with { Calls = [new("root", name, ToolDisposition.SideEffect, "{}", true)] };
+                        Assert.Equal("fail", AgentEvaluationGrader.Grade(turn, attempted, check).Verdict);
+                    }
+                }
+            }
         }
         Assert.NotEmpty(examples.Broken);
         foreach (var example in examples.Broken)
