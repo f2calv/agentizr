@@ -417,6 +417,12 @@ internal sealed class AgentDefinitionAdministrationService(
             return "Tool and prompt collections cannot be null.";
         if (payload.Agent.Prompts.Length > 0)
             return "Prompt sources are not supported in definition schema version 1.";
+        return ValidateResponseOptions(payload) ?? ValidateConfiguration(payload)
+            ?? ValidateProviderEndpoints(payload) ?? ValidateTools(agentName, payload);
+    }
+
+    private static string? ValidateResponseOptions(AgentDefinitionPayload payload)
+    {
         if (payload.Agent.JsonOutput is not null && !payload.Provider.UseResponsesApi)
             return "Strict JSON output currently requires the Responses API.";
         if (payload.Provider.UseResponsesApi && payload.Provider.Type is not (AgentType.AzureOpenAI or AgentType.OpenAI))
@@ -425,7 +431,11 @@ internal sealed class AgentDefinitionAdministrationService(
             && payload.Provider.Endpoint is { IsAbsoluteUri: true } responsesEndpoint
             && (responsesEndpoint.Scheme != Uri.UriSchemeHttps || responsesEndpoint.AbsolutePath != "/"))
             return "Azure OpenAI Responses requires an HTTPS root endpoint without an API path.";
+        return null;
+    }
 
+    private static string? ValidateConfiguration(AgentDefinitionPayload payload)
+    {
         var validationResults = new List<ValidationResult>();
         if (payload.Agent.JsonOutput is { } output)
         {
@@ -448,7 +458,11 @@ internal sealed class AgentDefinitionAdministrationService(
             validationResults,
             validateAllProperties: true))
             return validationResults[0].ErrorMessage ?? "Provider configuration is invalid.";
+        return null;
+    }
 
+    private string? ValidateProviderEndpoints(AgentDefinitionPayload payload)
+    {
         if (payload.Provider.Type is not (AgentType.Ollama or AgentType.AzureOpenAI or AgentType.OpenAI))
             return $"Provider type {payload.Provider.Type} is not supported by the runtime.";
         if (payload.Provider.Endpoint is { } providerEndpoint)
@@ -462,7 +476,7 @@ internal sealed class AgentDefinitionAdministrationService(
             return $"Provider type {payload.Provider.Type} requires an endpoint.";
         if (payload.Realtime is { } realtime)
         {
-            validationResults.Clear();
+            var validationResults = new List<ValidationResult>();
             if (!Validator.TryValidateObject(realtime, new ValidationContext(realtime), validationResults, validateAllProperties: true))
                 return validationResults[0].ErrorMessage ?? "Realtime configuration is invalid.";
             if (!realtime.Endpoint.IsAbsoluteUri || realtime.Endpoint.Scheme != Uri.UriSchemeHttps
@@ -471,7 +485,12 @@ internal sealed class AgentDefinitionAdministrationService(
             if (ValidateEndpoint(realtime.Endpoint, policyConfig.Value.AllowedProviderAuthorities) is { } realtimeError)
                 return $"Realtime endpoint {realtimeError}";
         }
+        return null;
+    }
 
+    private string? ValidateTools(string agentName, AgentDefinitionPayload payload)
+    {
+        var validationResults = new List<ValidationResult>();
         foreach (var tool in payload.Agent.Tools)
         {
             if (tool is null)
@@ -484,21 +503,25 @@ internal sealed class AgentDefinitionAdministrationService(
             if (tool.Service is { } service
                 && !policyConfig.Value.AllowedServiceTools.Contains(service, StringComparer.Ordinal))
                 return $"Service tool '{service}' is not permitted.";
-            if (tool.Endpoint is { } endpoint)
-            {
-                if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var endpointUri))
-                    return "Remote MCP endpoint is not an absolute URI.";
-                if (ValidateEndpoint(endpointUri, policyConfig.Value.AllowedMcpAuthorities) is { } endpointError)
-                    return $"Remote MCP endpoint {endpointError}";
-            }
-            if (tool.Agent is { } delegatedAgent)
-            {
-                if (delegatedAgent.Equals(agentName, StringComparison.OrdinalIgnoreCase))
-                    return "An agent cannot delegate directly to itself.";
-                if (delegatedAgent.Length > 200)
-                    return "Delegated agent names cannot exceed 200 characters.";
-            }
+            if (ValidateToolTarget(agentName, tool.Endpoint, tool.Agent) is { } error)
+                return error;
         }
+        return null;
+    }
+
+    private string? ValidateToolTarget(string agentName, string? endpoint, string? delegatedAgent)
+    {
+        if (endpoint is not null)
+        {
+            if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var endpointUri))
+                return "Remote MCP endpoint is not an absolute URI.";
+            if (ValidateEndpoint(endpointUri, policyConfig.Value.AllowedMcpAuthorities) is { } endpointError)
+                return $"Remote MCP endpoint {endpointError}";
+        }
+        if (agentName.Equals(delegatedAgent, StringComparison.OrdinalIgnoreCase))
+            return "An agent cannot delegate directly to itself.";
+        if (delegatedAgent?.Length > 200)
+            return "Delegated agent names cannot exceed 200 characters.";
         return null;
     }
 
