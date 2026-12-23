@@ -35,7 +35,15 @@ description: Debug Agentizr agent definitions using synthetic fixtures, transien
   Check model revision, endpoint, credentials, tool support, output limit and pricing.
   Azure OpenAI, OpenAI and Ollama profiles are supported. Never take URLs from a case.
   Do not vary model and draft together. For two published revisions on the same alternate
-  profile use `ComparisonRequest.CommonProfile` instead.
+  profile use `ComparisonRequest.CommonProfile` instead. A model-profile experiment
+  still runs the original provider and can incur cloud charges.
+- For [Edge-only comparisons](../../../docs/administration-frontend.md#comparing-published-revisions-on-llamacpp),
+  confirm residency before dispatch on shared routers. Pin both tool surfaces, omit
+  discovery and exclude cloud judges. Check `plan.conditions` for both revisions and
+  the intended model, then POST the original comparison fields plus `previewDigest`
+  **flat**, not in the experiment envelope. Inspect `summaries` even on `complete`:
+  missing fixtures can leave checks inconclusive. The comparison report omits request
+  counts; correlate bounded server metrics separately, allowing for concurrent users.
 - For retained evidence use operational evaluations with approved registered suites, an
   inactive candidate, history enabled and explicit retention. A transient report does not
   appear in that history or satisfy an activation policy.
