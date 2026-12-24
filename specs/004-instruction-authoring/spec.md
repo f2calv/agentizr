@@ -67,7 +67,8 @@ publication. Callers can adapt one definition to different lessons without copyi
   invalid or unknown inputs with actionable errors before provider or tool activity.
 - **FR-004**: Leave explicit user prompts and definitions without declarations literal. Isolate untrusted
   values by tenant and session; never let them select tools, permissions, providers or lifecycle
-  rules. Exclude source and values from URLs; neither store nor log values or resolved text by default.
+  rules. Exclude source and values from URLs. Never persist or log raw argument values or resolved
+  instructions or prompts.
 - **FR-005**: In parameterized text, `{{Language}}` references a case-sensitive name (ASCII letter,
   then letters, digits or underscores). `\{{` emits literal `{{`, including in code examples.
   Reject malformed or undeclared references. Only declarations supply defaults. Ordinary Markdown
