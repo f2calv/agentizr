@@ -1,0 +1,210 @@
+openapi: 3.1.0
+info:
+  title: Agent Runtime Instruction Preview
+  version: 1.0.0
+  description: >
+    Additive preview contract for immutable instruction definitions. The existing
+    versioned definition-read authorization and tenant resolution remain authoritative.
+    The reusable instructionArguments map is also an optional JSON-body member on
+    existing run, stream, definition-evaluation, comparison-evaluation and realtime-call requests.
+    Evaluation bindings are supplied per scenario/case.
+servers:
+  - url: /
+paths:
+  /api/v1/agents/{agentName}/definitions/{definitionVersion}/instructions/preview:
+    post:
+      operationId: previewAgentInstructions
+      summary: Resolve declared arguments for an immutable definition without inference
+      description: >
+        Requires the existing definition-read scope. Resolves defaults and supplied values,
+        validates references and returns resolved instructions and the default prompt. This
+        operation performs no provider or tool calls and persists nothing. Argument values and
+        instruction text must not be logged or placed in URLs. The requested version is exact;
+        this operation never substitutes another version.
+      parameters:
+        - name: agentName
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: definitionVersion
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InstructionPreviewRequest'
+      responses:
+        '200':
+          description: The resolved preview for the exact requested version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstructionPreviewResponse'
+        '400':
+          description: Invalid, missing, unknown or malformed argument binding.
+        '401':
+          description: Authentication is required.
+        '403':
+          description: The caller lacks the definition-read scope.
+        '404':
+          description: The exact tenant-qualified agent or version is unavailable.
+  /admin/api/apps/{appId}/agents/{agentName}/definitions/preview:
+    post:
+      operationId: previewAgentDefinitionDraft
+      summary: Resolve arguments for an unpublished draft
+      description: >
+        Requires the app-administrator cookie policy and an antiforgery token. Uses the same
+        resolver as runtime preview and execution. The draft and resolved text are transient;
+        this operation does not publish, evaluate, activate or persist them. The appId is only
+        a requested target until the administration access service confirms assignment.
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: agentName
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InstructionDraftPreviewRequest'
+      responses:
+        '200':
+          description: The transient draft preview.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstructionPreviewResponse'
+        '400':
+          description: Invalid draft or argument binding.
+        '401':
+          description: Administrator sign-in is required.
+        '403':
+          description: The administrator is not assigned to the requested app.
+components:
+  schemas:
+    AgentDefinitionInstructionArguments:
+      type: array
+      description: >
+        Stored as instructionArgumentDefinitions in the agent object of definition schema
+        version 2. Omit for a literal, non-parameterized definition.
+      items:
+        $ref: '#/components/schemas/InstructionArgumentDeclaration'
+    InstructionArgumentDeclaration:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - description
+        - required
+        - allowFreeText
+      properties:
+        name:
+          type: string
+          pattern: '^[A-Za-z][A-Za-z0-9_]*$'
+          description: Case-sensitive name referenced as {{Name}} in parameterized text.
+        description:
+          type: string
+        required:
+          type: boolean
+        defaultValue:
+          type:
+            - string
+            - 'null'
+          maxLength: 256
+          description: Must be nonblank, single-line and match a listed choice unless free text is allowed.
+        choices:
+          type: array
+          uniqueItems: true
+          description: Required to be non-empty when allowFreeText is false.
+          items:
+            type: string
+            maxLength: 256
+            pattern: '^(?=.*\S)[^\r\n]+$'
+        allowFreeText:
+          type: boolean
+          default: false
+    InstructionArguments:
+      type: object
+      description: >
+        Optional values keyed by declared argument name. Values must be nonblank,
+        single-line strings no longer than 256 Unicode code points. Null and unknown
+        keys are invalid. The object is sent in the JSON body, never in the URL. This
+        is an optional request property on text run/stream, realtime call and preview
+        bodies; evaluation supplies it per scenario or case.
+      additionalProperties:
+        type: string
+        maxLength: 256
+        pattern: '^(?=.*\S)[^\r\n]+$'
+    InstructionPreviewRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        instructionArguments:
+          $ref: '#/components/schemas/InstructionArguments'
+    InstructionDraftPreviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - definition
+      properties:
+        definition:
+          type: object
+          description: >
+            Secret-free, unpublished definition document using schema version 2; argument
+            declarations are provided in agent.instructionArgumentDefinitions.
+        instructionArguments:
+          $ref: '#/components/schemas/InstructionArguments'
+    InstructionPreviewResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - definitionVersion
+        - prompt
+        - instructions
+        - instructionCodePoints
+      properties:
+        definitionVersion:
+          type:
+            - string
+            - 'null'
+          description: Null when previewing an unpublished draft.
+        prompt:
+          type: string
+        instructions:
+          type: string
+        instructionCodePoints:
+          type: integer
+          minimum: 0
+        tokenEstimate:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required:
+                - count
+                - basis
+              properties:
+                count:
+                  type: integer
+                  minimum: 0
+                basis:
+                  type: string
+                  minLength: 1
