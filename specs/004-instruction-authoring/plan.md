@@ -53,7 +53,7 @@ store; no behavioral scoring or general token-counting service.
 
 | Principle | Plan decision | Gate |
 | --- | --- | --- |
-| Agreed scope and compatibility | Preserve immutable schema 1 definitions, update the sole consumer with the runtime and require fresh sessions for pre-envelope state. | Pass |
+| Agreed scope and compatibility | Preserve immutable schema 1 definitions, update the typed client with the runtime and require fresh sessions for pre-envelope state. | Pass |
 | Runtime independence and ownership | Argument declarations and resolution are generic runtime capabilities; application-specific lessons and fixtures remain caller-owned. | Pass |
 | Tenant boundaries and contracts | Resolve versions under authenticated tenant context; no tenant ID in request DTOs. Keep cookie administration and machine scopes separate. | Pass |
 | Immutable definitions and separate decisions | Publish declarations only as new immutable snapshots. Inspection and preview never publish, evaluate, activate or mutate the active pointer. | Pass |
@@ -131,7 +131,11 @@ add no project, package or database table.
 
 ## Rollout and rollback
 
-Update the runtime and sole consumer together. Read published schema 1 definitions without rewriting
+Agentizr owns the runtime and typed client. Before coordinated rollout, each downstream application
+owner separately records checks of defaults, overrides, resume and fresh starts in their own
+repository. These are rollout checks, not Agentizr implementation tasks or acceptance evidence.
+
+Read published schema 1 definitions without rewriting
 them; publish new versions as schema 2. Reject pre-envelope session and snapshot resume before
 inference, prompt for a fresh session and leave old records untouched. No session backfill or
 older-client adapter is needed. Roll back only to a pair that can read all published definitions.

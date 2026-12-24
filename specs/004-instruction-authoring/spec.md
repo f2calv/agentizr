@@ -90,8 +90,9 @@ publication. Callers can adapt one definition to different lessons without copyi
 ### Public contracts and compatibility
 
 Publish new definitions as schema 2. Keep published schema 1 definitions readable, immutable
-and usable without declarations. Update the runtime, typed client and sole consumer together;
-older clients need not work. V1 text runs and streams, realtime setup, evaluation scenarios
+and usable without declarations. Update Agentizr's runtime and typed client together;
+older clients need not work. Downstream application changes and verification belong to
+separate rollout checks, not this feature's acceptance. V1 text runs and streams, realtime setup, evaluation scenarios
 and Resolved Preview accept optional `instructionArguments` so callers can omit defaulted values.
 
 Sessions created before the new session format cannot resume, even for schema 1 definitions.

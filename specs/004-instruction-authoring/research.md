@@ -13,7 +13,8 @@ existing ownership and create duplicate policy.
 
 **Rationale**: Add declarations to the next supported definition schema while continuing to read
 schema 1 as definitions without arguments. Optional V1 bindings allow omission when defaults apply.
-Upgrade the sole consumer with the runtime rather than supporting mixed client versions.
+Pair the runtime with its matching typed client rather than supporting mixed versions.
+Downstream owners verify their applications separately before rollout.
 Keep all parameter declarations inside the immutable definition.
 **Alternatives considered**: A separate mutable argument catalog could drift from the version being
 run; a new API version is unnecessary for additive optional fields.
