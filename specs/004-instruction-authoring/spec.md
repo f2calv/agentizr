@@ -32,8 +32,9 @@ publication. Callers can adapt one definition to different lessons without copyi
 ### User Story 4 - Judge size (Priority: P2)
 
 - **AC4:** Switching versions or editing updates the adjacent instruction-source count in Unicode
-  code points (empty: zero); toggling preview does not. Label token estimates with their basis
-  or show unavailable. Distinguish resolved size from template size, full context and billed usage.
+  code points (empty: zero). The source count stays visible and unchanged when toggling preview.
+  Only resolved preview shows a second count, labelled "Resolved instructions". Label token
+  estimates with their basis or show unavailable. Neither count represents full context or billed usage.
 
 ### User Story 5 - Reuse a tutor (Priority: P2)
 

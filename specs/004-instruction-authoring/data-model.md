@@ -15,8 +15,16 @@ Stored as part of the agent object in the schema-versioned definition snapshot.
 
 The optional `instructionArgumentDefinitions` collection belongs to the immutable agent definition
 in schema version 2. Schema version 1 loads as an empty collection. Every declaration is unique by
-ordinal name. Request values are non-null, nonblank, single-line strings of at most 256 Unicode code
-points. Only an omitted optional argument without a default resolves to an empty string.
+ordinal name. Only an omitted optional argument without a default resolves to an empty string.
+
+## InstructionArguments
+
+The optional `instructionArguments` request map is keyed by declared argument name.
+`InstructionArguments.value` denotes each map entry's value, not a literal `value` property.
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `value` | String | Non-null, nonblank, single-line text of at most 256 Unicode code points, subject to the declaration's choice rules. |
 
 ## Parameterized definition text
 
