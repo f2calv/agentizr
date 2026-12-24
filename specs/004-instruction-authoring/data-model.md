@@ -2,7 +2,8 @@
 
 ## Immutable definition argument declaration
 
-Stored as part of the agent object in the schema-versioned definition snapshot.
+Each row below names a field of `AgentConfig.instructionArgumentDefinitions[]` in the
+schema-versioned definition snapshot. `AgentConfig` is the canonical agent entity.
 
 | Field | Type | Rules |
 | --- | --- | --- |
@@ -28,6 +29,8 @@ The optional `instructionArguments` request map is keyed by declared argument na
 
 ## Parameterized definition text
 
+The template fields are `AgentConfig.instructions` and `AgentConfig.prompt`.
+
 | Field | Meaning |
 | --- | --- |
 | `instructions` | System instruction template; references resolve only when argument declarations exist. |
@@ -44,7 +47,7 @@ and supplied overrides have been resolved. It is never logged, placed in a URL, 
 or persisted. Preview responses may contain the resolved prompt and instructions for the authorized
 caller.
 
-## Durable session payload
+## DurableSessionPayload
 
 Stored in the existing tenant-, agent-, definition-version- and session-qualified durable state
 record. A versioned envelope holds the framework session JSON and an optional binding fingerprint,
@@ -64,7 +67,7 @@ the binding under the existing session lock. Resume with different bindings fail
 and leaves the original state intact. Reset removes the envelope; compaction retains its binding;
 named session snapshots copy the matching envelope.
 
-## Instruction preview
+## InstructionPreview
 
 | Field | Type | Meaning |
 | --- | --- | --- |

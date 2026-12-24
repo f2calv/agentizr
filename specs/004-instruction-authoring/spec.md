@@ -41,7 +41,7 @@ publication. Callers can adapt one definition to different lessons without copyi
 
 ### User Story 3 - Read formatted instructions (Priority: P1)
 
-- **AC3:** Toggle Source and Preview directly on a selected version without opening a draft, or
+- **AC3:** Toggle Source and Markdown Preview on a selected version without opening a draft, or
   on unsaved edits without losing selection or change warnings. Both views render headings,
   paragraphs, emphasis, links, lists and code consistently and disclose nested-list limitations.
 
@@ -49,17 +49,17 @@ publication. Callers can adapt one definition to different lessons without copyi
 
 - **AC4:** Switching versions or editing updates the adjacent instruction-source count in Unicode
   code points (empty: zero). The source count stays visible and unchanged when toggling preview.
-  Only resolved preview shows a second count, labelled "Resolved instructions". Label token
+  Only Resolved Preview shows a second count, labelled "Resolved instructions". Label token
   estimates with their basis or show unavailable. Neither count represents full context or billed usage.
 
 ### User Story 5 - Reuse a tutor (Priority: P2)
 
 - **AC5:** Authors declare and describe versioned arguments. Authorized callers discover them and
-  preview resolved instructions and default prompt. With no overrides, teach German to an English
+  inspect both instructions and default prompt in Resolved Preview. With no overrides, teach German to an English
   speaker; `Language=French` and `BaseLanguage=German` instead teach French to a German speaker.
   Both texts show the same choices at every occurrence without changing the definition.
-- **AC6:** Resume with the same choices to continue the lesson. A changed language requires a
-  new session; the original lesson remains intact.
+- **AC6:** After starting a French lesson in a new session, return to the original German
+  lesson and continue where it left off.
 
 ## Requirements
 
@@ -69,7 +69,7 @@ publication. Callers can adapt one definition to different lessons without copyi
 - **FR-002**: Inspection requires no inference, secret resolution or writes. Never reformat on
   load or save. Retain publication warnings, immutable history and separate decisions
   to publish, evaluate and activate.
-- **FR-003**: Apply identical validation and single-pass substitution in preview, execution,
+- **FR-003**: Apply identical validation and single-pass substitution in Resolved Preview, execution,
   evaluation and realtime setup. Use declared defaults on omission. Reject missing required,
   invalid or unknown inputs with actionable errors before provider or tool activity.
 - **FR-004**: Leave explicit user prompts and definitions without declarations literal. Isolate untrusted
@@ -79,21 +79,20 @@ publication. Callers can adapt one definition to different lessons without copyi
 - **FR-005**: In parameterized text, `{{Language}}` references a case-sensitive name (ASCII letter,
   then letters, digits or underscores). `\{{` emits literal `{{`, including in code examples.
   Reject malformed or undeclared references. Only declarations supply defaults. Ordinary Markdown
-  and JSON stay literal; formatted preview alone does not substitute values.
+  and JSON stay literal; Markdown Preview does not substitute values.
 - **FR-006**: Require listed choices unless the author explicitly allows free text. Supplied values
   and defaults must be nonblank, single-line strings of at most 256 Unicode code points. Reject
   null. Only an omitted optional argument without a default inserts empty text.
 - **FR-007**: Fix bindings at session start. On resume, reapply the original version's defaults
   and any resupplied overrides. Verify an exact match against a protected comparison record
-  before continuing; reject mismatches without revealing previous values.
+  before continuing; mismatches require a new session without revealing previous values.
 
 ### Public contracts and compatibility
 
 Publish new definitions as schema 2. Keep published schema 1 definitions readable, immutable
 and usable without declarations. Update the runtime, typed client and sole consumer together;
 older clients need not work. V1 text runs and streams, realtime setup, evaluation scenarios
-and preview accept optional `instructionArguments` so callers can omit defaulted values.
-Authorized callers can discover declarations and preview resolved text.
+and Resolved Preview accept optional `instructionArguments` so callers can omit defaulted values.
 
 Sessions created before the new session format cannot resume, even for schema 1 definitions.
 Tell the caller to start a new session without modifying or replaying the old conversation.
