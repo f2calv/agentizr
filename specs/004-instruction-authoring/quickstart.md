@@ -42,6 +42,9 @@ values appear at every template occurrence; inserted template-looking values are
    the stored definition is unchanged.
 6. Resume with identical choices and continue. Retry with a changed language and confirm rejection
    occurs before provider activity and the original session remains intact.
+7. Read a published schema 1 definition without rewriting it. Attempt to resume pre-envelope state:
+   expect a new-session prompt and no provider call. Start a fresh session on that same definition
+   and verify no prior conversation is replayed.
 
 These scenarios map to [the HTTP contract](contracts/instruction-authoring-v1.openapi.yaml) and
 [the data model](data-model.md).

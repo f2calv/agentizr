@@ -21,8 +21,15 @@ publication. Callers can adapt one definition to different lessons without copyi
 - **AC2:** When blank lines around headings are missing, show markdownlint MD022 locations and
   let authors review and accept safe fixes. Preserve wording, soft wraps, hard breaks, lists,
   quotes and fenced code, including apparent headings inside fences.
-  Show this synthetic example first as three consecutive lines, then with a blank line after
-  the heading and another between the sentences. It illustrates spacing, not runtime behaviour.
+  Show this synthetic spacing example, not a runtime rule. Before:
+
+  ```markdown
+  ## Voice lesson lifecycle
+  Lesson rules take precedence over general guidance.
+  A notice appears when the lesson ends.
+  ```
+
+  After the reviewed heading fix and the author's paragraph break:
 
   ```markdown
   ## Voice lesson lifecycle
@@ -79,6 +86,17 @@ publication. Callers can adapt one definition to different lessons without copyi
 - **FR-007**: Fix bindings at session start. On resume, reapply the original version's defaults
   and any resupplied overrides. Verify an exact match against a protected comparison record
   before continuing; reject mismatches without revealing previous values.
+
+### Public contracts and compatibility
+
+Publish new definitions as schema 2. Keep published schema 1 definitions readable, immutable
+and usable without declarations. Update the runtime, typed client and sole consumer together;
+older clients need not work. V1 text runs and streams, realtime setup, evaluation scenarios
+and preview accept optional `instructionArguments` so callers can omit defaulted values.
+Authorized callers can discover declarations and preview resolved text.
+
+Sessions created before the new session format cannot resume, even for schema 1 definitions.
+Tell the caller to start a new session without modifying or replaying the old conversation.
 
 ## Success Criteria
 

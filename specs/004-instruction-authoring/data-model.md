@@ -48,8 +48,8 @@ caller.
 
 Stored in the existing tenant-, agent-, definition-version- and session-qualified durable state
 record. A versioned envelope holds the framework session JSON and an optional binding fingerprint,
-so both are committed atomically. Legacy session JSON remains readable for definitions without
-argument declarations.
+so both are committed atomically. Pre-envelope session JSON and snapshots are not resumable,
+regardless of definition schema. Return a new-session requirement without changing the old record.
 
 | Field | Type | Meaning |
 | --- | --- | --- |

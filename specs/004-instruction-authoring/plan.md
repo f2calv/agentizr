@@ -42,7 +42,7 @@ single pass over the configured instruction and prompt text.
 **Constraints**: Derive tenant and actor identity from validated claims. Keep definition read,
 publication, activation and execution scopes distinct. Preview is non-persistent and makes no model
 or tool call. Never log/store argument values or resolved text. Validate all bindings before provider
-or tool activity. Keep run, realtime and evaluation V1 additions optional and backward-compatible.
+or tool activity. Update V1 callers and runtime together; optional bindings support defaults.
 The browser must not execute raw HTML or auto-load Markdown resources.
 
 **Scale/Scope**: Implement the five feature areas and six acceptance criteria in this specification
@@ -53,7 +53,7 @@ store; no behavioral scoring or general token-counting service.
 
 | Principle | Plan decision | Gate |
 | --- | --- | --- |
-| Agreed scope and compatibility | Extend existing clients, runtime and immutable schema; keep V1 request additions optional and preserve schema 1 definitions. | Pass |
+| Agreed scope and compatibility | Preserve immutable schema 1 definitions, update the sole consumer with the runtime and require fresh sessions for pre-envelope state. | Pass |
 | Runtime independence and ownership | Argument declarations and resolution are generic runtime capabilities; application-specific lessons and fixtures remain caller-owned. | Pass |
 | Tenant boundaries and contracts | Resolve versions under authenticated tenant context; no tenant ID in request DTOs. Keep cookie administration and machine scopes separate. | Pass |
 | Immutable definitions and separate decisions | Publish declarations only as new immutable snapshots. Inspection and preview never publish, evaluate, activate or mutate the active pointer. | Pass |
@@ -117,8 +117,8 @@ add no project, package or database table.
   substitution, declaration validation, defaults, required/free-text/choice rules, and the specified
   single-line 256-code-point value limit. Definitions without declarations and explicit user prompts
   remain literal.
-- Use the same resolver for draft/version preview, text runs, evaluations and realtime session setup.
-  Add optional `instructionArguments` objects to the relevant V1 requests. Reject null, missing,
+- Use the same resolver for draft/version preview, text runs and streams, evaluations and realtime session setup.
+  Add optional `instructionArguments` objects to the relevant V1 requests. Reject null, missing required,
   malformed, unknown or invalid values before provider/tool activity. Never place source or values in
   URLs or request logs.
 - Wrap persisted framework session state and its optional tenant-, agent-, version- and
@@ -131,10 +131,10 @@ add no project, package or database table.
 
 ## Rollout and rollback
 
-Ship runtime support for schema 2 and optional V1 fields before callers depend on them. Schema 1
-definitions and requests without arguments retain current behavior. No database migration or
-backfill is needed. Roll back clients before removing runtime support; do not remove schema 2 readers
-while snapshots using declarations remain.
+Update the runtime and sole consumer together. Read published schema 1 definitions without rewriting
+them; publish new versions as schema 2. Reject pre-envelope session and snapshot resume before
+inference, prompt for a fresh session and leave old records untouched. No session backfill or
+older-client adapter is needed. Roll back only to a pair that can read all published definitions.
 
 ## Complexity Tracking
 

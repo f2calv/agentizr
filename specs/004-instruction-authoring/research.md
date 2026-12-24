@@ -12,8 +12,9 @@ existing ownership and create duplicate policy.
 ## Decision: use versioned JSON definitions and optional V1 request properties
 
 **Rationale**: Add declarations to the next supported definition schema while continuing to read
-schema 1 as definitions without arguments. Optional binding fields on existing requests preserve
-current callers and the V1 routes. Keep all parameter declarations inside the immutable definition.
+schema 1 as definitions without arguments. Optional V1 bindings allow omission when defaults apply.
+Upgrade the sole consumer with the runtime rather than supporting mixed client versions.
+Keep all parameter declarations inside the immutable definition.
 **Alternatives considered**: A separate mutable argument catalog could drift from the version being
 run; a new API version is unnecessary for additive optional fields.
 
@@ -31,7 +32,8 @@ can produce different instructions for the same definition.
 **Rationale**: Resume needs exact equality without disclosing or storing low-entropy values such as
 language names. Persist a versioned HMAC fingerprint, not a plain hash or encrypted copy of values.
 Bind it to tenant, agent, definition version and session; compare in constant time. Use a configured
-server key ring and retain verification keys while records can remain live.
+server key ring and retain verification keys while records can remain live. Pre-envelope sessions
+have no verifiable binding record; require a fresh start rather than migrating them.
 **Alternatives considered**: Storing plaintext or ciphertext values violates the no-storage rule;
 an unkeyed digest permits offline guessing; keeping no record cannot enforce fixed choices.
 
