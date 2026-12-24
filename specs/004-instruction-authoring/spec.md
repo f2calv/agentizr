@@ -19,9 +19,18 @@ publication. Callers can adapt one definition to different lessons without copyi
 ### User Story 2 - Improve draft spacing (Priority: P1)
 
 - **AC2:** When blank lines around headings are missing, show markdownlint MD022 locations and
-  let authors review and accept safe fixes. Illustrate separate paragraphs with a before/after
-  precedence sentence and lifecycle notice. Preserve wording, soft wraps, hard breaks, lists,
+  let authors review and accept safe fixes. Preserve wording, soft wraps, hard breaks, lists,
   quotes and fenced code, including apparent headings inside fences.
+  Show this synthetic example first as three consecutive lines, then with a blank line after
+  the heading and another between the sentences. It illustrates spacing, not runtime behaviour.
+
+  ```markdown
+  ## Voice lesson lifecycle
+
+  Lesson rules take precedence over general guidance.
+
+  A notice appears when the lesson ends.
+  ```
 
 ### User Story 3 - Read formatted instructions (Priority: P1)
 
