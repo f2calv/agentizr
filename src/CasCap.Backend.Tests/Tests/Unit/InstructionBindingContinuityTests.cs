@@ -1,5 +1,12 @@
+using CasCap.AgentRuntime.Execution.Extensions;
 using CasCap.Exceptions;
+using Microsoft.Agents.AI;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
 using System.Security.Cryptography;
+using System.Text.Json;
+using InMemoryAgentSessionStore = CasCap.Services.InMemoryAgentSessionStore;
 using static CasCap.Tests.Unit.AgentExecutionCoordinatorTests;
 
 namespace CasCap.Tests.Unit;
@@ -13,6 +20,142 @@ public sealed class InstructionBindingContinuityTests
         InstructionBindingKeyId = "current",
         InstructionBindingKeys = new() { ["current"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) },
     };
+
+    [Fact]
+    public async Task Retention_FrameworkToolRoundTrip()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var tenant = new StaticTenantContext();
+        var state = new AgentRuntimeState();
+        var sessions = new InMemoryAgentSessionStore(state, tenant);
+        var definitions = new StaticDefinitionStore(parameterized: true);
+        var definition = await definitions.GetAsync("assistant", token);
+        Assert.NotNull(definition);
+        var values = new Dictionary<string, string> { ["Language"] = "French" };
+        var text = InstructionArgumentResolver.Resolve(definition, values);
+        var config = definition.Agent with { Instructions = text.Instructions, Prompt = text.Prompt };
+        var script = new ScriptedEvaluationAgentFactory(
+            ScriptedEvaluationAgentFactory.CallTool("echo", new() { ["value"] = "French" }),
+            ScriptedEvaluationAgentFactory.Answer("Teach French"));
+        var (agent, instructions) = script.Create(definition.Provider, config,
+            [AIFunctionFactory.Create((string value) => $"Start {value}", "echo")]);
+        var logger = new RealtimeCallTests.CapturingLogger();
+        var result = await agent.RunAnalysisAsync(definition.Provider, config, AgentExtensions.BuildChatMessage("keep this"),
+            AgentExtensions.BuildChatOptions(config, instructions), cancellationToken: token, logger: logger);
+        Assert.NotNull(result.Session);
+        var raw = (await agent.SerializeSessionAsync(result.Session, JsonSerializerOptions.Web, token)).GetRawText();
+        Assert.Contains("Start French", raw, StringComparison.Ordinal);
+        Assert.Contains("Teach French", raw, StringComparison.Ordinal);
+        Assert.NotEmpty(logger.Entries);
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync(token);
+        var factory = new PostgresAgentDefinitionStoreTests.TestDbContextFactory(
+            new DbContextOptionsBuilder<AgentRuntimeDbContext>().UseSqlite(connection).Options);
+        await using var db = factory.CreateDbContext();
+        await db.Database.EnsureCreatedAsync(token);
+        using var meters = new TestMeterFactory();
+        var history = new AgentRunHistoryService(Options.Create(_config with { ConversationHistoryEnabled = true }),
+            TimeProvider.System, factory, tenant, new AgentRuntimeMetrics(Options.Create(new AppConfig()), meters));
+        var executor = new RecordingExecutor(new() { OutputText = result.OutputText, SessionStateJson = raw });
+        var coordinator = CreateCoordinator(sessions, new(), executor, config: _config, definitions: definitions, history: history);
+        var request = new AgentExecutionRequest { AgentName = "assistant", SessionId = "one", Input = "Start French", InstructionArguments = values };
+        await coordinator.ExecuteAsync(request, token);
+        var control = new AgentSessionControlService(definitions, new StaticCredentialStore(), sessions,
+            new InMemoryAgentOverrideStore(state, tenant), new StaticSessionCodec(), Options.Create(_config), tenant,
+            new ConfiguredAgentSessionLock(new InMemoryAgentSessionLock(), tenant));
+        Assert.True(await control.SaveSnapshotAsync("assistant", "one", "saved", token));
+        var saved = await sessions.GetSnapshotAsync("assistant", "1", "one", "saved", token);
+        Assert.NotNull(saved);
+        Assert.Equal(saved, await sessions.GetAsync("assistant", "1", "one", token));
+        var activity = await db.AgentRunActivities.SingleAsync(token);
+        var run = await db.AgentRuns.SingleAsync(token);
+        Assert.NotNull(run.SummaryJson);
+        Assert.All(logger.Entries.Append(saved).Append(activity.ActivityJson).Append(run.SummaryJson),
+            entry => Assert.DoesNotContain("French", entry, StringComparison.Ordinal));
+        using var document = JsonDocument.Parse(AgentSessionPayload.Read(saved, "1").SessionStateJson);
+        var resumed = await agent.DeserializeSessionAsync(document.RootElement, JsonSerializerOptions.Web, token);
+        Assert.True(resumed.TryGetInMemoryChatHistory(out var messages));
+        Assert.Contains(messages, message => message.Text == "keep this");
+        Assert.Single(messages.SelectMany(message => message.Contents).OfType<FunctionResultContent>());
+    }
+
+    [Fact]
+    public async Task Resume_ActivationPreservesVersionUntilReset()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var tenant = new StaticTenantContext();
+        var state = new AgentRuntimeState();
+        var sessions = new InMemoryAgentSessionStore(state, tenant);
+        var first = await new StaticDefinitionStore(parameterized: true).GetAsync("assistant", token);
+        Assert.NotNull(first);
+        var definitions = new SwitchingStore(first);
+        var executor = new RecordingExecutor(new() { OutputText = "ok", SessionStateJson = "{}" });
+        var coordinator = CreateCoordinator(sessions, new(), executor, config: _config, definitions: definitions);
+        var control = new AgentSessionControlService(definitions, new StaticCredentialStore(), sessions,
+            new InMemoryAgentOverrideStore(state, tenant), new StaticSessionCodec(), Options.Create(_config), tenant,
+            new ConfiguredAgentSessionLock(new InMemoryAgentSessionLock(), tenant));
+        var request = new AgentExecutionRequest { AgentName = "assistant", SessionId = "one", Input = "hello" };
+        await coordinator.ExecuteAsync(request, token);
+        definitions.Active = first with
+        {
+            Version = "2",
+            Agent = first.Agent with { InstructionArgumentDefinitions = [Language with { DefaultValue = "French" }] },
+        };
+        await coordinator.ExecuteAsync(request, token);
+        Assert.Equal("Teach German", executor.Context!.Definition.Agent.Instructions);
+        Assert.Equal("{}", executor.Context.SessionStateJson);
+        Assert.True(await control.SaveSnapshotAsync("assistant", "one", "saved", token));
+        Assert.NotNull(await sessions.GetSnapshotAsync("assistant", "1", "one", "saved", token));
+        definitions.Available = false;
+        await Assert.ThrowsAsync<AgentSessionConflictException>(async () => await coordinator.ExecuteAsync(request, token));
+        Assert.Null(await sessions.GetAsync("assistant", "2", "one", token));
+        definitions.Available = true;
+        Assert.True(await control.ResetAsync("assistant", "one", token));
+        await coordinator.ExecuteAsync(request, token);
+        Assert.Equal("Teach French", executor.Context.Definition.Agent.Instructions);
+        Assert.Null(executor.Context.SessionStateJson);
+    }
+
+    private sealed class SwitchingStore(AgentDefinition first) : IAgentDefinitionStore
+    {
+        public AgentDefinition? Active { get; set; }
+
+        public bool Available { get; set; } = true;
+
+        public ValueTask<AgentDefinition?> GetAsync(string agentName, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<AgentDefinition?>(Active ?? first);
+
+        public ValueTask<AgentDefinition?> GetPinnedAsync(string agentName, string version, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(Available && version == first.Version ? first : null);
+    }
+
+    [Fact]
+    public async Task LoadSnapshot_RetainedThenRetiredKey()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var tenant = new StaticTenantContext();
+        var state = new AgentRuntimeState();
+        var sessions = new InMemoryAgentSessionStore(state, tenant);
+        var proof = new InstructionBindingFingerprintService(_config, tenant.TenantId, "assistant", "1", "one")
+            .Create(new Dictionary<string, string> { ["Language"] = "German" });
+        var saved = new AgentSessionPayload("1", "saved", proof).Serialize();
+        await sessions.SetSnapshotAsync("assistant", "1", "one", "saved", saved, token);
+        var rotated = _config with { InstructionBindingKeyId = "next" };
+        rotated.InstructionBindingKeys.Add("next", Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+        var control = new AgentSessionControlService(new StaticDefinitionStore(parameterized: true),
+            new StaticCredentialStore(), sessions, new InMemoryAgentOverrideStore(state, tenant), new StaticSessionCodec(),
+            Options.Create(rotated), tenant, new ConfiguredAgentSessionLock(new InMemoryAgentSessionLock(), tenant));
+        Assert.True(await control.LoadSnapshotAsync("assistant", "one", "saved", token));
+        Assert.Equal(saved, await sessions.GetAsync("assistant", "1", "one", token));
+        var current = new AgentSessionPayload("1", "current", new InstructionBindingFingerprintService(
+            rotated, tenant.TenantId, "assistant", "1", "one").Create(new Dictionary<string, string> { ["Language"] = "French" })).Serialize();
+        await sessions.SetAsync("assistant", "1", "one", current, token);
+        rotated.InstructionBindingKeys.Remove("current");
+        await Assert.ThrowsAsync<AgentSessionConflictException>(async () =>
+            await control.LoadSnapshotAsync("assistant", "one", "saved", token));
+        Assert.Equal(current, await sessions.GetAsync("assistant", "1", "one", token));
+        Assert.Equal(saved, await sessions.GetSnapshotAsync("assistant", "1", "one", "saved", token));
+    }
 
     [Fact]
     public async Task Resume_CompactSnapshotResetAndRestore()

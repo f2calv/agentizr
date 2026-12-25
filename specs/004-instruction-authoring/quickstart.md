@@ -25,7 +25,17 @@ AppConfig__KeyVaultName=skip dotnet test --project src/CasCap.App.Server.Tests/C
 dotnet test --project src/CasCap.Backend.Tests/CasCap.Backend.Tests.csproj --configuration Debug --filter-class \
   CasCap.Tests.Unit.InstructionArgumentResolverTests CasCap.Tests.Unit.InstructionBindingContinuityTests \
   CasCap.Tests.Unit.AgentExecutionCoordinatorTests CasCap.Tests.Unit.RealtimeCallTests \
-  CasCap.Tests.Unit.AgentDefinitionEvaluatorTests CasCap.Tests.Unit.EvaluationReplayTests
+  CasCap.Tests.Unit.AgentDefinitionEvaluatorTests CasCap.Tests.Unit.EvaluationReplayTests \
+  CasCap.Tests.Unit.EvaluationExperimentPlannerTests CasCap.Tests.Unit.TenantStateIsolationTests
+```
+
+The backend checks use in-memory SQLite for run history. For the optional keyboard check, use
+Node with `playwright-core` available to `require` and its matching Chromium installed. The
+test serves the actual WebAssembly UI on loopback with a synthetic API and blocks external requests.
+
+```sh
+AGENTIZR_BROWSER_TESTS=1 AppConfig__KeyVaultName=skip dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj \
+  --configuration Debug --filter-class CasCap.Tests.Integration.InstructionBrowserTests
 ```
 
 Expected outcomes: matching tests pass without provider credentials; rejected bindings produce
@@ -60,17 +70,17 @@ These scenarios map to [the HTTP contract](contracts/instruction-authoring-v1.op
 
 ## Local evidence for #56
 
-Debug validation: 98 backend and 107 server/client cases passed with no skips. These are
+Debug validation: 133 backend and 111 server/client cases (including Chromium) passed with no skips. These are
 offline results, not evidence of live teaching quality or a deployed system.
 
 | Criteria | Observed evidence | Outstanding checks |
 | --- | --- | --- |
-| AC1, FR-001 | `InstructionVersionDiffTests`, `Comparison_ExactVersions`, `Comparison_Unavailable` and tenant-qualified protocol tests passed. | Check keyboard navigation and narrow layouts in a browser. |
+| AC1, FR-001 | Exact mixed line endings, unavailable versions, tenant isolation and keyboard navigation including swap and reload at 360 px passed. | Other browser engines not exercised. |
 | AC2, FR-002 | `InstructionMarkdownWarningsTests` and `Editor_ReviewSpacing` passed. Preview protocol tests left publication and activation unchanged. | None for the synthetic spacing fixture. |
-| AC3, AC4 | Markdown renderer, Unicode size, details and draft toggle tests passed, including distinct resolved counts. | Verify browser focus and styling. |
-| AC5, FR-003, FR-005, FR-006 | Resolver, draft, run/stream, evaluation, replay and realtime configuration tests passed with synthetic values. | Live inference was not exercised. |
-| FR-004 | Free-text policy isolation, denied tool calls, preview-body handling and stored-session redaction passed. | No live telemetry or durable store audit. |
-| AC6, FR-007 | `InstructionBindingContinuityTests` passed for scope, defaults, rotation, snapshots, reset and legacy rejection. | PostgreSQL replica test not run. |
+| AC3, AC4 | Out-of-order version reads, Unicode counts, separate resolved counts and keyboard preview toggles preserving unsaved text passed. | No manual styling review. |
+| AC5, FR-003, FR-005, FR-006 | Resolver, draft, run/stream, two-revision comparison preflight, replay and realtime configuration passed with synthetic values. | Live inference was not exercised. |
+| FR-004 | Tool policy, captured logs, SQLite history and framework tool-message retention checks passed. | No live telemetry or production storage audit. |
+| AC6, FR-007 | Original defaults survived activation; reset selected new defaults. Retired keys blocked snapshot replacement. | PostgreSQL replica test not run. |
 | SC-001 | Unverified: no unassisted maintainer timing recorded. | Complete the exercise below. |
 | SC-002 | `ExecuteAsync_TenOverlappingLessonPairs` verified both texts for all 20 overlapping calls with zero crossovers. | None for the offline criterion. |
 

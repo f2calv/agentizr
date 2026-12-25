@@ -21,12 +21,13 @@ internal sealed record AgentSessionPayload(
     internal string Serialize() => JsonSerializer.Serialize(this, JsonSerializerOptions.Web);
 
     /// <summary>Rejects incompatible or pre-envelope state without replaying it.</summary>
-    internal static AgentSessionPayload Read(string json, string version)
+    internal static AgentSessionPayload Read(string json, string? version = null)
     {
         try
         {
             var payload = JsonSerializer.Deserialize<AgentSessionPayload>(json, JsonSerializerOptions.Web);
-            if (payload is { SchemaVersion: 1, SessionStateJson.Length: > 0 } && payload.DefinitionVersion == version
+            if (payload is { SchemaVersion: 1, SessionStateJson.Length: > 0, DefinitionVersion.Length: > 0 }
+                && (version is null || payload.DefinitionVersion == version)
                 && payload.Binding is null or { KeyId.Length: > 0, Fingerprint.Length: 32 })
                 return payload;
         }

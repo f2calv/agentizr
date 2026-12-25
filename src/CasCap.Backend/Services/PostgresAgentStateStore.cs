@@ -59,6 +59,24 @@ internal sealed class PostgresAgentStateStore(
         }
     }
 
+    /// <summary>Finds the sole active text envelope without selecting override, snapshot or voice rows.</summary>
+    internal async ValueTask<string?> GetSessionVersionAsync(string agentName, string sessionId, CancellationToken cancellationToken)
+    {
+        await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var keys = await db.AgentStates.AsNoTracking()
+            .Where(row => row.TenantId == tenantContext.TenantId && row.AgentName == agentName
+                && row.SessionId == sessionId && row.Key.StartsWith("agentizr:v1:session:"))
+            .Select(row => row.Key).Take(2).ToListAsync(cancellationToken);
+        if (keys.Count == 0)
+            return null;
+        if (keys.Count != 1 || await GetAsync<string>(keys[0], cancellationToken) is not { } json)
+            throw AgentSessionPayload.NewSessionRequired();
+        var version = AgentSessionPayload.Read(json).DefinitionVersion;
+        if (keys[0] != AgentStateKey.CreateRedis("session", tenantContext.TenantId, agentName, version, sessionId))
+            throw AgentSessionPayload.NewSessionRequired();
+        return version;
+    }
+
     /// <summary>Checks the durable revision, then reads its immutable cached payload or reloads PostgreSQL.</summary>
     public async ValueTask<T?> GetAsync<T>(
         string key, CancellationToken cancellationToken, bool useCache = true) where T : class

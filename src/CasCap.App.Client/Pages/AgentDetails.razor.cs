@@ -15,6 +15,7 @@ public partial class AgentDetails(
 
     private (string AppId, string AgentName)? _loadedAgent;
     private string? _loadedVersion;
+    private int _selectionRevision;
     private ApiResult<AdministrationDefinitionHistoryPageResponse>? _history;
     private DefinitionHistoryFilter _historyFilter = DefinitionHistoryFilter.Current;
     private int _historyPage = 1;
@@ -86,6 +87,8 @@ public partial class AgentDetails(
             var activations = apiClient.GetActivationsAsync(AppId, AgentName, cancellationToken);
             var catalogue = apiClient.GetProvidersAsync(AppId, cancellationToken);
             var active = apiClient.GetActiveAsync(AppId, AgentName, cancellationToken);
+            await Task.WhenAll(history, activations, catalogue, active);
+            cancellationToken.ThrowIfCancellationRequested();
             _history = await history;
             _activations = await activations;
             _catalogue = (await catalogue).Value;
@@ -141,10 +144,16 @@ public partial class AgentDetails(
 
     private async Task LoadSelectedCoreAsync(CancellationToken cancellationToken)
     {
+        var revision = ++_selectionRevision;
         _loadedVersion = SelectedVersion;
         _selected = null;
-        if (_loadedVersion is { } version)
-            _selected = await apiClient.GetVersionAsync(AppId, AgentName, version, cancellationToken);
+        if (_loadedVersion is not { } version)
+            return;
+        var result = await apiClient.GetVersionAsync(AppId, AgentName, version, cancellationToken);
+        if (cancellationToken.IsCancellationRequested || revision != _selectionRevision || version != SelectedVersion)
+            return;
+        _selected = result.IsSuccess && (result.Value?.DefinitionVersion != version || result.Value.AgentName != AgentName)
+            ? new(ApiStatus.NotFound) : result;
     }
 
     private async Task ActivateAsync(string version)

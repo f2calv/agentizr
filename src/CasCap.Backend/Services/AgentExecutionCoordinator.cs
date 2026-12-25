@@ -30,7 +30,10 @@ public sealed class AgentExecutionCoordinator(
         {
             sessionLease = await sessionLock.AcquireAsync(
                 request.AgentName, request.SessionId, cancellationToken);
-            definition = await definitionStore.GetAsync(request.AgentName, cancellationToken);
+            definition = request.BypassSession
+                ? await definitionStore.GetAsync(request.AgentName, cancellationToken)
+                : await AgentSessionControlService.ResolveSessionAsync(
+                    definitionStore, sessionStore, request.AgentName, request.SessionId, cancellationToken);
             if (definition is null)
             {
                 metrics.RecordUnavailable(tenantContext.TenantId, request.AgentName, stopwatch.Elapsed);

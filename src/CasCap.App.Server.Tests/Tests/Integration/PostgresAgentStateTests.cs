@@ -41,15 +41,17 @@ public sealed class PostgresAgentStateTests(PostgreSqlFixture postgres, RedisSta
         var payload = new AgentSessionPayload("v1", "{}", signer.Create(values)).Serialize();
         var first = CreateStore(tenant);
         var sessions = new PostgresAgentSessionStore(first, tenant);
+        var replica = new PostgresAgentSessionStore(CreateStore(tenant, cacheEnabled: false), tenant);
         await using (await first.AcquireAsync("assistant", "session", token))
         {
             await sessions.SetAsync("assistant", "v1", "session", payload, token);
             var saved = await sessions.GetAsync("assistant", "v1", "session", token);
             Assert.Equal(payload, saved);
             await sessions.SetSnapshotAsync("assistant", "v1", "session", "saved", saved!, token);
+            Assert.Equal("v1", await replica.GetSessionVersionAsync("assistant", "session", token));
             await sessions.DeleteAsync("assistant", "v1", "session", token);
         }
-        var replica = new PostgresAgentSessionStore(CreateStore(tenant, cacheEnabled: false), tenant);
+        Assert.Null(await replica.GetSessionVersionAsync("assistant", "session", token));
         Assert.Null(await replica.GetAsync("assistant", "v1", "session", token));
         var snapshot = await replica.GetSnapshotAsync("assistant", "v1", "session", "saved", token);
         Assert.NotNull(snapshot);

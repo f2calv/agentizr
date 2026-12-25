@@ -269,25 +269,27 @@ public sealed class AgentExecutionCoordinatorTests
         IAgentExecutor executor,
         bool stateless = false,
         bool parameterized = false,
-        AgentRuntimeConfig? config = null) =>
+        AgentRuntimeConfig? config = null,
+        IAgentDefinitionStore? definitions = null,
+        AgentRunHistoryService? history = null) =>
         new(
             new AgentRuntimeMetrics(Options.Create(new AppConfig()), new TestMeterFactory()),
             new StaticTenantContext(),
-            new StaticDefinitionStore(stateless, parameterized),
+            definitions ?? new StaticDefinitionStore(stateless, parameterized),
             new StaticCredentialStore(),
             sessionStore,
             new StaticOverrideStore(overrides, failOnRead: stateless),
             new StaticSessionCodec(),
             executor,
             new ConfiguredAgentSessionLock(new InMemoryAgentSessionLock(), new StaticTenantContext()),
-            runtimeConfig: Options.Create(config ?? new()));
+            runtimeConfig: Options.Create(config ?? new()), historySvc: history);
 
     internal sealed class StaticTenantContext : ITenantContext
     {
         public string TenantId => "tenant";
     }
 
-    private sealed class TestMeterFactory : IMeterFactory
+    internal sealed class TestMeterFactory : IMeterFactory
     {
         public Meter Create(MeterOptions options) => new(options);
 
@@ -360,6 +362,9 @@ public sealed class AgentExecutionCoordinatorTests
 
     private sealed class RecordingSessionStore(string? initialState) : IAgentSessionStore
     {
+        public ValueTask<string?> GetSessionVersionAsync(string agentName, string sessionId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<string?>(initialState is null ? null : "1");
+
         public int GetCount { get; private set; }
 
         public string? SavedState { get; private set; }

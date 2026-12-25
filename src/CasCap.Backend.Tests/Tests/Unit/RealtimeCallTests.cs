@@ -755,7 +755,7 @@ public sealed class RealtimeCallTests
     }
 
     /// <summary>Records each formatted log entry with its exception, as an exporter would see it.</summary>
-    private sealed class CapturingLogger : ILogger
+    internal sealed class CapturingLogger : ILogger
     {
         public List<string> Entries { get; } = [];
 

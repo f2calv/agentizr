@@ -141,6 +141,41 @@ public sealed class AdministrationDefinitionUiTests
     }
 
     [Fact]
+    public async Task Details_OverlappingSelectionsKeepLatestText()
+    {
+        using var handler = new DefinitionHandler("v3") { Scenario = "compare" };
+        await RenderAsync<SelectableDetails>(handler, AgentParameters(), "?version=v2", async (root, controls) =>
+        {
+            var details = Assert.Single(controls.OfType<SelectableDetails>());
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            handler.DelayOriginal = release.Task;
+            var earlier = details.SelectAsync("v1");
+            Assert.False(earlier.IsCompleted);
+            await details.SelectAsync("v2");
+            release.SetResult();
+            await earlier;
+            var html = root.ToHtmlString();
+            Assert.Contains("Version v2", html, StringComparison.Ordinal);
+            Assert.Contains("New rule", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("Old rule", html, StringComparison.Ordinal);
+            Assert.Contains("Instruction source: 17 Unicode", html, StringComparison.Ordinal);
+            await ClickAsync(controls, "instruction-preview");
+            Assert.Contains("<p>New rule</p>", root.ToHtmlString(), StringComparison.Ordinal);
+        });
+    }
+
+    private sealed class SelectableDetails(AdministrationApiClient api, IDialogService dialogs,
+        NavigationManager navigation, ISnackbar snackbar) : AgentDetails(api, dialogs, navigation, snackbar)
+    {
+        public async Task SelectAsync(string version)
+        {
+            Version = version;
+            await OnParametersSetAsync();
+            StateHasChanged();
+        }
+    }
+
+    [Fact]
     public async Task Details_PreviewPreservesSelection()
     {
         using var handler = new DefinitionHandler("v3") { Scenario = "compare" };
@@ -530,11 +565,13 @@ public sealed class AdministrationDefinitionUiTests
         Assert.Equal(1, handler.SuggestionChecks);
     }
 
-    private sealed class DefinitionHandler(string? activeVersion) : HttpMessageHandler
+    internal sealed class DefinitionHandler(string? activeVersion) : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];
 
         public string Scenario { get; init; } = "none";
+
+        public Task? DelayOriginal { get; set; }
 
         public int HiddenSuggestionCount { get; init; }
 
@@ -557,6 +594,8 @@ public sealed class AdministrationDefinitionUiTests
             cancellationToken.ThrowIfCancellationRequested();
             var path = request.RequestUri!.AbsolutePath;
             Requests.Add($"{request.Method} {path}");
+            if (DelayOriginal is not null && path.EndsWith("/v1", StringComparison.Ordinal))
+                await DelayOriginal;
             if (path.EndsWith("/activation-policy", StringComparison.Ordinal))
                 return GetActivationPolicy(request);
             if (path.EndsWith("/activation-eligibility", StringComparison.Ordinal))
@@ -684,6 +723,7 @@ public sealed class AdministrationDefinitionUiTests
             Definition = Scenario == "compare" ? JsonSerializer.SerializeToElement(new
             {
                 agent = new { instructions = version == "v1" ? "Old rule\nContext" : "New rule\n\nContext" },
+                provider = AgentDefinitionTestData.CreateProvider(),
             }) : Definition,
         };
     }

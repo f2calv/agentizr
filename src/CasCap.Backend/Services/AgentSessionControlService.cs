@@ -21,7 +21,7 @@ public sealed class AgentSessionControlService(
         CancellationToken cancellationToken)
     {
         ValidateIdentifiers(agentName, sessionId);
-        var definition = await definitionStore.GetAsync(agentName, cancellationToken);
+        var definition = await ResolveDefinitionAsync(agentName, sessionId, cancellationToken, allowStateless: true);
         if (definition is null)
             return new AgentSessionStatus();
         if (definition.Agent.Stateless)
@@ -152,7 +152,11 @@ public sealed class AgentSessionControlService(
             cancellationToken);
         if (stateJson is null)
             return false;
-        AgentSessionPayload.Read(stateJson, definition.Version);
+        var payload = AgentSessionPayload.Read(stateJson, definition.Version);
+        var parameterized = definition.Agent.InstructionArgumentDefinitions.Length > 0;
+        if (parameterized != (payload.Binding is not null)
+            || payload.Binding is { } proof && !runtimeConfig.Value.InstructionBindingKeys.ContainsKey(proof.KeyId))
+            throw AgentSessionPayload.NewSessionRequired();
         await sessionStore.SetAsync(agentName, definition.Version, sessionId, stateJson, cancellationToken);
         return true;
     }
@@ -230,7 +234,7 @@ public sealed class AgentSessionControlService(
             || !tenant.InstructionsDisclosureEnabled)
             return null;
 
-        var definition = await definitionStore.GetAsync(agentName, cancellationToken);
+        var definition = await ResolveDefinitionAsync(agentName, sessionId, cancellationToken, allowStateless: true);
         if (definition is null)
             return null;
 
@@ -253,10 +257,23 @@ public sealed class AgentSessionControlService(
         bool allowStateless = false)
     {
         ValidateIdentifiers(agentName, sessionId);
-        var definition = await definitionStore.GetAsync(agentName, cancellationToken);
+        var definition = await ResolveSessionAsync(definitionStore, sessionStore, agentName, sessionId, cancellationToken);
         if (!allowStateless && definition?.Agent.Stateless is true)
             throw new StatelessAgentSessionException();
         return definition;
+    }
+
+    /// <summary>Uses the active version only for new sessions; deactivation still disables execution.</summary>
+    internal static async ValueTask<AgentDefinition?> ResolveSessionAsync(
+        IAgentDefinitionStore definitions, IAgentSessionStore sessions, string agentName, string sessionId, CancellationToken token)
+    {
+        var active = await definitions.GetAsync(agentName, token);
+        if (active is null || await sessions.GetSessionVersionAsync(agentName, sessionId, token) is not { } version
+            || version == active.Version)
+            return active;
+        var pinned = await definitions.GetPinnedAsync(agentName, version, token);
+        return pinned is not null && pinned.Version == version && pinned.Name == agentName
+            ? pinned : throw AgentSessionPayload.NewSessionRequired();
     }
 
     private static void ValidateIdentifiers(string agentName, string sessionId)

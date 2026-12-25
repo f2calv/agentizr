@@ -19,6 +19,42 @@ public sealed class EvaluationExperimentPlannerTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Comparison_PreflightsBothRevisionsBeforeDiscovery()
+    {
+        var pack = Request(new(ExperimentFactor.Profile), "edge").Pack;
+        var first = Assert.Single(pack.Cases);
+        var second = first with { Id = "second", InstructionArguments = new Dictionary<string, string> { ["Language"] = "Italian" } };
+        var planner = Planner(parameterized: true);
+        var factory = new CapturingFactory();
+        var runner = new EvaluationTrialRunner(factory, AgentDefinitionEvaluatorTests.CreateBinder(), NullLoggerFactory.Instance);
+        var request = new ComparisonRequest("v1", "v2", pack with { Cases = [first, second], ToolSurfaces = null },
+            new(8, 30, 0m, "USD"), CommonProfile: "edge");
+
+        async Task CompareAsync(ComparisonRequest comparison)
+        {
+            var resolution = Assert.IsType<EvaluationComparisonPlanner.Resolution>(await planner.ResolveAsync(Agent, comparison, Token));
+            Assert.Empty(resolution.Plan.Discovery);
+            foreach (var revision in resolution.Revisions)
+                foreach (var item in resolution.Pack.Cases)
+                {
+                    var trial = await runner.RunAsync(revision.Definition, item, 1, revision.Bindings, TimeSpan.FromSeconds(5), Token);
+                    Assert.Equal("complete", trial.Status);
+                }
+        }
+
+        // Without manifests or discovery consent, even binding v1 prematurely would give a discovery error.
+        var error = await Assert.ThrowsAsync<ValidationException>(() => CompareAsync(request));
+        Assert.Contains("instructionArguments", error.ValidationResult.MemberNames);
+        Assert.Empty(factory.Texts);
+        Assert.Equal(0, factory.Script.RequestCount);
+        second = second with { InstructionArguments = new Dictionary<string, string> { ["Language"] = "French" } };
+        await CompareAsync(request with { Pack = pack with { Cases = [first, second] } });
+        Assert.Equal(4, factory.Script.RequestCount);
+        Assert.Equal([("v1 German", "Start German"), ("v1 French", "Start French"),
+            ("v2 German", "Start German"), ("v2 French", "Start French")], factory.Texts);
+    }
+
+    [Fact]
     public async Task CommonProfile_UsesPinnedToolsAndAnonymousEdgeForBothRevisions()
     {
         var pack = Request(new(ExperimentFactor.Profile), "edge").Pack;
@@ -252,11 +288,17 @@ public sealed class EvaluationExperimentPlannerTests
         ExperimentRequest request, string price = "price") =>
         Assert.IsType<EvaluationComparisonPlanner.ExperimentResolution>(await Planner(price).ResolveExperimentAsync(Agent, request, Token));
 
-    private static EvaluationComparisonPlanner Planner(string price = "price")
+    private static EvaluationComparisonPlanner Planner(string price = "price", bool parameterized = false)
     {
         var original = AgentDefinitionTestData.CreateDefinition(tools: [EvaluationToolBindingTests.Source]);
         var baseline = original with { Version = "v1", Agent = original.Agent with { IncludeRuntimeContext = false } };
         var alternative = baseline with { Version = "v2", Agent = baseline.Agent with { MaximumOutputTokens = 128 } };
+        if (parameterized)
+        {
+            var language = AgentExecutionCoordinatorTests.Language;
+            baseline = WithLanguage(baseline, language with { Choices = ["German", "French", "Italian"] });
+            alternative = WithLanguage(alternative, language);
+        }
         var store = new ScopedStore(baseline, alternative);
         var credentials = new AgentDefinitionEvaluatorTests.NullCredentialStore();
         var profile = new EvaluationComparisonOptions.Profile(AgentType.Ollama, baseline.Provider.ModelName, "1",
@@ -292,8 +334,21 @@ public sealed class EvaluationExperimentPlannerTests
             Options.Create(options), credentials);
     }
 
+    private static AgentDefinition WithLanguage(AgentDefinition definition, InstructionArgumentDeclaration language) =>
+        definition with
+        {
+            Agent = definition.Agent with
+            {
+                Instructions = definition.Version + " {{Language}}",
+                Prompt = "Start {{Language}}",
+                InstructionArgumentDefinitions = [language],
+            },
+        };
+
     private sealed class CapturingFactory : IEvaluationAgentFactory
     {
+        public ScriptedEvaluationAgentFactory Script { get; } = new(ScriptedEvaluationAgentFactory.Answer("yes"));
+        public List<(string? Instructions, string Prompt)> Texts { get; } = [];
         public AIFunction? Tool { get; private set; }
         public string? Instructions { get; private set; }
         public bool IsOffline => true;
@@ -302,7 +357,8 @@ public sealed class EvaluationExperimentPlannerTests
         {
             Tool = Assert.IsAssignableFrom<AIFunction>(Assert.Single(tools));
             Instructions = agent.Instructions;
-            return new ScriptedEvaluationAgentFactory(ScriptedEvaluationAgentFactory.Answer("yes")).Create(provider, agent, tools);
+            Texts.Add((agent.Instructions, agent.Prompt));
+            return Script.Create(provider, agent, tools);
         }
     }
 

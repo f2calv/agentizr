@@ -6,6 +6,10 @@ internal sealed class PostgresAgentSessionStore(
     ITenantContext tenantContext) : IAgentSessionStore
 {
     /// <inheritdoc/>
+    public ValueTask<string?> GetSessionVersionAsync(string agentName, string sessionId, CancellationToken cancellationToken) =>
+        stateStore.GetSessionVersionAsync(agentName, sessionId, cancellationToken);
+
+    /// <inheritdoc/>
     public ValueTask<string?> GetAsync(
         string agentName,
         string definitionVersion,

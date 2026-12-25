@@ -9,8 +9,8 @@ public static class InstructionVersionDiff
     /// <summary>Returns unchanged lines and all edits, including terminal blank lines.</summary>
     public static IReadOnlyList<Row> Compare(string before, string after)
     {
-        var left = before.Length == 0 ? [] : before.Split('\n');
-        var right = after.Length == 0 ? [] : after.Split('\n');
+        var left = Lines(before);
+        var right = Lines(after);
         var rows = new List<Row>(left.Length + right.Length);
         var forward = new int[right.Length + 1];
         var backward = new int[right.Length + 1];
@@ -63,6 +63,34 @@ public static class InstructionVersionDiff
             for (var i = 0; i < suffix; i++)
                 rows.Add(new(endA + i + 1, endB + i + 1, left[endA + i]));
         }
+    }
+
+    private static string[] Lines(string source)
+    {
+        if (source.Length == 0)
+            return [];
+        if (!source.Contains('\r'))
+            return source.Split('\n');
+
+        // LF is the implicit separator. Retain other separators verbatim as part of the comparison key.
+        var lines = new List<string>();
+        var start = 0;
+        for (var i = 0; i < source.Length; i++)
+        {
+            if (source[i] == '\n')
+                lines.Add(source[start..i]);
+            else if (source[i] == '\r')
+            {
+                if (i + 1 < source.Length && source[i + 1] == '\n')
+                    i++;
+                lines.Add(source[start..(i + 1)]);
+            }
+            else
+                continue;
+            start = i + 1;
+        }
+        lines.Add(source[start..]);
+        return [.. lines];
     }
 
     private static void Score(ReadOnlySpan<string> left, ReadOnlySpan<string> right, Span<int> scores, bool reverse)

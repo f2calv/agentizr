@@ -36,8 +36,8 @@ public partial class DefinitionComparison(AdministrationApiClient apiClient) : C
     private bool _showWhitespace;
 
     private string Display(InstructionVersionDiff.Row row) =>
-        !_showWhitespace ? row.Text
-            : row.Text.Replace(' ', '·').Replace('\t', '→').Replace('\r', '␍');
+        !_showWhitespace ? row.Text.TrimEnd('\r', '\n')
+            : row.Text.Replace(' ', '·').Replace('\t', '→').Replace('\r', '␍').Replace('\n', '␊');
 
     /// <inheritdoc/>
     protected override Task OnParametersSetAsync() =>
