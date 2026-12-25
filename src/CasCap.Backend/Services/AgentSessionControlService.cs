@@ -49,17 +49,20 @@ public sealed class AgentSessionControlService(
         };
     }
 
-    /// <summary>Deletes active session state while preserving runtime overrides.</summary>
+    /// <summary>Deletes even unreadable active state while preserving snapshots and runtime overrides.</summary>
     public async ValueTask<bool> ResetAsync(
         string agentName,
         string sessionId,
         CancellationToken cancellationToken)
     {
+        ValidateIdentifiers(agentName, sessionId);
         await using var sessionLease = await sessionLock.AcquireAsync(agentName, sessionId, cancellationToken);
-        var definition = await ResolveDefinitionAsync(agentName, sessionId, cancellationToken);
+        var definition = await definitionStore.GetAsync(agentName, cancellationToken);
         if (definition is null)
             return false;
-        await sessionStore.DeleteAsync(agentName, definition.Version, sessionId, cancellationToken);
+        if (definition.Agent.Stateless)
+            throw new StatelessAgentSessionException();
+        await sessionStore.DeleteAsync(agentName, sessionId, cancellationToken);
         return true;
     }
 

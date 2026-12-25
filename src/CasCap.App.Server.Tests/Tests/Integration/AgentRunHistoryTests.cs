@@ -99,7 +99,7 @@ public sealed class AgentRunHistoryTests(PostgreSqlFixture fixture) : IClassFixt
         {
             await history.StartAsync(CreateRequest(), CreateDefinition(), "model", TestContext.Current.CancellationToken);
             await new PostgresAgentSessionStore(state, tenant).DeleteAsync(
-                "assistant", "v1", "session", TestContext.Current.CancellationToken);
+                "assistant", "session", TestContext.Current.CancellationToken);
         }
         await using var db = await fixture.DbContextFactory.CreateDbContextAsync(TestContext.Current.CancellationToken);
         Assert.Equal(AgentRunStatuses.Interrupted, (await db.AgentRuns.SingleAsync(

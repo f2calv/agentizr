@@ -49,7 +49,7 @@ public sealed class PostgresAgentStateTests(PostgreSqlFixture postgres, RedisSta
             Assert.Equal(payload, saved);
             await sessions.SetSnapshotAsync("assistant", "v1", "session", "saved", saved!, token);
             Assert.Equal("v1", await replica.GetSessionVersionAsync("assistant", "session", token));
-            await sessions.DeleteAsync("assistant", "v1", "session", token);
+            await sessions.DeleteAsync("assistant", "session", token);
         }
         Assert.Null(await replica.GetSessionVersionAsync("assistant", "session", token));
         Assert.Null(await replica.GetAsync("assistant", "v1", "session", token));
@@ -57,6 +57,43 @@ public sealed class PostgresAgentStateTests(PostgreSqlFixture postgres, RedisSta
         Assert.NotNull(snapshot);
         Assert.DoesNotContain("German", snapshot, StringComparison.Ordinal);
         signer.Verify(values, AgentSessionPayload.Read(snapshot, "v1").Binding);
+    }
+
+    [Fact]
+    public async Task PreEnvelopeSession_RejectResume_ResetPreservesSnapshotOverridesAndOtherTenant()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var sessionId = Guid.NewGuid().ToString("N");
+        var tenant = new StaticTenantContext("default");
+        var store = CreateStore(tenant);
+        var sessions = new PostgresAgentSessionStore(store, tenant);
+        var overrides = new PostgresAgentOverrideStore(store, tenant);
+        await using (await store.AcquireAsync("assistant", sessionId, token))
+        {
+            await sessions.SetAsync("assistant", "previous", sessionId, "{}", token);
+            await sessions.SetSnapshotAsync("assistant", "previous", sessionId, "saved", "snapshot", token);
+            await overrides.SetAsync("assistant", "previous", sessionId, new AgentOverrideState { ModelName = "custom" }, token);
+        }
+        var otherTenant = new StaticTenantContext(Guid.NewGuid().ToString("N"));
+        var otherStore = CreateStore(otherTenant);
+        var otherSessions = new PostgresAgentSessionStore(otherStore, otherTenant);
+        await using (await otherStore.AcquireAsync("assistant", sessionId, token))
+            await otherSessions.SetAsync("assistant", "previous", sessionId, "other", token);
+
+        using var root = new AgentizrWebApplicationFactory();
+        using var host = root.WithWebHostBuilder(builder => builder.ConfigureTestServices(AddDurableState));
+        using var client = host.CreateClient();
+        using var run = await client.PostAsJsonAsync("/api/v1/agents/assistant/runs",
+            new RunAgentRequest { SessionId = sessionId, Input = "hello" }, token);
+        Assert.Equal(HttpStatusCode.Conflict, run.StatusCode);
+        Assert.Equal("{}", await sessions.GetAsync("assistant", "previous", sessionId, token));
+        await Assert.ThrowsAsync<AgentSessionConflictException>(async () =>
+            await sessions.DeleteAsync("assistant", sessionId, token));
+        Assert.True(await new AgentRuntimeClient(client).ResetSessionAsync("assistant", sessionId, token));
+        Assert.Null(await sessions.GetSessionVersionAsync("assistant", sessionId, token));
+        Assert.Equal("snapshot", await sessions.GetSnapshotAsync("assistant", "previous", sessionId, "saved", token));
+        Assert.Equal("custom", (await overrides.GetAsync("assistant", "previous", sessionId, token)).ModelName);
+        Assert.Equal("other", await otherSessions.GetAsync("assistant", "previous", sessionId, token));
     }
 
     [Fact]
@@ -86,7 +123,7 @@ public sealed class PostgresAgentStateTests(PostgreSqlFixture postgres, RedisSta
             await sessions.SetAsync("assistant", "v1", "private-session", "private-content", TestContext.Current.CancellationToken);
             Assert.Equal("private-content", await sessions.GetAsync("assistant", "v1", "private-session", TestContext.Current.CancellationToken));
             Assert.Equal("private-content", await sessions.GetAsync("assistant", "v1", "private-session", TestContext.Current.CancellationToken));
-            await sessions.DeleteAsync("assistant", "v1", "private-session", TestContext.Current.CancellationToken);
+            await sessions.DeleteAsync("assistant", "private-session", TestContext.Current.CancellationToken);
         }
         await lease.DisposeAsync();
         var operations = measurements.Where(item => item.Name == "agentizr.ha.operations").ToArray();
@@ -145,7 +182,7 @@ public sealed class PostgresAgentStateTests(PostgreSqlFixture postgres, RedisSta
             await sessions.SetAsync("assistant", "v1", "session", "new", TestContext.Current.CancellationToken);
         Assert.Equal("new", await sessions.GetAsync("assistant", "v1", "session", TestContext.Current.CancellationToken));
         await using (await store.AcquireAsync("assistant", "session", TestContext.Current.CancellationToken))
-            await sessions.DeleteAsync("assistant", "v1", "session", TestContext.Current.CancellationToken);
+            await sessions.DeleteAsync("assistant", "session", TestContext.Current.CancellationToken);
         Assert.Null(await sessions.GetAsync("assistant", "v1", "session", TestContext.Current.CancellationToken));
     }
 

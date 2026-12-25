@@ -49,12 +49,13 @@ internal sealed class InMemoryAgentSessionStore(
     /// <inheritdoc/>
     public ValueTask DeleteAsync(
         string agentName,
-        string definitionVersion,
         string sessionId,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        state.Sessions.TryRemove(GetKey(agentName, definitionVersion, sessionId), out _);
+        foreach (var (key, _) in state.Sessions)
+            if (key.Tenant == tenantContext.TenantId && key.Agent == agentName && key.Session == sessionId)
+                state.Sessions.TryRemove(key, out _);
         return ValueTask.CompletedTask;
     }
 

@@ -30,11 +30,9 @@ internal sealed class PostgresAgentSessionStore(
     /// <inheritdoc/>
     public ValueTask DeleteAsync(
         string agentName,
-        string definitionVersion,
         string sessionId,
         CancellationToken cancellationToken)
-        => stateStore.WriteAsync<string>(
-            agentName, sessionId, GetKey(agentName, definitionVersion, sessionId), null, cancellationToken);
+        => stateStore.DeleteSessionAsync(agentName, sessionId, cancellationToken);
 
     /// <inheritdoc/>
     public ValueTask<string?> GetSnapshotAsync(

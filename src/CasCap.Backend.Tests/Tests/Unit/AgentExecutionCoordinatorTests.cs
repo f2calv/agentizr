@@ -392,7 +392,6 @@ public sealed class AgentExecutionCoordinatorTests
 
         public ValueTask DeleteAsync(
             string agentName,
-            string definitionVersion,
             string sessionId,
             CancellationToken cancellationToken) =>
             ValueTask.CompletedTask;

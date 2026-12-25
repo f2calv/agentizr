@@ -21,10 +21,9 @@ public interface IAgentSessionStore
         string sessionStateJson,
         CancellationToken cancellationToken);
 
-    /// <summary>Deletes session state.</summary>
+    /// <summary>Deletes active state across definition versions without reading it or deleting snapshots.</summary>
     public ValueTask DeleteAsync(
         string agentName,
-        string definitionVersion,
         string sessionId,
         CancellationToken cancellationToken);
 

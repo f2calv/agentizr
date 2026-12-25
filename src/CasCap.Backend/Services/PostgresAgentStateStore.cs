@@ -20,6 +20,7 @@ internal sealed class PostgresAgentStateStore(
     ITenantContext tenantContext,
     IRemoteCache? remoteCache = null) : IAgentSessionLock
 {
+    private const string SessionKeyPrefix = "agentizr:v1:session:";
     private readonly ConcurrentDictionary<string, SessionHandle> _sessions = new(StringComparer.Ordinal);
 
     /// <inheritdoc/>
@@ -65,7 +66,7 @@ internal sealed class PostgresAgentStateStore(
         await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
         var keys = await db.AgentStates.AsNoTracking()
             .Where(row => row.TenantId == tenantContext.TenantId && row.AgentName == agentName
-                && row.SessionId == sessionId && row.Key.StartsWith("agentizr:v1:session:"))
+                && row.SessionId == sessionId && row.Key.StartsWith(SessionKeyPrefix))
             .Select(row => row.Key).Take(2).ToListAsync(cancellationToken);
         if (keys.Count == 0)
             return null;
@@ -146,9 +147,7 @@ internal sealed class PostgresAgentStateStore(
         }
     }
 
-    /// <summary>Writes durably using the exact connection that owns the session lock; never reconnects a lost owner.</summary>
-    public async ValueTask WriteAsync<T>(
-        string agentName, string sessionId, string key, T? value, CancellationToken cancellationToken) where T : class
+    private NpgsqlCommand CreateOwnedCommand(string agentName, string sessionId)
     {
         var lockKey = AgentStateKey.CreateRedisSessionLock(tenantContext.TenantId, agentName, sessionId);
         if (!_sessions.TryGetValue(lockKey, out var handle) || handle.Connection.State != ConnectionState.Open)
@@ -157,7 +156,29 @@ internal sealed class PostgresAgentStateStore(
             throw new AgentSessionConflictException("Session ownership is required before changing runtime state.");
         }
 
-        await using var command = handle.Connection.CreateCommand();
+        return handle.Connection.CreateCommand();
+    }
+
+    /// <summary>Resets only active text state, including rows that predate the session envelope.</summary>
+    internal async ValueTask DeleteSessionAsync(string agentName, string sessionId, CancellationToken cancellationToken)
+    {
+        await using var command = CreateOwnedCommand(agentName, sessionId);
+        command.CommandText = """
+            DELETE FROM agent_runtime.agent_states
+            WHERE tenant_id = @tenant AND agent_name = @agent AND session_id = @session AND starts_with(key, @prefix)
+            """;
+        command.Parameters.AddWithValue("tenant", tenantContext.TenantId);
+        command.Parameters.AddWithValue("agent", agentName);
+        command.Parameters.AddWithValue("session", sessionId);
+        command.Parameters.AddWithValue("prefix", SessionKeyPrefix);
+        await ExecuteWriteAsync(command, "state.delete", cancellationToken);
+    }
+
+    /// <summary>Writes durably using the exact connection that owns the session lock; never reconnects a lost owner.</summary>
+    public async ValueTask WriteAsync<T>(
+        string agentName, string sessionId, string key, T? value, CancellationToken cancellationToken) where T : class
+    {
+        await using var command = CreateOwnedCommand(agentName, sessionId);
         command.Parameters.AddWithValue("key", key);
         command.Parameters.AddWithValue("tenant", tenantContext.TenantId);
         if (value is null)
@@ -176,15 +197,20 @@ internal sealed class PostgresAgentStateStore(
             command.Parameters.AddWithValue("payload", value.ToJson());
             command.Parameters.AddWithValue("updated", timeProvider.GetUtcNow());
         }
+        await ExecuteWriteAsync(command, value is null ? "state.delete" : "state.write", cancellationToken);
+    }
+
+    private async ValueTask ExecuteWriteAsync(NpgsqlCommand command, string operation, CancellationToken cancellationToken)
+    {
         var stopwatch = Stopwatch.StartNew();
         try
         {
             await command.ExecuteNonQueryAsync(cancellationToken);
-            metrics.RecordHa(tenantContext.TenantId, value is null ? "state.delete" : "state.write", "succeeded", stopwatch.Elapsed);
+            metrics.RecordHa(tenantContext.TenantId, operation, "succeeded", stopwatch.Elapsed);
         }
         catch
         {
-            metrics.RecordHa(tenantContext.TenantId, value is null ? "state.delete" : "state.write", "error", stopwatch.Elapsed);
+            metrics.RecordHa(tenantContext.TenantId, operation, "error", stopwatch.Elapsed);
             throw;
         }
     }
