@@ -201,8 +201,8 @@ No foundational tasks: the existing administration, definition, runtime and sess
 
 **Purpose**: Keep the contract and implementation walkthrough aligned with the completed stories.
 
-- [ ] T030 Update the OpenAPI contract for schema-2 declarations, preview endpoints, optional V1 bindings, per-scenario evaluation bindings, authorization and side-effect guarantees in `specs/004-instruction-authoring/contracts/instruction-authoring-v1.openapi.yaml`.
-- [ ] T031 Update focused offline test filters and acceptance walkthrough steps to match the implemented test names and safe preview/session behavior in `specs/004-instruction-authoring/quickstart.md`.
+- [X] T030 Update the OpenAPI contract for schema-2 declarations, preview endpoints, optional V1 bindings, per-scenario evaluation bindings, authorization and side-effect guarantees in `specs/004-instruction-authoring/contracts/instruction-authoring-v1.openapi.yaml`.
+- [X] T031 Update focused offline test filters and acceptance walkthrough steps to match the implemented test names and safe preview/session behavior in `specs/004-instruction-authoring/quickstart.md`.
   Document the separate rollout checklist for downstream owners: use the matching typed client,
   verify defaults and overrides, resupply overrides on resume and start fresh for unsupported
   sessions. Do not change or certify downstream applications in this feature.
@@ -212,7 +212,7 @@ No foundational tasks: the existing administration, definition, runtime and sess
   Record elapsed time, findings and explanation.
   Pass only if all are correct in under five minutes. If no maintainer participates, report the
   exercise as unverified rather than substituting automated evidence.
-- [ ] T032 Record a local evidence mapping for issue `#56` in `specs/004-instruction-authoring/quickstart.md` without modifying GitHub. For
+- [X] T032 Record a local evidence mapping for issue `#56` in `specs/004-instruction-authoring/quickstart.md` without modifying GitHub. For
   AC1–AC6, FR-001–FR-007 and SC-001–SC-002, map each requirement to its focused test, protocol
   evidence or explicitly unverified walkthrough; do not mark source-issue acceptance complete from
   task completion alone. Record only observed evidence and leave unmet or not-yet-run criteria

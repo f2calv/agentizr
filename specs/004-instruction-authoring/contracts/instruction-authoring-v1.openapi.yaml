@@ -7,10 +7,53 @@ info:
     versioned definition-read authorization and tenant resolution remain authoritative.
     The reusable instructionArguments map is also an optional JSON-body member on
     existing run, stream, definition-evaluation, comparison-evaluation and realtime-call requests.
-    Evaluation bindings are supplied per scenario/case.
+    Definition evaluation accepts request defaults and per-scenario overrides.
+    Comparison and experiment packs carry bindings per case. Validate all cases before inference.
+    New publications use schema 2, including definitions without declarations. Existing schema 1
+    snapshots are read literally. Resuming a bound session requires the same effective values;
+    incompatible state requires a fresh session. Never send bindings in URLs.
 servers:
   - url: /
 paths:
+  /api/v1/agents/{agentName}/definitions/{definitionVersion}/instructions/arguments:
+    get:
+      operationId: getInstructionArguments
+      summary: Discover declarations for an exact tenant-authorized version
+      description: Requires definition-read access. Does not resolve secrets, run tools, invoke inference or write state.
+      parameters:
+        - name: agentName
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: definitionVersion
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+      responses:
+        '200':
+          description: Declarations in author order; empty for a literal definition.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [definitionVersion, instructionArgumentDefinitions]
+                properties:
+                  definitionVersion:
+                    type: string
+                  instructionArgumentDefinitions:
+                    $ref: '#/components/schemas/AgentDefinitionInstructionArguments'
+        '401':
+          description: Authentication is required.
+        '403':
+          description: Definition-read access is required.
+        '404':
+          description: The tenant-qualified agent or version is unavailable.
   /api/v1/agents/{agentName}/definitions/{definitionVersion}/instructions/preview:
     post:
       operationId: previewAgentInstructions
@@ -148,7 +191,8 @@ components:
         single-line strings no longer than 256 Unicode code points. Null and unknown
         keys are invalid. The object is sent in the JSON body, never in the URL. This
         is an optional request property on text run/stream, realtime call and preview
-        bodies; evaluation supplies it per scenario or case.
+        bodies. Definition evaluations accept this map on the request and on each scenario;
+        scenario entries override request entries by exact name. Packs bind each case separately.
       additionalProperties:
         type: string
         maxLength: 256

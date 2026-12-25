@@ -1,7 +1,6 @@
 # Quickstart: Instruction authoring validation
 
-All examples use synthetic definitions and local test fixtures. These commands are validation
-instructions for implementation and review; no tests were run while preparing this plan.
+All examples use synthetic definitions and local test fixtures.
 
 ## Prerequisites
 
@@ -12,11 +11,21 @@ instructions for implementation and review; no tests were run while preparing th
 
 ## Offline validation
 
-From the repository root, run the focused client/server tests:
+From the repository root, run the focused tests with Key Vault disabled for the test process:
 
 ```sh
-dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj --configuration Debug --filter-class '*Instruction*' '*Definition*'
-dotnet test --project src/CasCap.Backend.Tests/CasCap.Backend.Tests.csproj --configuration Debug --filter-class '*Instruction*' '*AgentDefinition*' '*AgentExecutionCoordinator*'
+AppConfig__KeyVaultName=skip dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj --configuration Debug --filter-method \
+  'CasCap.Tests.Unit.Instruction*' 'CasCap.Tests.Integration.AdministrationDefinitionUiTests.*' \
+  'CasCap.IntegrationTests.AgentDefinitionAdministrationProtocolTests.InstructionPreview_*' \
+  'CasCap.IntegrationTests.AgentDefinitionAdministrationProtocolTests.PreviewDraft_*' \
+  'CasCap.IntegrationTests.AgentDefinitionAdministrationProtocolTests.DefinitionLifecycle_PreservesMetadataFiltersAndAllowsExplicitRemoval' \
+  'CasCap.IntegrationTests.AgentDefinitionAdministrationProtocolTests.PublishDefinition_RejectsInvalidMetadataFilters' \
+  'CasCap.IntegrationTests.AgentRuntimeProtocolTests.InstructionPreview_*' \
+  'CasCap.IntegrationTests.RealtimeCallProtocolTests.Create_ValidatesBindings*'
+dotnet test --project src/CasCap.Backend.Tests/CasCap.Backend.Tests.csproj --configuration Debug --filter-class \
+  CasCap.Tests.Unit.InstructionArgumentResolverTests CasCap.Tests.Unit.InstructionBindingContinuityTests \
+  CasCap.Tests.Unit.AgentExecutionCoordinatorTests CasCap.Tests.Unit.RealtimeCallTests \
+  CasCap.Tests.Unit.AgentDefinitionEvaluatorTests CasCap.Tests.Unit.EvaluationReplayTests
 ```
 
 Expected outcomes: matching tests pass without provider credentials; rejected bindings produce
@@ -32,7 +41,7 @@ values appear at every template occurrence; inserted template-looking values are
 2. In a draft with an MD022 issue, review the indicated fix and before/after text. Accept it and
    confirm words, soft wraps, hard breaks, list/quote structure and fenced code are unchanged.
    Verify apparent headings inside fences are not offered as fixes.
-3. Toggle Source and Preview on a selected immutable version and on unsaved edits. Confirm selection,
+3. Toggle Source and Markdown Preview on a selected immutable version and on unsaved edits. Confirm selection,
    dirty warnings and source content remain unchanged; HTML, unsafe links and image resources are inert.
 4. Change versions and edit instructions. Confirm the adjacent count is Unicode code points, empty
    text is zero, preview toggling leaves the count unchanged, and token estimate is either labeled
@@ -48,3 +57,51 @@ values appear at every template occurrence; inserted template-looking values are
 
 These scenarios map to [the HTTP contract](contracts/instruction-authoring-v1.openapi.yaml) and
 [the data model](data-model.md).
+
+## Local evidence for #56
+
+Debug validation: 98 backend and 107 server/client cases passed with no skips. These are
+offline results, not evidence of live teaching quality or a deployed system.
+
+| Criteria | Observed evidence | Outstanding checks |
+| --- | --- | --- |
+| AC1, FR-001 | `InstructionVersionDiffTests`, `Comparison_ExactVersions`, `Comparison_Unavailable` and tenant-qualified protocol tests passed. | Check keyboard navigation and narrow layouts in a browser. |
+| AC2, FR-002 | `InstructionMarkdownWarningsTests` and `Editor_ReviewSpacing` passed. Preview protocol tests left publication and activation unchanged. | None for the synthetic spacing fixture. |
+| AC3, AC4 | Markdown renderer, Unicode size, details and draft toggle tests passed, including distinct resolved counts. | Verify browser focus and styling. |
+| AC5, FR-003, FR-005, FR-006 | Resolver, draft, run/stream, evaluation, replay and realtime configuration tests passed with synthetic values. | Live inference was not exercised. |
+| FR-004 | Free-text policy isolation, denied tool calls, preview-body handling and stored-session redaction passed. | No live telemetry or durable store audit. |
+| AC6, FR-007 | `InstructionBindingContinuityTests` passed for scope, defaults, rotation, snapshots, reset and legacy rejection. | PostgreSQL replica test not run. |
+| SC-001 | Unverified: no unassisted maintainer timing recorded. | Complete the exercise below. |
+| SC-002 | `ExecuteAsync_TenOverlappingLessonPairs` verified both texts for all 20 overlapping calls with zero crossovers. | None for the offline criterion. |
+
+For SC-001, publish the following synthetic sources as separate versions. Have a maintainer
+start at version history without seeing the answer key. Time the review until they describe
+all three edits and explain the source count and token estimate. Record elapsed time, their
+findings and explanation; pass only if correct in under five minutes.
+
+```markdown
+Teach briefly.
+Confirm each answer.
+Use examples.
+```
+
+```markdown
+Teach briefly.
+
+Use examples.
+End with a recap.
+```
+
+Reviewer key: removed confirmation, added a blank line and added a recap. Source size counts
+Unicode code points. No tokenizer is configured, so the estimate is unavailable.
+
+## Separate rollout checks
+
+Configure `CasCap:AgentRuntimeConfig:InstructionBindingKeyId` and supply a Base64-encoded
+32-byte key under `CasCap:AgentRuntimeConfig:InstructionBindingKeys:<id>` through server-side
+secret configuration. Use the same key ring across replicas. Retain previous verification keys
+until their sessions expire. Never put key material in a definition or client.
+
+Each downstream owner verifies their application with the matching typed client before rollout:
+exercise omitted defaults and explicit overrides, resupply overrides on resume, and start a
+fresh session for incompatible state. Record results in the downstream repository separately.
