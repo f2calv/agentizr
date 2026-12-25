@@ -14,6 +14,40 @@ namespace CasCap.Controllers;
 [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
 public sealed class AgentDefinitionsController(AgentDefinitionApiService definitionApiSvc) : ControllerBase
 {
+    /// <inheritdoc cref="AgentDefinitionApiService.GetInstructionArgumentsAsync"/>
+    [HttpGet(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.InstructionArguments, Name = "GetInstructionArgumentsV1")]
+    [Authorize(Policy = AgentRuntimePolicies.DefinitionRead)]
+    [EndpointSummary("Gets argument declarations for an exact definition version")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ResponseCache(NoStore = true)]
+    public async Task<Results<Ok<InstructionArgumentDefinitionsResponse>, NotFound>> GetInstructionArgumentsAsync(
+        [StringLength(200, MinimumLength = 1)] string agentName,
+        [StringLength(100, MinimumLength = 1)] string definitionVersion,
+        CancellationToken cancellationToken)
+        => await definitionApiSvc.GetInstructionArgumentsAsync(agentName, definitionVersion, cancellationToken) is { } declarations
+            ? TypedResults.Ok(declarations)
+            : TypedResults.NotFound();
+
+    /// <inheritdoc cref="AgentDefinitionApiService.PreviewInstructionsAsync"/>
+    [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.InstructionPreview, Name = "previewAgentInstructions")]
+    [Authorize(Policy = AgentRuntimePolicies.DefinitionRead)]
+    [EndpointSummary("Resolves an exact version's instructions and default prompt without inference")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ResponseCache(NoStore = true)]
+    public async Task<Results<Ok<InstructionPreviewResponse>, NotFound, ValidationProblem>> PreviewInstructionsAsync(
+        [StringLength(200, MinimumLength = 1)] string agentName,
+        [StringLength(100, MinimumLength = 1)] string definitionVersion,
+        [FromBody, Required] InstructionPreviewRequest request,
+        CancellationToken cancellationToken)
+        => (await definitionApiSvc.PreviewInstructionsAsync(agentName, definitionVersion, request, cancellationToken)) switch
+        {
+            { Error: { } error } => TypedResults.ValidationProblem(new Dictionary<string, string[]> { [nameof(request.InstructionArguments)] = [error] }),
+            { Preview: { } preview } => TypedResults.Ok(preview),
+            _ => TypedResults.NotFound(),
+        };
+
     /// <inheritdoc cref="AgentDefinitionApiService.PublishAsync"/>
     [HttpPost(AgentRuntimeRoutes.AgentGroup + AgentRuntimeRoutes.Definitions, Name = "PublishAgentDefinitionV1")]
     [Authorize(Policy = AgentRuntimePolicies.DefinitionPublish)]

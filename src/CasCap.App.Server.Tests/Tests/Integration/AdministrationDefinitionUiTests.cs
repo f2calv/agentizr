@@ -109,6 +109,38 @@ public sealed class AdministrationDefinitionUiTests
     }
 
     [Fact]
+    public async Task Editor_ResolvedPreviewIsTransient()
+    {
+        using var handler = new DefinitionHandler("v1");
+        await RenderAsync<DefinitionEditor>(handler, AgentParameters(), "?from=v1", async (root, controls) =>
+        {
+            var form = Assert.Single(controls.OfType<EditForm>());
+            var model = Assert.IsType<DefinitionForm>(form.EditContext!.Model);
+            model.InstructionArgumentDefinitions.Add(new()
+            {
+                Name = "Name",
+                Description = "Example",
+                AllowFreeText = true,
+                DefaultValue = "Ada",
+            });
+            var editor = Assert.Single(controls.OfType<InstructionMarkdownEditor>());
+            await editor.ValueChanged.InvokeAsync("# {{Name}}\nText");
+            await ClickAsync(controls, "resolved-preview");
+            var html = root.ToHtmlString();
+            Assert.Contains("Instruction source: 15 Unicode", html, StringComparison.Ordinal);
+            Assert.Contains("Resolved instructions: 10 code points", html, StringComparison.Ordinal);
+            Assert.Contains("# Ada", html, StringComparison.Ordinal);
+            Assert.Contains("MD022", html, StringComparison.Ordinal);
+            await ClickAsync(controls, "instruction-preview");
+            html = root.ToHtmlString();
+            Assert.DoesNotContain("Resolved instructions:", html, StringComparison.Ordinal);
+            Assert.Contains("{{Name}}", html, StringComparison.Ordinal);
+            Assert.Contains("Instruction source: 15 Unicode", html, StringComparison.Ordinal);
+            Assert.Null(handler.PublishedInstructions);
+        });
+    }
+
+    [Fact]
     public async Task Details_PreviewPreservesSelection()
     {
         using var handler = new DefinitionHandler("v3") { Scenario = "compare" };
@@ -532,6 +564,19 @@ public sealed class AdministrationDefinitionUiTests
             if (request.Method == HttpMethod.Post)
             {
                 using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                if (path.EndsWith("/definitions/preview", StringComparison.Ordinal))
+                {
+                    var draft = body.RootElement.GetProperty("definition");
+                    Assert.Equal("language", draft.GetProperty("metadataFilters").GetProperty("topic")[0].GetString());
+                    Assert.Equal("Name", draft.GetProperty("agent").GetProperty("instructionArgumentDefinitions")[0].GetProperty("name").GetString());
+                    return Json(new InstructionPreviewResponse
+                    {
+                        DefinitionVersion = null,
+                        Prompt = "Start",
+                        Instructions = "# Ada\nText",
+                        InstructionCodePoints = 10,
+                    });
+                }
                 PublishedInstructions = body.RootElement.GetProperty("definition").GetProperty("agent").GetProperty("instructions").GetString();
                 return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             }
@@ -549,7 +594,7 @@ public sealed class AdministrationDefinitionUiTests
                         AllowedProviderAuthorities = [],
                         AllowedMcpAuthorities = [],
                         AllowedServiceTools = [],
-                        SupportedSchemaVersions = [1],
+                        SupportedSchemaVersions = [1, 2],
                         PublicationSupported = true,
                     }),
                 var value when value == AdministrationRoutes.Format(AdministrationRoutes.Definitions, AppId, AgentName) =>

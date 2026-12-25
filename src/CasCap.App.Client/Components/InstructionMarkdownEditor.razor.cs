@@ -40,9 +40,21 @@ public partial class InstructionMarkdownEditor(
         _reviewing = false;
     }
 
-    private void ShowSource() => _preview = false;
+    /// <summary>Dismisses any transient resolved result when returning to a literal view.</summary>
+    [Parameter]
+    public EventCallback OnLiteralView { get; set; }
 
-    private void ShowPreview() => _preview = true;
+    private Task ShowSource()
+    {
+        _preview = false;
+        return OnLiteralView.InvokeAsync();
+    }
+
+    private Task ShowPreview()
+    {
+        _preview = true;
+        return OnLiteralView.InvokeAsync();
+    }
 
     private void ReviewSpacing() => _reviewing = true;
 

@@ -3,6 +3,10 @@ namespace CasCap.AgentRuntime.Contracts.V1;
 /// <summary>One question, the fixture state its tools return, and how the run is graded.</summary>
 public sealed record AgentEvaluationScenarioRequest
 {
+    /// <inheritdoc cref="InstructionPreviewRequest.InstructionArguments"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string>? InstructionArguments { get; init; }
+
     /// <summary>Gets the stable scenario identifier used in results.</summary>
     /// <example>current-temperature</example>
     [Required, MinLength(1), MaxLength(100)]

@@ -8,7 +8,7 @@ public sealed record AgentDefinitionPolicyConfig : IAppConfig
 
     /// <summary>Gets supported JSON document schema versions.</summary>
     [MinLength(1)]
-    public int[] SupportedSchemaVersions { get; init; } = [1];
+    public int[] SupportedSchemaVersions { get; init; } = [1, 2];
 
     /// <summary>Gets provider URI authorities permitted in published definitions.</summary>
     public string[] AllowedProviderAuthorities { get; init; } = ["http://localhost:11434"];

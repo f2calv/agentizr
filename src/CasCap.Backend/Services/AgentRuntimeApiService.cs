@@ -229,6 +229,7 @@ public sealed class AgentRuntimeApiService(
         AgentName = agentName,
         SessionId = request.SessionId,
         Input = request.Input,
+        InstructionArguments = request.InstructionArguments,
         BinaryContent = request.BinaryContent,
         MimeType = request.MimeType,
         BypassSession = request.BypassSession,

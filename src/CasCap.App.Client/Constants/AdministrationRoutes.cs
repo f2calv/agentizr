@@ -48,6 +48,9 @@ public static class AdministrationRoutes
     /// <summary>Gets the route for publishing and listing the agent's immutable definitions.</summary>
     public const string Definitions = Agent + "/definitions";
 
+    /// <summary>Gets the transient draft instruction preview route.</summary>
+    public const string DefinitionPreview = Definitions + "/preview";
+
     /// <summary>Gets the route of the agent's active definition.</summary>
     public const string ActiveDefinition = Definitions + "/active";
 

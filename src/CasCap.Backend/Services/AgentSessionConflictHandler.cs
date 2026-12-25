@@ -12,7 +12,17 @@ internal sealed class AgentSessionConflictHandler : IExceptionHandler
         Exception exception,
         CancellationToken cancellationToken)
     {
-        if (exception is not (AgentSessionConflictException or StatelessAgentSessionException) || httpContext.Response.HasStarted)
+        if (httpContext.Response.HasStarted)
+            return false;
+        if (exception is ValidationException validation && validation.ValidationResult.MemberNames.Contains("instructionArguments"))
+        {
+            await Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["instructionArguments"] = [validation.Message],
+            }).ExecuteAsync(httpContext);
+            return true;
+        }
+        if (exception is not (AgentSessionConflictException or StatelessAgentSessionException))
             return false;
 
         await Results.Problem(

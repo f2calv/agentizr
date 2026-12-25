@@ -66,6 +66,12 @@ public static class AgentRuntimeRoutes
     /// <summary>Gets the route for one immutable definition version.</summary>
     public const string DefinitionVersion = "/definitions/{definitionVersion}";
 
+    /// <summary>Gets declarations for an exact version.</summary>
+    public const string InstructionArguments = DefinitionVersion + "/instructions/arguments";
+
+    /// <summary>Renders instructions and the default prompt for an exact version.</summary>
+    public const string InstructionPreview = DefinitionVersion + "/instructions/preview";
+
     /// <summary>Gets the route for the active definition.</summary>
     public const string ActiveDefinition = "/definitions/active";
 

@@ -38,13 +38,14 @@ public sealed class AgentSessionControlService(
             };
         }
 
+        var payload = AgentSessionPayload.Read(stateJson, definition.Version);
         var apiKey = await credentialStore.GetApiKeyAsync(definition.Agent.Provider, cancellationToken);
         return new AgentSessionStatus
         {
             AgentExists = true,
             SessionExists = true,
             SessionEnabled = overrides.SessionEnabled,
-            Inspection = await sessionCodec.InspectAsync(definition, apiKey, stateJson, cancellationToken),
+            Inspection = await sessionCodec.InspectAsync(definition, apiKey, payload.SessionStateJson, cancellationToken),
         };
     }
 
@@ -78,11 +79,12 @@ public sealed class AgentSessionControlService(
         if (stateJson is null)
             return new AgentSessionCompactionStatus { AgentExists = true };
 
+        var payload = AgentSessionPayload.Read(stateJson, definition.Version);
         var apiKey = await credentialStore.GetApiKeyAsync(definition.Agent.Provider, cancellationToken);
         var result = await sessionCodec.CompactAsync(
             definition,
             apiKey,
-            stateJson,
+            payload.SessionStateJson,
             retainMessageCount,
             cancellationToken);
         if (result.HistoryAvailable)
@@ -91,7 +93,7 @@ public sealed class AgentSessionControlService(
                 agentName,
                 definition.Version,
                 sessionId,
-                result.SessionStateJson,
+                (payload with { SessionStateJson = result.SessionStateJson }).Serialize(),
                 cancellationToken);
         }
 
@@ -119,6 +121,7 @@ public sealed class AgentSessionControlService(
         var stateJson = await sessionStore.GetAsync(agentName, definition.Version, sessionId, cancellationToken);
         if (stateJson is null)
             return false;
+        AgentSessionPayload.Read(stateJson, definition.Version);
         await sessionStore.SetSnapshotAsync(
             agentName,
             definition.Version,
@@ -149,6 +152,7 @@ public sealed class AgentSessionControlService(
             cancellationToken);
         if (stateJson is null)
             return false;
+        AgentSessionPayload.Read(stateJson, definition.Version);
         await sessionStore.SetAsync(agentName, definition.Version, sessionId, stateJson, cancellationToken);
         return true;
     }

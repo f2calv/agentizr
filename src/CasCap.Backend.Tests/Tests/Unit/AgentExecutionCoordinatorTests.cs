@@ -1,5 +1,6 @@
 using CasCap.Exceptions;
 using Microsoft.AspNetCore.Http;
+using System.ComponentModel.DataAnnotations;
 using System.Diagnostics.Metrics;
 
 namespace CasCap.Tests.Unit;
@@ -9,9 +10,50 @@ namespace CasCap.Tests.Unit;
 public sealed class AgentExecutionCoordinatorTests
 {
     [Fact]
+    public async Task ExecuteAsync_TenOverlappingLessonPairs()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var executor = new OverlappingExecutor();
+        var coordinator = CreateCoordinator(new RecordingSessionStore(null), new() { SessionEnabled = false },
+            executor, parameterized: true);
+        await Task.WhenAll(Enumerable.Range(0, 20).Select(async index =>
+        {
+            var useDefaults = index % 2 == 0;
+            var result = await coordinator.ExecuteAsync(new()
+            {
+                AgentName = "tutor",
+                SessionId = $"lesson-{index}",
+                Input = "begin",
+                InstructionArguments = useDefaults ? null : new Dictionary<string, string>
+                {
+                    ["Language"] = "French",
+                    ["BaseLanguage"] = "German",
+                },
+            }, token);
+            Assert.Equal(useDefaults ? "Teach German in English|Start German in English"
+                : "Teach French in German|Start French in German", result?.OutputText);
+        }));
+    }
+
+    private sealed class OverlappingExecutor : IAgentExecutor
+    {
+        private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _started;
+
+        public async ValueTask<AgentExecutionResult> ExecuteAsync(AgentExecutionContext context, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _started) == 20)
+                _ready.SetResult();
+            await _ready.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            var agent = context.Definition.Agent;
+            return new() { OutputText = $"{agent.Instructions}|{agent.Prompt}" };
+        }
+    }
+
+    [Fact]
     public async Task ExecuteAsync_LoadsAndPersistsSessionState()
     {
-        var sessionStore = new RecordingSessionStore("before");
+        var sessionStore = new RecordingSessionStore(new AgentSessionPayload("1", "before", null).Serialize());
         var executor = new RecordingExecutor(new AgentExecutionResult
         {
             OutputText = "done",
@@ -25,7 +67,7 @@ public sealed class AgentExecutionCoordinatorTests
         Assert.NotNull(result);
         Assert.Equal("done", result.OutputText);
         Assert.Equal("before", executor.Context?.SessionStateJson);
-        Assert.Equal("after", sessionStore.SavedState);
+        Assert.Equal("after", AgentSessionPayload.Read(sessionStore.SavedState!, "1").SessionStateJson);
         Assert.Equal("secret", executor.Context?.ProviderApiKey);
         Assert.Null(executor.Context?.Definition.Provider.ApiKey);
     }
@@ -188,23 +230,59 @@ public sealed class AgentExecutionCoordinatorTests
             }), new StaticTenantContext(),
             new ConfiguredAgentSessionLock(new InMemoryAgentSessionLock(), new StaticTenantContext()));
 
-    private static AgentExecutionCoordinator CreateCoordinator(
-        RecordingSessionStore sessionStore,
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Runtime_ValidatesBeforeExecutionAndPreservesLiteralInput(bool stream)
+    {
+        var executor = new RecordingExecutor(new() { OutputText = "ok" });
+        var api = new AgentRuntimeApiService(CreateCoordinator(new RecordingSessionStore(null), new(), executor,
+            parameterized: true), null!, null!);
+        var token = TestContext.Current.CancellationToken;
+        var request = new RunAgentRequest { Input = "literal {{Language}}", SessionId = "one", BypassSession = true };
+        async Task ExecuteAsync(string? language)
+        {
+            var run = request with { InstructionArguments = language is null ? null : new Dictionary<string, string> { ["Language"] = language } };
+            if (stream)
+            {
+                var items = await api.StreamAgentAsync("assistant", run, token);
+                Assert.Equal("ok", Assert.Single(await items.ToListAsync(token)).Response?.OutputText);
+            }
+            else
+                Assert.Equal("ok", (await api.RunAgentAsync("assistant", run, token))?.OutputText);
+        }
+
+        await Assert.ThrowsAsync<ValidationException>(() => ExecuteAsync("private-invalid"));
+        Assert.Null(executor.Context);
+        await ExecuteAsync(null);
+        Assert.Equal("Teach German", executor.Context!.Definition.Agent.Instructions);
+        await ExecuteAsync("French");
+        Assert.Equal("Teach French", executor.Context!.Definition.Agent.Instructions);
+        Assert.Equal("Start French", executor.Context.Definition.Agent.Prompt);
+        Assert.Equal(request.Input, executor.Context.Request.Input);
+        Assert.Null(executor.Context.Request.InstructionArguments);
+    }
+
+    internal static AgentExecutionCoordinator CreateCoordinator(
+        IAgentSessionStore sessionStore,
         AgentOverrideState overrides,
-        RecordingExecutor executor,
-        bool stateless = false) =>
+        IAgentExecutor executor,
+        bool stateless = false,
+        bool parameterized = false,
+        AgentRuntimeConfig? config = null) =>
         new(
             new AgentRuntimeMetrics(Options.Create(new AppConfig()), new TestMeterFactory()),
             new StaticTenantContext(),
-            new StaticDefinitionStore(stateless),
+            new StaticDefinitionStore(stateless, parameterized),
             new StaticCredentialStore(),
             sessionStore,
             new StaticOverrideStore(overrides, failOnRead: stateless),
             new StaticSessionCodec(),
             executor,
-            new ConfiguredAgentSessionLock(new InMemoryAgentSessionLock(), new StaticTenantContext()));
+            new ConfiguredAgentSessionLock(new InMemoryAgentSessionLock(), new StaticTenantContext()),
+            runtimeConfig: Options.Create(config ?? new()));
 
-    private sealed class StaticTenantContext : ITenantContext
+    internal sealed class StaticTenantContext : ITenantContext
     {
         public string TenantId => "tenant";
     }
@@ -218,7 +296,7 @@ public sealed class AgentExecutionCoordinatorTests
         }
     }
 
-    private sealed class StaticDefinitionStore(bool stateless = false) : IAgentDefinitionStore
+    internal sealed class StaticDefinitionStore(bool stateless = false, bool parameterized = false) : IAgentDefinitionStore
     {
         public ValueTask<AgentDefinition?> GetAsync(string agentName, CancellationToken cancellationToken) =>
             ValueTask.FromResult<AgentDefinition?>(new AgentDefinition
@@ -230,8 +308,11 @@ public sealed class AgentExecutionCoordinatorTests
                     Provider = "provider",
                     Name = agentName,
                     Description = "Test agent",
-                    Prompt = "Test prompt",
-                    Instructions = "fixed instructions",
+                    Prompt = parameterized ? "Start {{Language}}" + BaseLanguage(agentName) : "Test prompt",
+                    Instructions = parameterized ? "Teach {{Language}}" + BaseLanguage(agentName) : "fixed instructions",
+                    InstructionArgumentDefinitions = !parameterized ? [] : agentName == "tutor"
+                        ? [Language, Language with { Name = "BaseLanguage", DefaultValue = "English", Choices = ["English", "German"] }]
+                        : [Language],
                     Stateless = stateless,
                 },
                 Provider = new ProviderConfig
@@ -241,6 +322,8 @@ public sealed class AgentExecutionCoordinatorTests
                     ApiKey = null,
                 },
             });
+
+        private static string BaseLanguage(string agentName) => agentName == "tutor" ? " in {{BaseLanguage}}" : string.Empty;
 
         public ValueTask PublishAsync(
             AgentDefinition definition,
@@ -257,7 +340,17 @@ public sealed class AgentExecutionCoordinatorTests
             ValueTask.FromResult<IReadOnlyList<AgentDefinitionHistoryItem>>([]);
     }
 
-    private sealed class StaticCredentialStore : IProviderCredentialStore
+    internal static InstructionArgumentDeclaration Language => new()
+    {
+        Name = "Language",
+        Description = "Lesson language",
+        Required = true,
+        DefaultValue = "German",
+        AllowFreeText = false,
+        Choices = ["German", "French"],
+    };
+
+    internal sealed class StaticCredentialStore : IProviderCredentialStore
     {
         public ValueTask<string?> GetApiKeyAsync(string providerName, CancellationToken cancellationToken) =>
             ValueTask.FromResult<string?>("secret");
@@ -345,7 +438,7 @@ public sealed class AgentExecutionCoordinatorTests
             ValueTask.CompletedTask;
     }
 
-    private sealed class StaticSessionCodec : IAgentSessionCodec
+    internal sealed class StaticSessionCodec : IAgentSessionCodec
     {
         public ValueTask<AgentSessionInspection> InspectAsync(
             AgentDefinition definition,
@@ -360,10 +453,14 @@ public sealed class AgentExecutionCoordinatorTests
             string sessionStateJson,
             int retainMessageCount,
             CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+            ValueTask.FromResult(new AgentSessionCompactionResult
+            {
+                HistoryAvailable = true,
+                SessionStateJson = "compact:" + sessionStateJson,
+            });
     }
 
-    private sealed class RecordingExecutor(AgentExecutionResult result) : IAgentExecutor
+    internal sealed class RecordingExecutor(AgentExecutionResult result) : IAgentExecutor
     {
         public AgentExecutionContext? Context { get; private set; }
 

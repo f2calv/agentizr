@@ -113,7 +113,7 @@ internal sealed class CommonAgentExecutor(
             configureChatClient: builder => builder.Use(inner =>
                 new AgentHistoryChatClient(inner, definition.Agent.Name, runScope)),
             tokenCredential: credentialStore.GetTokenCredential(definition.Agent.Provider),
-            loggerFactory: definition.Agent.Stateless ? null : loggerFactory,
+            loggerFactory: definition.Agent.Stateless || definition.Agent.InstructionArgumentDefinitions.Length > 0 ? null : loggerFactory,
             sessionCompaction: definition.Agent.Stateless ? null : GetSessionCompaction(definition),
             onStructuredResponse: runScope.OnStructuredResponse);
         var chatOptions = AgentExtensions.BuildChatOptions(definition.Agent, instructions);
@@ -407,6 +407,13 @@ internal sealed class CommonAgentExecutor(
         var agentName = source.Agent!;
         var definition = await definitionStore.GetAsync(agentName, cancellationToken)
             ?? throw new InvalidOperationException($"Delegated agent '{agentName}' is not available to the current tenant.");
+        // A delegation may use only its own defaults, never values supplied to the calling agent.
+        var resolved = InstructionArgumentResolver.Resolve(definition, null);
+        if (resolved.Values.Count > 0)
+            definition = definition with
+            {
+                Agent = definition.Agent with { Instructions = resolved.Instructions, Prompt = resolved.Prompt },
+            };
 
         async Task<string> InvokeAgentAsync(
             [Description("The task or question to pass to this specialist agent.")] string task,

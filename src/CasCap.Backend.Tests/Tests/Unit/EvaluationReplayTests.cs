@@ -11,6 +11,35 @@ public sealed class EvaluationReplayTests
     private static readonly EvaluationTurn Turn = new("again", [Check]);
     private static readonly string[] Commands = ["repeat", "translate"];
 
+    [Fact]
+    public async Task ReplayAsync_PreflightsCaseBindingsAndResolvesPerCase()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var factory = new ScriptedEvaluationAgentFactory(ScriptedEvaluationAgentFactory.Answer("ok"));
+        var runner = new EvaluationTrialRunner(factory, AgentDefinitionEvaluatorTests.CreateBinder(), NullLoggerFactory.Instance);
+        var definition = AgentDefinitionTestData.CreateDefinition();
+        definition = definition with
+        {
+            Agent = definition.Agent with
+            {
+                Instructions = "Teach {{Language}}",
+                InstructionArgumentDefinitions = [AgentExecutionCoordinatorTests.Language],
+            },
+        };
+        var first = new EvaluationCase("default", [Turn]);
+        var second = new EvaluationCase("other", [Turn])
+        {
+            InstructionArguments = new Dictionary<string, string> { ["Language"] = "invalid" },
+        };
+        var pack = new EvaluationPack(1, "sample", "r1", [first, second]);
+        await Assert.ThrowsAsync<System.ComponentModel.DataAnnotations.ValidationException>(() =>
+            runner.ReplayAsync(definition, pack, 1, token));
+        Assert.Equal(0, factory.RequestCount);
+        second = second with { InstructionArguments = new Dictionary<string, string> { ["Language"] = "French" } };
+        await runner.ReplayAsync(definition, pack with { Cases = [first, second] }, 1, token);
+        Assert.Equal(["Teach German", "Teach French"], factory.Instructions.ToArray());
+    }
+
     private static EvaluationTurn Expect(string message, string reply) =>
         new(message, [Check with { Rule = new EvaluationCheck.Answer([reply], ["mistake"]) }]);
 

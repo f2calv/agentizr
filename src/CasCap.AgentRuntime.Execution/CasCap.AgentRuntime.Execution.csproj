@@ -18,6 +18,10 @@
     <PackageReference Include="OllamaSharp" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\CasCap.AgentRuntime.Contracts\CasCap.AgentRuntime.Contracts.csproj" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(Configuration)'=='Release'">
     <PackageReference Include="CasCap.Common.Abstractions" />
     <PackageReference Include="CasCap.Common.Caching" />

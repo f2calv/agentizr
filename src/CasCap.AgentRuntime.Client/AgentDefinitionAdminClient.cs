@@ -12,6 +12,32 @@ namespace CasCap.AgentRuntime.Client;
 public sealed class AgentDefinitionAdminClient(HttpClient httpClient) : IAgentDefinitionAdminClient
 {
     private const string OperationalEvaluations = AgentRuntimeRoutes.Definitions + "/operational-evaluations";
+
+    /// <inheritdoc/>
+    public Task<InstructionArgumentDefinitionsResponse?> GetInstructionArgumentsAsync(
+        string agentName,
+        string definitionVersion,
+        CancellationToken cancellationToken)
+        => GetOptionalAsync<InstructionArgumentDefinitionsResponse>(
+            BuildPath(agentName, AgentRuntimeRoutes.InstructionArguments, definitionVersion),
+            cancellationToken);
+
+    /// <inheritdoc/>
+    public async Task<InstructionPreviewResponse?> PreviewInstructionsAsync(
+        string agentName,
+        string definitionVersion,
+        InstructionPreviewRequest request,
+        CancellationToken cancellationToken)
+    {
+        using var response = await httpClient.PostAsJsonAsync(
+            BuildPath(agentName, AgentRuntimeRoutes.InstructionPreview, definitionVersion),
+            request,
+            cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode is HttpStatusCode.NotFound)
+            return null;
+        response.EnsureSuccessStatusCode();
+        return await ReadRequiredAsync<InstructionPreviewResponse>(response, cancellationToken).ConfigureAwait(false);
+    }
     private const string EventStream = "text/event-stream";
 
     /// <inheritdoc/>

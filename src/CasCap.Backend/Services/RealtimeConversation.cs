@@ -11,6 +11,10 @@ internal sealed class RealtimeConversation
     /// <summary>Gets the definition under which this conversation started.</summary>
     public required string DefinitionVersion { get; init; }
 
+    /// <summary>Gets the conversation-scoped proof for parameterized voice sessions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AgentSessionPayload.Proof? Binding { get; init; }
+
     /// <summary>Gets the original reference policy, or null for a call without document knowledge.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RetentionPolicyId { get; init; }

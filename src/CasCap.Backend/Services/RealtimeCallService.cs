@@ -150,6 +150,7 @@ public sealed class RealtimeCallService
         var definition = await definitionStore.GetAsync(agentName, cancellationToken);
         if (definition?.Realtime is not { LearnerVoiceEnabled: not false } realtime)
             return null;
+        var resolved = InstructionArgumentResolver.Resolve(definition, request.InstructionArguments);
         var callerId = McpCallerIdentity.Create(tenantContext.TenantId, caller);
         var negotiated = request.LifecycleVersion.HasValue || request.PolicyRevision is not null;
         var policy = realtime.ProviderMaximumSeconds.HasValue
@@ -210,7 +211,7 @@ public sealed class RealtimeCallService
                 var retentionIdentity = RetentionIdentity(knowledge, retentionCorpus);
                 conversation = await serviceProvider.GetRequiredService<RealtimeConversationStore>().OpenAsync(
                     tenantContext.TenantId, agentName, definition.Version, caller, conversationId, cancellationToken,
-                    retentionIdentity);
+                    retentionIdentity, resolved);
                 if (conversation is null)
                     return new() { IsConversationUnavailable = true };
                 toolLeases.Add(conversation);
@@ -222,7 +223,7 @@ public sealed class RealtimeCallService
             var secret = await azure.CreateClientSecretAsync(
                 realtime.Endpoint,
                 credential,
-                RealtimeSessionConfiguration.Build(definition, tools, includeModel: true, knowledge, negotiated),
+                RealtimeSessionConfiguration.Build(definition, tools, includeModel: true, knowledge, negotiated, resolved),
                 cancellationToken);
             var clock = serviceProvider.GetRequiredService<TimeProvider>();
             var duration = policy is null ? TimeSpan.FromMinutes(realtime.MaximumDurationMinutes)
@@ -240,7 +241,7 @@ public sealed class RealtimeCallService
                     Endpoint = realtime.Endpoint,
                     ProviderCallId = providerCallId,
                     Credential = credential,
-                    Session = RealtimeSessionConfiguration.Build(definition, tools, includeModel: false, knowledge, negotiated),
+                    Session = RealtimeSessionConfiguration.Build(definition, tools, includeModel: false, knowledge, negotiated, resolved),
                     MaximumDuration = duration,
                     TimeProvider = clock,
                     DeadlineUtc = policy is not null ? deadline : null,

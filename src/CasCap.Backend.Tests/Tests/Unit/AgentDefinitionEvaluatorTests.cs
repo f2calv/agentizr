@@ -15,6 +15,35 @@ public sealed class AgentDefinitionEvaluatorTests
         tools: [new ToolSource { Agent = Specialist.Name }]);
 
     [Fact]
+    public async Task EvaluateAsync_PreflightsAllScenariosAndIsolatesOverrides()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var factory = new ScriptedEvaluationAgentFactory(ScriptedEvaluationAgentFactory.Answer("ok"));
+        var evaluator = CreateEvaluator(factory);
+        var definition = Root with
+        {
+            Agent = Root.Agent with
+            {
+                Instructions = "Teach {{Language}}",
+                InstructionArgumentDefinitions = [AgentExecutionCoordinatorTests.Language with { DefaultValue = null }],
+            },
+        };
+        var first = CreateRequest(new(), requiredTools: false).Scenarios[0] with { Question = "{{Language}}" };
+        var second = first with { Id = "second", InstructionArguments = new Dictionary<string, string> { ["Language"] = "French" } };
+        var request = new EvaluateAgentDefinitionRequest { Scenarios = [second, first] };
+        await Assert.ThrowsAsync<System.ComponentModel.DataAnnotations.ValidationException>(async () =>
+            await evaluator.EvaluateAsync(definition, request, token));
+        Assert.Equal(0, factory.AgentCount);
+        var result = await evaluator.EvaluateAsync(definition, request with
+        {
+            InstructionArguments = new Dictionary<string, string> { ["Language"] = "German" },
+        }, token);
+        Assert.True(result.Passed);
+        Assert.Equal(["Teach French", "Teach German"], factory.Instructions.ToArray());
+        Assert.All(factory.Requests, trial => Assert.Contains(trial[0], message => message.Text == first.Question));
+    }
+
+    [Fact]
     public void Validate_PreservesLegacyLimitsAndDefaults()
     {
         var scenario = CreateRequest(new()).Scenarios[0];

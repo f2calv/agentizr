@@ -1,6 +1,9 @@
+using CasCap.Client.Constants;
 using CasCap.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
+using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.Text.Json;
 
@@ -13,6 +16,148 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
     AgentDefinitionAdministrationWebApplicationFactory factory)
     : IClassFixture<AgentDefinitionAdministrationWebApplicationFactory>
 {
+    private static PublishAgentDefinitionRequest Tutor() => AgentDefinitionTestData.CreatePublishRequest("tutor-v2") with
+    {
+        SchemaVersion = 2,
+        Definition = JsonSerializer.SerializeToElement(new
+        {
+            agent = AgentDefinitionTestData.CreateAgent() with
+            {
+                Instructions = "🌍 {{Language}} / {{BaseLanguage}}",
+                Prompt = "Teach {{Language}} in {{BaseLanguage}}",
+                InstructionArgumentDefinitions =
+                [
+                    new() { Name = "Language", Description = "Target", Required = true, DefaultValue = "German", AllowFreeText = false, Choices = ["German", "French"] },
+                    new() { Name = "BaseLanguage", Description = "Source", Required = false, DefaultValue = "English", AllowFreeText = true },
+                ],
+            },
+            provider = AgentDefinitionTestData.CreateProvider(),
+        }, JsonSerializerOptions.Web),
+    };
+
+    [Fact]
+    public async Task InstructionPreview_DiscoveryDefaultsOverridesAndIsolation()
+    {
+        using var host = new AgentDefinitionAdministrationWebApplicationFactory();
+        using var http = host.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        var client = new AgentDefinitionAdminClient(http);
+        var request = Tutor();
+        var snapshot = await client.PublishAsync("assistant", request, token);
+        Assert.Equal(2, snapshot.SchemaVersion);
+        Assert.False(snapshot.IsActive);
+        var discovered = await client.GetInstructionArgumentsAsync("assistant", request.DefinitionVersion, token);
+        Assert.Equal(request.DefinitionVersion, discovered!.DefinitionVersion);
+        var target = discovered.InstructionArgumentDefinitions[0];
+        Assert.Equal("Language", target.Name);
+        Assert.Equal("Target", target.Description);
+        Assert.Equal(["German", "French"], target.Choices);
+        Assert.False(target.AllowFreeText);
+        Assert.True(target.Required);
+        var defaults = await client.PreviewInstructionsAsync("assistant", request.DefinitionVersion, new(), token);
+        Assert.Equal(request.DefinitionVersion, defaults!.DefinitionVersion);
+        Assert.Equal("🌍 German / English", defaults.Instructions);
+        Assert.Equal(18, defaults.InstructionCodePoints);
+        Assert.Equal("Teach German in English", defaults.Prompt);
+        Assert.Null(defaults.TokenEstimate);
+        var preview = await client.PreviewInstructionsAsync("assistant", request.DefinitionVersion, new()
+        {
+            InstructionArguments = new Dictionary<string, string> { ["Language"] = "French", ["BaseLanguage"] = "German" },
+        }, token);
+        Assert.Equal("🌍 French / German", preview!.Instructions);
+        Assert.Equal("Teach French in German", preview.Prompt);
+        Assert.Null(await client.PreviewInstructionsAsync("assistant", "missing", new(), token));
+        Assert.Null(await client.GetInstructionArgumentsAsync("missing", request.DefinitionVersion, token));
+        var unchanged = await client.GetVersionAsync("assistant", request.DefinitionVersion, token);
+        Assert.True(JsonElement.DeepEquals(snapshot.Definition, unchanged!.Definition));
+        Assert.Equal("test-v1", (await client.GetActiveAsync("assistant", token))!.DefinitionVersion);
+        Assert.Equal(2, (await client.GetHistoryAsync("assistant", 10, token)).Count);
+        Assert.Equal(0, host.ComparisonAttempts);
+        Assert.Equal(0, host.EvaluationFactory.AgentCount);
+    }
+
+    [Fact]
+    public async Task InstructionPreview_RejectsSchemaOneDeclarationsAndInvalidBindings()
+    {
+        using var host = new AgentDefinitionAdministrationWebApplicationFactory();
+        using var http = host.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        const string path = "/api/v1/agents/assistant/definitions";
+        var request = Tutor();
+        using var invalid = await http.PostAsJsonAsync(path, request with { SchemaVersion = 1 }, token);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        var client = new AgentDefinitionAdminClient(http);
+        await client.PublishAsync("assistant", request, token);
+        var arguments = new Dictionary<string, string> { ["Language"] = "private-override" };
+        using var response = await http.PostAsJsonAsync(path + "/tutor-v2/instructions/preview",
+            new InstructionPreviewRequest { InstructionArguments = arguments }, token);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.DoesNotContain("private-override", await response.Content.ReadAsStringAsync(token), StringComparison.Ordinal);
+        var literal = await client.PublishAsync("assistant",
+            AgentDefinitionTestData.CreatePublishRequest("literal") with { SchemaVersion = 1 }, token);
+        Assert.Equal(2, literal.SchemaVersion);
+        Assert.Empty((await client.GetInstructionArgumentsAsync("assistant", "literal", token))!.InstructionArgumentDefinitions);
+        Assert.Equal(0, host.ComparisonAttempts);
+        Assert.Equal(0, host.EvaluationFactory.RequestCount);
+    }
+
+    [Fact]
+    public async Task PreviewDraft_AssignedCookieAntiforgeryAndNoPublication()
+    {
+        using var host = new AdministrationSignInWebApplicationFactory();
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var token = TestContext.Current.CancellationToken;
+        var route = AdministrationRoutes.Format(AdministrationRoutes.DefinitionPreview, "default", "assistant");
+        const string marker = "transient-preview-only";
+        var draft = new InstructionDraftPreviewRequest
+        {
+            Definition = Tutor().Definition,
+            InstructionArguments = new Dictionary<string, string> { ["BaseLanguage"] = marker },
+        };
+        using var anonymous = await client.PostAsJsonAsync(route, draft, token);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        using var other = host.CreateClient();
+        await AdministrationTestClient.PrepareAsync(other, AdministrationSignInWebApplicationFactory.OtherAppAdministrator);
+        using var forbidden = await other.PostAsJsonAsync(route, draft, token);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        await AdministrationTestClient.PrepareAsync(client, AdministrationSignInWebApplicationFactory.DefaultAppAdministrator);
+        using var logs = new PreviewLogs();
+        host.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
+        using var response = await client.PostAsJsonAsync(route, draft, token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Equal(route, response.RequestMessage!.RequestUri!.PathAndQuery);
+        var preview = await response.Content.ReadFromJsonAsync<InstructionPreviewResponse>(token);
+        Assert.Null(preview!.DefinitionVersion);
+        Assert.Equal($"Teach German in {marker}", preview.Prompt);
+        Assert.DoesNotContain(logs.Messages, message => message.Contains(marker, StringComparison.Ordinal));
+        client.DefaultRequestHeaders.Remove(AdministrationRoutes.AntiforgeryHeaderName);
+        using var noToken = await client.PostAsJsonAsync(route, draft, token);
+        Assert.Equal(HttpStatusCode.BadRequest, noToken.StatusCode);
+        using var scope = host.Services.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IAgentDefinitionAdministrationStore>();
+        Assert.Equal("test-v1", Assert.Single(await store.GetHistoryAsync("assistant", 10, token)).DefinitionVersion);
+        Assert.Empty(await store.GetActivationHistoryAsync("assistant", 10, token));
+        Assert.Equal(0, host.ComparisonAttempts);
+        Assert.Equal(0, host.EvaluationFactory.AgentCount);
+    }
+
+    private sealed class PreviewLogs : ILoggerProvider, ILogger
+    {
+        internal ConcurrentQueue<string> Messages { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Messages.Enqueue(formatter(state, exception));
+
+        public void Dispose() { }
+    }
+
     [Fact]
     public async Task DefinitionLifecycle_PublishesActivatesAndRollsBack()
     {
@@ -510,7 +655,7 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
     public async Task PublishDefinition_UnsupportedSchemaReturnsBadRequest()
     {
         using var httpClient = factory.CreateClient();
-        var request = AgentDefinitionTestData.CreatePublishRequest("unsupported-schema", "model") with { SchemaVersion = 2 };
+        var request = AgentDefinitionTestData.CreatePublishRequest("unsupported-schema", "model") with { SchemaVersion = 3 };
 
         using var response = await httpClient.PostAsJsonAsync(
             "/api/v1/agents/assistant/definitions",

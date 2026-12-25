@@ -33,6 +33,11 @@ public partial class DefinitionEditor(
     private bool _warnedUnchanged;
     private bool _dirty;
     private bool _publishing;
+    private bool _previewing;
+    private int _previewRevision;
+    private readonly Dictionary<InstructionArgumentForm, string> _previewValues = [];
+    private InstructionPreviewResponse? _preview;
+    private IReadOnlyList<string>? _previewErrors;
     private bool _activateAfterPublishing;
     private string? _expectedActiveVersion;
 
@@ -175,7 +180,9 @@ public partial class DefinitionEditor(
 
     private void InitializeEditContext()
     {
-        _markdownWarnings = [];
+        _previewValues.Clear();
+        ClearPreview();
+        _markdownWarnings = InstructionMarkdownWarnings.Check(_form!.Instructions);
         _warnedInstructions = null;
         _unchangedWarning = false;
         _warnedUnchanged = false;
@@ -183,12 +190,96 @@ public partial class DefinitionEditor(
         _messages = new ValidationMessageStore(_editContext);
         _editContext.OnFieldChanged += (_, _) =>
         {
+            ClearPreview();
             _dirty = true;
             _warnedUnchanged = false;
             _serverErrors = null;
             _messages.Clear();
             RefreshValidation(out _);
         };
+    }
+
+    private void ClearPreview()
+    {
+        _previewRevision++;
+        _preview = null;
+        _previewErrors = null;
+    }
+
+    private void EditArguments(InstructionArgumentForm? remove = null)
+    {
+        if (remove is null)
+            _form!.InstructionArgumentDefinitions.Add(new());
+        else
+        {
+            _form!.InstructionArgumentDefinitions.Remove(remove);
+            _previewValues.Remove(remove);
+        }
+        _editContext!.NotifyFieldChanged(FieldIdentifier.Create(() => _form!.InstructionArgumentDefinitions));
+    }
+
+    private void SetPreviewValue(InstructionArgumentForm argument, string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+            _previewValues.Remove(argument);
+        else
+            _previewValues[argument] = value;
+        ClearPreview();
+    }
+
+    private async Task PreviewAsync()
+    {
+        if (_previewing || _publishing || _form is null || _draft is null)
+            return;
+        ClearPreview();
+        var revision = _previewRevision;
+        var agentName = (AgentName ?? _form.AgentName).Trim();
+        if (agentName.Length == 0)
+        {
+            _previewErrors = ["Enter an agent name to preview the draft."];
+            return;
+        }
+        if (!_draft.TryCreatePayload(_form, out var payload, out var error))
+        {
+            _previewErrors = [error!];
+            return;
+        }
+        var arguments = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (argument, value) in _previewValues)
+            if (string.IsNullOrEmpty(argument.Name) || !arguments.TryAdd(argument.Name, value))
+            {
+                _previewErrors = ["Provide a unique name for each argument."];
+                return;
+            }
+        var request = new InstructionDraftPreviewRequest
+        {
+            Definition = payload,
+            InstructionArguments = arguments.Count == 0 ? null : arguments,
+        };
+        _previewing = true;
+        try
+        {
+            await RunAsync(async cancellationToken =>
+            {
+                var result = await apiClient.PreviewDraftAsync(AppId, agentName, request, cancellationToken);
+                if (revision != _previewRevision || cancellationToken.IsCancellationRequested)
+                    return;
+                _preview = result.Value;
+                _previewErrors = result.Status switch
+                {
+                    ApiStatus.Success => null,
+                    ApiStatus.ValidationFailed => result.Errors ?? ["Check the draft and supplied arguments."],
+                    ApiStatus.Unauthorized => ["Sign in again to preview this draft."],
+                    ApiStatus.Forbidden => ["You are not assigned to administer this app."],
+                    ApiStatus.NotFound => ["The selected app is unavailable."],
+                    _ => ["Preview is unavailable. Your edits are kept."],
+                };
+            });
+        }
+        finally
+        {
+            _previewing = false;
+        }
     }
 
     private void InstructionsChanged(string instructions)
@@ -234,7 +325,7 @@ public partial class DefinitionEditor(
 
     private async Task PublishAsync()
     {
-        if (_form is null || _draft is null || _catalogue is null || _messages is null || _editContext is null || _publishing)
+        if (_form is null || _draft is null || _catalogue is null || _messages is null || _editContext is null || _publishing || _previewing)
             return;
         if (!RefreshValidation(out var payload))
             return;

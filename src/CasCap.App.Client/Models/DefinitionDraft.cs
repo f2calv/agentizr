@@ -73,6 +73,9 @@ public sealed class DefinitionDraft
         Description = Text(_agent, "description") ?? string.Empty,
         Prompt = Text(_agent, "prompt") ?? string.Empty,
         Instructions = Text(_agent, "instructions") ?? string.Empty,
+        InstructionArgumentDefinitions = _agent["instructionArgumentDefinitions"]
+            ?.Deserialize<InstructionArgumentDeclaration[]>(JsonSerializerOptions.Web)
+            ?.Select(InstructionArgumentForm.FromDeclaration).ToList() ?? [],
         ProviderName = Text(_agent, "provider") ?? string.Empty,
         ProviderType = Text(_provider, "type") ?? string.Empty,
         Endpoint = Text(_provider, "endpoint"),
@@ -144,6 +147,11 @@ public sealed class DefinitionDraft
         agent["description"] = form.Description;
         agent["prompt"] = form.Prompt;
         agent["instructions"] = form.Instructions;
+        if (form.InstructionArgumentDefinitions.Count == 0)
+            agent.Remove("instructionArgumentDefinitions");
+        else
+            agent["instructionArgumentDefinitions"] = JsonSerializer.SerializeToNode(
+                form.InstructionArgumentDefinitions.Select(argument => argument.ToDeclaration()), JsonSerializerOptions.Web);
         agent["provider"] = form.ProviderName.Trim();
         agent["tools"] = tools;
         agent.TryAdd("prompts", new JsonArray());

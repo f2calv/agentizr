@@ -2,6 +2,7 @@ using CasCap.Common.Extensions;
 using Microsoft.Agents.AI;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace CasCap.Services;
 
@@ -13,6 +14,32 @@ internal sealed class CommonAgentSessionCodec(
     ITenantContext tenantContext,
     IOptions<AgentRuntimeConfig> runtimeConfig) : IAgentSessionCodec
 {
+    /// <summary>Scrubs retained conversation content, preserving framework roles, types and correlation IDs.</summary>
+    internal static string ProtectContent(string json, InstructionBindingRedactor redactor)
+    {
+        var state = JsonNode.Parse(json);
+        Visit(state, false);
+        return state?.ToJsonString() ?? json;
+
+        void Visit(JsonNode? node, bool content)
+        {
+            switch (node)
+            {
+                case JsonObject obj:
+                    foreach (var (key, child) in obj.ToArray())
+                        Visit(child, content || key.ToLowerInvariant() is "text" or "instructions" or "prompt" or "arguments" or "result");
+                    break;
+                case JsonArray array:
+                    for (var index = 0; index < array.Count; index++)
+                        Visit(array[index], content);
+                    break;
+                case JsonValue value when content && value.TryGetValue<string>(out var text):
+                    value.ReplaceWith(redactor.Redact(text));
+                    break;
+            }
+        }
+    }
+
     /// <inheritdoc/>
     public async ValueTask<AgentSessionInspection> InspectAsync(
         AgentDefinition definition,

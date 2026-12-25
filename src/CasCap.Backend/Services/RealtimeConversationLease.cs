@@ -24,6 +24,10 @@ internal sealed class RealtimeConversationLease(
     private DateTimeOffset? _speech;
     private readonly Dictionary<string, DateTimeOffset> _inputStops = [];
     internal bool Resuming { get; init; }
+
+    /// <summary>Gets the transient content filter, never serialized with the conversation.</summary>
+    internal InstructionBindingRedactor? Redactor { get; init; }
+
     internal long? GapMilliseconds(DateTimeOffset connected) => RealtimeConversation.GapMilliseconds(connected, _previous);
 
     internal void InputStopped(string id)
@@ -45,7 +49,7 @@ internal sealed class RealtimeConversationLease(
     /// <summary>Persists one completed transcript while still owning the exact connection-bound lock.</summary>
     public async Task RecordAsync(string itemId, string role, string text, CancellationToken cancellationToken)
     {
-        Conversation.Record(itemId, role, text);
+        Conversation.Record(itemId, role, Redactor?.Redact(text) ?? text);
         if (role == "user" && _inputStops.Remove(itemId, out var stop) && !string.IsNullOrWhiteSpace(text)
             && (_speech is null || stop > _speech))
             _speech = stop;

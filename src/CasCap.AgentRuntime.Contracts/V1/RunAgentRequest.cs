@@ -3,6 +3,10 @@ namespace CasCap.AgentRuntime.Contracts.V1;
 /// <summary>Requests one turn against a named agent and caller-owned session.</summary>
 public sealed record RunAgentRequest : IValidatableObject
 {
+    /// <inheritdoc cref="InstructionPreviewRequest.InstructionArguments"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string>? InstructionArguments { get; init; }
+
     /// <summary>Gets the caller-owned session identifier.</summary>
     /// <example>conversation-42</example>
     [Required, MinLength(1), MaxLength(200)]

@@ -29,7 +29,14 @@ public sealed record AgentDefinition : IValidatableObject
     public Dictionary<string, string[]> MetadataFilters { get; init; } = [];
 
     /// <inheritdoc/>
-    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) =>
-        MetadataFilters is null ? [new("Metadata filters cannot be null.", [nameof(MetadataFilters)])]
-            : KnowledgeMetadata.ValidateFilters(MetadataFilters);
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (MetadataFilters is null)
+            yield return new("Metadata filters cannot be null.", [nameof(MetadataFilters)]);
+        else
+            foreach (var error in KnowledgeMetadata.ValidateFilters(MetadataFilters))
+                yield return error;
+        if (Agent?.Prompt is not null && InstructionArgumentResolver.ValidateDefinition(Agent) is { } errorMessage)
+            yield return new(errorMessage, [nameof(Agent.InstructionArgumentDefinitions)]);
+    }
 }

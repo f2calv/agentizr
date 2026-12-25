@@ -96,6 +96,43 @@ internal sealed class AgentDefinitionAdministrationService(
         }
     }
 
+    /// <summary>Parses a transient document using the same policy as immutable publication.</summary>
+    internal (AgentDefinition? Definition, string? Error) ParseDefinition(
+        string agentName,
+        JsonElement document,
+        int schemaVersion,
+        string version)
+    {
+        AgentDefinitionPayload? payload;
+        try
+        {
+            payload = document.Deserialize<AgentDefinitionPayload>(DefinitionJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return (null, "Definition is not a valid agent/provider document.");
+        }
+
+        if (payload?.Agent is null || payload.Provider is null)
+            return (null, "Definition must contain non-null agent and provider objects.");
+        if (publicNames is not null && payload.Agent.Tools is not null)
+            payload = payload with { Agent = publicNames.ForPublication(payload.Agent, agentName) };
+        var validationError = ValidatePayload(agentName, payload, schemaVersion);
+        if (validationError is not null)
+            return (null, validationError);
+
+        return (new AgentDefinition
+        {
+            Name = agentName,
+            Version = version,
+            Agent = payload.Agent,
+            Provider = payload.Provider with { ApiKey = null },
+            IsDiscoverable = payload.IsDiscoverable,
+            Realtime = payload.Realtime,
+            MetadataFilters = payload.MetadataFilters,
+        }, null);
+    }
+
     /// <summary>Publishes one validated immutable definition snapshot without activating it.</summary>
     public async ValueTask<AgentDefinitionPublishOutcome> PublishAsync(
         string agentName,
@@ -110,39 +147,17 @@ internal sealed class AgentDefinitionAdministrationService(
             || request.DefinitionVersion.Equals("activations", StringComparison.OrdinalIgnoreCase))
             return new AgentDefinitionPublishOutcome { ValidationError = "Definition version is reserved by the HTTP API." };
 
-        AgentDefinitionPayload? payload;
-        try
-        {
-            payload = request.Definition.Deserialize<AgentDefinitionPayload>(DefinitionJsonOptions);
-        }
-        catch (JsonException)
-        {
-            return new AgentDefinitionPublishOutcome { ValidationError = "Definition is not a valid agent/provider document." };
-        }
-
-        if (payload?.Agent is null || payload.Provider is null)
-            return new AgentDefinitionPublishOutcome { ValidationError = "Definition must contain non-null agent and provider objects." };
-        if (publicNames is not null && payload.Agent.Tools is not null)
-            payload = payload with { Agent = publicNames.ForPublication(payload.Agent, agentName) };
-        var validationError = ValidatePayload(agentName, payload, request.SchemaVersion);
-        if (validationError is not null)
-            return new AgentDefinitionPublishOutcome { ValidationError = validationError };
-
-        var definition = new AgentDefinition
-        {
-            Name = agentName,
-            Version = request.DefinitionVersion,
-            Agent = payload.Agent,
-            Provider = payload.Provider with { ApiKey = null },
-            IsDiscoverable = payload.IsDiscoverable,
-            Realtime = payload.Realtime,
-            MetadataFilters = payload.MetadataFilters,
-        };
+        var (definition, error) = ParseDefinition(agentName, request.Definition, request.SchemaVersion, request.DefinitionVersion);
+        if (definition is null)
+            return new AgentDefinitionPublishOutcome { ValidationError = error };
+        const int publicationSchema = 2;
+        if (!policyConfig.Value.SupportedSchemaVersions.Contains(publicationSchema))
+            return new AgentDefinitionPublishOutcome { ValidationError = "New publications require definition schema version 2." };
         try
         {
             await administrationStore.PublishAsync(
                 definition,
-                request.SchemaVersion,
+                publicationSchema,
                 actorContext.ActorId,
                 request.ChangeReason,
                 cancellationToken);
@@ -399,8 +414,10 @@ internal sealed class AgentDefinitionAdministrationService(
 
     private string? ValidatePayload(string agentName, AgentDefinitionPayload payload, int schemaVersion)
     {
-        if (!policyConfig.Value.SupportedSchemaVersions.Contains(schemaVersion))
+        if (schemaVersion is not (1 or 2) || !policyConfig.Value.SupportedSchemaVersions.Contains(schemaVersion))
             return $"Schema version {schemaVersion} is not supported.";
+        if (schemaVersion == 1 && payload.Agent.InstructionArgumentDefinitions is not { Length: 0 })
+            return "Instruction argument declarations require definition schema version 2.";
         if (payload.MetadataFilters is null)
             return "Metadata filters cannot be null.";
         if (KnowledgeMetadata.ValidateFilters(payload.MetadataFilters).FirstOrDefault() is { } filterError)
@@ -412,12 +429,13 @@ internal sealed class AgentDefinitionAdministrationService(
         if (string.IsNullOrWhiteSpace(payload.Agent.Instructions))
             return "Definitions must provide inline instructions.";
         if (payload.Agent.Settings is not null)
-            return "Arbitrary agent settings are not supported in definition schema version 1.";
+            return "Arbitrary agent settings are not supported in definitions.";
         if (payload.Agent.Tools is null || payload.Agent.Prompts is null)
             return "Tool and prompt collections cannot be null.";
         if (payload.Agent.Prompts.Length > 0)
-            return "Prompt sources are not supported in definition schema version 1.";
+            return "Prompt sources are not supported in definitions.";
         return ValidateResponseOptions(payload) ?? ValidateConfiguration(payload)
+            ?? InstructionArgumentResolver.ValidateDefinition(payload.Agent)
             ?? ValidateProviderEndpoints(payload) ?? ValidateTools(agentName, payload);
     }
 

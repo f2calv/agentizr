@@ -327,6 +327,19 @@ public sealed class AdministrationApiClient(HttpClient httpClient, Administratio
             AdministrationRoutes.Format(AdministrationRoutes.DefinitionVersion, appId, agentName, definitionVersion),
             cancellationToken);
 
+    /// <summary>Resolves a draft using the current app assignment and antiforgery token.</summary>
+    public Task<ApiResult<InstructionPreviewResponse>> PreviewDraftAsync(
+        string appId,
+        string agentName,
+        InstructionDraftPreviewRequest request,
+        CancellationToken cancellationToken)
+        => SendMutationAsync<InstructionPreviewResponse>(
+            HttpMethod.Post,
+            AdministrationRoutes.Format(AdministrationRoutes.DefinitionPreview, appId, agentName),
+            request,
+            cancellationToken,
+            noStore: true);
+
     /// <summary>Publishes a new inactive version.</summary>
     public Task<ApiResult<AgentDefinitionSnapshotResponse>> PublishAsync(
         string appId,

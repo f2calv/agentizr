@@ -21,15 +21,18 @@ internal sealed class EvaluationTrialRunner(
         if (EvaluationPackValidator.Validate(pack) is { } error)
             throw new ArgumentException(error, nameof(pack));
         cancellationToken.ThrowIfCancellationRequested();
+        var cases = pack.Cases.Select(item => (Item: item,
+            Text: InstructionArgumentResolver.Resolve(definition, item.InstructionArguments))).ToArray();
         var bindings = await binder.BindAsync(definition, [], cancellationToken, offlinePack: pack);
         ValidateFixtures(pack, bindings);
 
         var calibration = judge is null ? null : await judge.CalibrateAsync(pack, cancellationToken);
         var trials = new List<EvaluationTrial>();
-        foreach (var item in pack.Cases)
+        foreach (var (item, resolved) in cases)
             for (var repetition = 1; repetition <= repetitions; repetition++)
             {
-                var trial = await RunAsync(definition, item, repetition, bindings, TimeSpan.FromMinutes(5), cancellationToken);
+                var trial = await RunAsync(definition, item, repetition, bindings, TimeSpan.FromMinutes(5),
+                    cancellationToken, resolved: resolved);
                 trials.Add(await GradeAsync(item, trial, judge, calibration, cancellationToken));
             }
         return trials;
@@ -100,9 +103,16 @@ internal sealed class EvaluationTrialRunner(
         CancellationToken cancellationToken,
         IReadOnlyDictionary<string, JsonElement>? legacyResponses = null,
         EvaluationAgentFactory? comparisonFactory = null, EvaluationComparisonOptions.Profile? profile = null,
-        EvaluationBudget? budget = null)
+        EvaluationBudget? budget = null,
+        ResolvedInstructionBindings? resolved = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        resolved ??= InstructionArgumentResolver.Resolve(definition, item.InstructionArguments);
+        var agentConfig = resolved.Values.Count == 0 ? definition.Agent : definition.Agent with
+        {
+            Instructions = resolved.Instructions,
+            Prompt = resolved.Prompt,
+        };
         var logger = loggerFactory.CreateLogger<AgentDefinitionEvaluator>();
         var recorder = new EvaluationRecorder();
         var tools = bindings.Select(b => (AITool)new FixtureToolFunction(
@@ -125,10 +135,10 @@ internal sealed class EvaluationTrialRunner(
         try
         {
             using var lease = comparisonFactory is null ? null : await comparisonFactory.CreateComparisonAsync(
-                definition.Agent, definition.Provider, profile ?? throw new ArgumentNullException(nameof(profile)),
+                agentConfig, definition.Provider, profile ?? throw new ArgumentNullException(nameof(profile)),
                 budget ?? throw new ArgumentNullException(nameof(budget)), tools, cancellationToken);
             var (agent, instructions) = lease is null
-                ? factory.Create(definition.Provider, definition.Agent, tools)
+                ? factory.Create(definition.Provider, agentConfig, tools)
                 : (lease.Agent, lease.Instructions);
             var session = await agent.CreateSessionAsync(cancellationToken);
             var scope = new AgentRunScope();
@@ -165,7 +175,7 @@ internal sealed class EvaluationTrialRunner(
                 _ => "incomplete",
             });
             observations.Add(new(observations.Count + 1, false, string.Empty, recorder.ToolCalls, null,
-                legacyResponses is null ? "Agent turn failed." : $"{ex.GetType().Name}: {ex.Message}"));
+                legacyResponses is null || resolved.Values.Count != 0 ? "Agent turn failed." : $"{ex.GetType().Name}: {ex.Message}"));
         }
         return new(item.Id, repetition, definition.Version, observations, status, Stopwatch.GetElapsedTime(start));
     }

@@ -27,6 +27,37 @@ public sealed class PostgresAgentStateTests(PostgreSqlFixture postgres, RedisSta
     public void Dispose() => _metricServices.Dispose();
 
     [Fact]
+    public async Task SessionEnvelope_ReplicaRestoresSnapshotWithBindingAfterReset()
+    {
+        var tenant = new StaticTenantContext(Guid.NewGuid().ToString("N"));
+        var token = TestContext.Current.CancellationToken;
+        var config = new AgentRuntimeConfig
+        {
+            InstructionBindingKeyId = "current",
+            InstructionBindingKeys = new() { ["current"] = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)) },
+        };
+        var signer = new InstructionBindingFingerprintService(config, tenant.TenantId, "assistant", "v1", "session");
+        var values = new Dictionary<string, string> { ["Language"] = "German" };
+        var payload = new AgentSessionPayload("v1", "{}", signer.Create(values)).Serialize();
+        var first = CreateStore(tenant);
+        var sessions = new PostgresAgentSessionStore(first, tenant);
+        await using (await first.AcquireAsync("assistant", "session", token))
+        {
+            await sessions.SetAsync("assistant", "v1", "session", payload, token);
+            var saved = await sessions.GetAsync("assistant", "v1", "session", token);
+            Assert.Equal(payload, saved);
+            await sessions.SetSnapshotAsync("assistant", "v1", "session", "saved", saved!, token);
+            await sessions.DeleteAsync("assistant", "v1", "session", token);
+        }
+        var replica = new PostgresAgentSessionStore(CreateStore(tenant, cacheEnabled: false), tenant);
+        Assert.Null(await replica.GetAsync("assistant", "v1", "session", token));
+        var snapshot = await replica.GetSnapshotAsync("assistant", "v1", "session", "saved", token);
+        Assert.NotNull(snapshot);
+        Assert.DoesNotContain("German", snapshot, StringComparison.Ordinal);
+        signer.Verify(values, AgentSessionPayload.Read(snapshot, "v1").Binding);
+    }
+
+    [Fact]
     public async Task Metrics_RecordRealLockCacheAndStateOutcomesWithoutSessionLabels()
     {
         var measurements = new List<(string Name, long Value, Dictionary<string, object?> Tags)>();

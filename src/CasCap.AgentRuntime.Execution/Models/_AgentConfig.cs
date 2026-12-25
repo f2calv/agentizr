@@ -1,3 +1,4 @@
+using CasCap.AgentRuntime.Contracts.V1;
 using System.Text.Json;
 
 namespace CasCap.AgentRuntime.Execution.Models;
@@ -30,6 +31,9 @@ public record AgentConfig
     /// System instructions for the agent.
     /// </summary>
     public string? Instructions { get; init; }
+
+    /// <summary>Schema 2 declarations shared by the instructions and default prompt. Empty means literal text.</summary>
+    public InstructionArgumentDeclaration[] InstructionArgumentDefinitions { get; init; } = [];
 
     /// <summary>
     /// Optional instruction source: an embedded resource name or an absolute file system path.

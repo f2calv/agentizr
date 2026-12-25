@@ -16,6 +16,37 @@ public sealed class RealtimeCallProtocolTests : IAsyncLifetime
     private const string Offer = "v=0 offer";
     private readonly RealtimeWebApplicationFactory _factory = new();
 
+    [Fact]
+    public async Task Create_ValidatesBindingsBeforeProviderAndSendsResolvedInstructions()
+    {
+        const string prefix = "CasCap:AgentRuntimeConfig:Tenants:default:Agents:tutor";
+        const string declaration = prefix + ":InstructionArgumentDefinitions:0";
+        using var host = _factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [prefix + ":Instructions"] = "Teach {{Language}}",
+                [declaration + ":Name"] = "Language",
+                [declaration + ":Description"] = "Lesson language",
+                [declaration + ":Required"] = "true",
+                [declaration + ":AllowFreeText"] = "false",
+                [declaration + ":Choices:0"] = "French",
+            })));
+        using var client = host.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        const string path = "/api/v1/agents/tutor/realtime/calls";
+        var request = new CreateRealtimeCallRequest { SdpOffer = Offer };
+        using var missing = await client.PostAsJsonAsync(path, request, token);
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        Assert.Equal(0, _factory.Handler.RequestCount);
+        using var response = await client.PostAsJsonAsync(path, request with
+        {
+            InstructionArguments = new Dictionary<string, string> { ["Language"] = "French" },
+        }, token);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var secret = JsonDocument.Parse(_factory.Handler.Latest("client_secrets").Body);
+        Assert.Equal("Teach French", secret.RootElement.GetProperty("session").GetProperty("instructions").GetString());
+    }
+
     private sealed class DelegatedLogin : IActionFilter
     {
         public static ClaimsPrincipal Login => new(new ClaimsIdentity([

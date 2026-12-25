@@ -11,6 +11,75 @@ public sealed class AgentRuntimeProtocolTests(AgentizrWebApplicationFactory fact
     : IClassFixture<AgentizrWebApplicationFactory>
 {
     [Fact]
+    public async Task InstructionPreview_SchemaOneIsLiteralAndTenantQualified()
+    {
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["CasCap:AgentRuntimeConfig:Tenants:default:Agents:assistant:Instructions"] = @"\{{Language}}",
+                ["CasCap:AgentRuntimeConfig:Tenants:other:DefinitionVersion"] = "other-v1",
+            })));
+        using var http = host.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        var client = new AgentDefinitionAdminClient(http);
+        var snapshot = await client.GetVersionAsync("assistant", "test-v1", token);
+        Assert.Equal(1, snapshot!.SchemaVersion);
+        var discovery = await client.GetInstructionArgumentsAsync("assistant", "test-v1", token);
+        Assert.Empty(discovery!.InstructionArgumentDefinitions);
+        var result = await client.PreviewInstructionsAsync("assistant", "test-v1", new(), token);
+        Assert.Equal(@"\{{Language}}", result!.Instructions);
+        Assert.Equal("Test prompt", result.Prompt);
+        Assert.Null(await client.PreviewInstructionsAsync("assistant", "other-v1", new(), token));
+        Assert.Null(await client.GetInstructionArgumentsAsync("assistant", "other-v1", token));
+    }
+
+    [Fact]
+    public async Task InstructionPreview_SameVersionDifferentTenants()
+    {
+        const string tenants = "CasCap:AgentRuntimeConfig:Tenants:";
+        const string other = tenants + "other:";
+        const string agent = other + "Agents:assistant:";
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [other + "DefinitionVersion"] = "test-v1",
+                [other + "Providers:test:Type"] = "Ollama",
+                [other + "Providers:test:ModelName"] = "test-model",
+                [other + "Providers:test:Endpoint"] = "https://example.com",
+                [agent + "Name"] = "assistant",
+                [agent + "Description"] = "Other assistant",
+                [agent + "Provider"] = "test",
+                [agent + "Instructions"] = "Other {{Target}}",
+                [agent + "Prompt"] = "Other prompt",
+                [agent + "InstructionArgumentDefinitions:0:Name"] = "Target",
+                [agent + "InstructionArgumentDefinitions:0:Description"] = "Other target",
+                [agent + "InstructionArgumentDefinitions:0:AllowFreeText"] = "true",
+                [agent + "InstructionArgumentDefinitions:0:DefaultValue"] = "example",
+            })));
+        using var http = host.CreateClient();
+        var client = new AgentDefinitionAdminClient(http);
+        var token = TestContext.Current.CancellationToken;
+        var declarations = await client.GetInstructionArgumentsAsync("assistant", "test-v1", token);
+        Assert.Empty(declarations!.InstructionArgumentDefinitions);
+        var preview = await client.PreviewInstructionsAsync("assistant", "test-v1", new(), token);
+        Assert.Equal("Test instructions", preview!.Instructions);
+        Assert.Equal("Test prompt", preview.Prompt);
+    }
+
+    [Fact]
+    public async Task InstructionPreview_RequiresAuthenticatedDefinitionRead()
+    {
+        using var host = TenantSecurityStartupTests.CreateAuthenticatedFactory("Development");
+        using var http = host.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        const string path = "/api/v1/agents/assistant/definitions/test-v1/instructions/";
+        using var preview = await http.PostAsJsonAsync(path + "preview", new InstructionPreviewRequest(), token);
+        using var discovery = await http.GetAsync(path + "arguments", token);
+        Assert.Equal(HttpStatusCode.Unauthorized, preview.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, discovery.StatusCode);
+    }
+
+    [Fact]
     public async Task PublicName_SharesExistingSessionWithoutChangingOtherTenants()
     {
         using var host = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>

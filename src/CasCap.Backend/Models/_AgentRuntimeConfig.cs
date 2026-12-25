@@ -30,6 +30,13 @@ public sealed record AgentRuntimeConfig : IAppConfig, IValidatableObject
     /// <remarks>Off by default. Content may belong to other people; retention cleanup is not yet implemented.</remarks>
     public bool ConversationHistoryEnabled { get; init; }
 
+    /// <summary>Gets the active key identifier for new protected session writes.</summary>
+    [MinLength(1)]
+    public string? InstructionBindingKeyId { get; init; }
+
+    /// <summary>Gets the server-only Base64 HMAC keys, including retained verification keys.</summary>
+    public Dictionary<string, string> InstructionBindingKeys { get; init; } = [with(comparer: StringComparer.Ordinal)];
+
     /// <summary>
     /// Gets the maximum tool invocations, including delegations, across one run and all of its sub-agents.
     /// Further calls are refused with an error result so the model answers with what it has.
@@ -62,6 +69,12 @@ public sealed record AgentRuntimeConfig : IAppConfig, IValidatableObject
     /// <inheritdoc/>
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
+        if ((InstructionBindingKeyId is not null || InstructionBindingKeys.Count > 0)
+            && (string.IsNullOrWhiteSpace(InstructionBindingKeyId) || !InstructionBindingKeys.ContainsKey(InstructionBindingKeyId)
+                || InstructionBindingKeys.Any(pair => string.IsNullOrWhiteSpace(pair.Key)
+                    || !Convert.TryFromBase64String(pair.Value, new byte[32], out var length) || length != 32)))
+            yield return new ValidationResult("Configure an active instruction binding key ID and Base64-encoded 32-byte keys.");
+
         var policies = SessionCompaction.Select(entry => ($"{nameof(SessionCompaction)}:{entry.Key}", entry.Value))
             .Concat(Tenants.SelectMany(tenant => tenant.Value.SessionCompaction.Select(entry =>
                 ($"{nameof(Tenants)}:{tenant.Key}:{nameof(TenantAgentConfig.SessionCompaction)}:{entry.Key}", entry.Value))));

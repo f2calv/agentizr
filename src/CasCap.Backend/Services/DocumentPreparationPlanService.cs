@@ -49,6 +49,7 @@ internal static class DocumentPreparationPlanService
         if (definition.Name != settings.AgentName || definition.Version != settings.DefinitionVersion
             || !definition.Agent.Enabled || !definition.Agent.Stateless || definition.Agent.IncludeRuntimeContext
             || definition.Agent.Tools.Length != 0 || definition.Agent.Prompts.Length != 0
+            || definition.Agent.InstructionArgumentDefinitions.Length != 0
             || !string.IsNullOrEmpty(definition.Agent.InstructionsSource) || string.IsNullOrWhiteSpace(definition.Agent.Instructions)
             || definition.Agent.JsonOutput is null || definition.Agent.MaximumOutputTokens is not > 0
             || settings.MaximumOutputTokens > definition.Agent.MaximumOutputTokens
@@ -66,7 +67,7 @@ internal static class DocumentPreparationPlanService
     }
 
     private static AgentDefinition Deserialize(AgentDefinitionSnapshotEntity snapshot) =>
-        snapshot.SchemaVersion == 1
+        snapshot.SchemaVersion is 1 or 2
             ? JsonSerializer.Deserialize<AgentDefinition>(snapshot.DefinitionJson, JsonSerializerOptions.Web)
                 ?? throw new InvalidOperationException("The selected preparation definition is empty.")
             : throw new InvalidOperationException("The selected preparation definition schema is unsupported.");

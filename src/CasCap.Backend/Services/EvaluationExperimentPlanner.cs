@@ -141,6 +141,17 @@ internal sealed partial class EvaluationComparisonPlanner
     {
         var offline = work.Pack.ToolSurfaces is not null;
         ValidateDiscovery(request, snapshots, offline);
+        foreach (var snapshot in snapshots)
+            ValidateCaseBindings(snapshot.Definition, work.Pack);
+        if (request.Factor.Kind == ExperimentFactor.Instructions)
+        {
+            var definition = snapshots[0].Definition;
+            foreach (var alternative in request.Alternatives)
+                ValidateCaseBindings(definition with
+                {
+                    Agent = definition.Agent with { Instructions = alternative.Value.GetString() },
+                }, work.Pack);
+        }
 
         var judgeAvailable = await JudgeAvailableAsync(work, request.Alternatives.Count + 1, token);
         var cells = new List<ExperimentPreview.Cell>();
