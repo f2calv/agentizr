@@ -13,6 +13,7 @@ public partial class InstructionMarkdownEditor(
     private IJSObjectReference? _module;
     private IJSObjectReference? _observer;
     private bool _labelFailed;
+    private bool _preview;
     private bool _reviewing;
     private string _source = string.Empty;
     private string _proposal = string.Empty;
@@ -38,6 +39,10 @@ public partial class InstructionMarkdownEditor(
         _proposal = InstructionMarkdownWarnings.FixSpacing(Value);
         _reviewing = false;
     }
+
+    private void ShowSource() => _preview = false;
+
+    private void ShowPreview() => _preview = true;
 
     private void ReviewSpacing() => _reviewing = true;
 

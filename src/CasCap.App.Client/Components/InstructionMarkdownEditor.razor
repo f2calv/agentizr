@@ -1,9 +1,19 @@
 @implements IAsyncDisposable
 
 <div class="instruction-editor">
-    <div @ref="_container">
+    <div role="group" aria-label="Instruction view">
+        <MudButton aria-pressed="@(_preview ? "false" : "true")" Variant="@(_preview ? Variant.Text : Variant.Outlined)"
+                   Tag="@("instruction-source")" OnClick="ShowSource">Source</MudButton>
+        <MudButton aria-pressed="@(_preview ? "true" : "false")" Variant="@(_preview ? Variant.Outlined : Variant.Text)"
+                   Tag="@("instruction-preview")" OnClick="ShowPreview">Markdown Preview</MudButton>
+    </div>
+    <div @ref="_container" hidden="@_preview">
         <BlazorMarkdownEditor.MarkdownEditor Value="@Value" ValueChanged="ValueChanged" ValueExpression="ValueExpression" Rows="20" />
     </div>
+    @if (_preview)
+    {
+        <InstructionMarkdownPreview Value="@Value" />
+    }
     @if (_proposal != Value)
     {
         if (_reviewing)

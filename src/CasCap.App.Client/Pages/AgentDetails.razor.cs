@@ -23,6 +23,7 @@ public partial class AgentDetails(
     private ApiResult<AgentDefinitionSnapshotResponse>? _selected;
     private ProviderCatalogueResponse? _catalogue;
     private bool _busy;
+    private bool _preview;
     private int ReviewRevision { get; set; }
 
     /// <summary>Gets or sets the app selected by the route.</summary>

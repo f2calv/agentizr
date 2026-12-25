@@ -1,0 +1,10 @@
+<div class="instruction-preview">
+    @if (string.IsNullOrWhiteSpace(Value))
+    {
+        <p>No instructions to preview.</p>
+    }
+    else
+    {
+        @((MarkupString)RenderHtml(Value))
+    }
+</div>

@@ -81,18 +81,18 @@ No foundational tasks: the existing administration, definition, runtime and sess
 
 ### Tests for User Story 3
 
-- [ ] T010 [P] [US3] Add preview-rendering tests for headings, paragraphs, emphasis, links, lists, code, raw HTML, unsafe links, nested-list disclosure and non-loading image references in `src/CasCap.App.Server.Tests/Tests/Unit/InstructionMarkdownPreviewTests.cs`.
+- [X] T010 [P] [US3] Add preview-rendering tests for headings, paragraphs, emphasis, links, lists, code, raw HTML, unsafe links, nested-list disclosure and non-loading image references in `src/CasCap.App.Server.Tests/Tests/Unit/InstructionMarkdownPreviewTests.cs`.
   Verify a valid absolute HTTPS link is clickable. Render relative, protocol-relative, malformed,
   credential-bearing, HTTP, `javascript:`, `data:` and `file:` targets as non-clickable text.
   Exercise both Markdown Preview surfaces with nested lists and assert the limitation is visible if flattened.
 
 ### Implementation for User Story 3
 
-- [ ] T011 [US3] Add a browser-safe Markdown preview component using Markdig with raw HTML disabled, constrained links and no resource fetching in `src/CasCap.App.Client/Components/InstructionMarkdownPreview.razor` and `src/CasCap.App.Client/Components/InstructionMarkdownPreview.razor.cs`.
+- [X] T011 [US3] Add a browser-safe Markdown preview component using Markdig with raw HTML disabled, constrained links and no resource fetching in `src/CasCap.App.Client/Components/InstructionMarkdownPreview.razor` and `src/CasCap.App.Client/Components/InstructionMarkdownPreview.razor.cs`.
   Allow only absolute HTTPS links with a host and no embedded credentials. Keep other link labels
   as plain text. If list nesting is flattened, say so beside Markdown Preview in both details and editor.
-- [ ] T012 [US3] Add Source/Markdown Preview toggles for both immutable-version inspection and unsaved editor text while preserving current selection and change warnings in `src/CasCap.App.Client/Pages/DefinitionEditor.razor`, `src/CasCap.App.Client/Pages/DefinitionEditor.razor.cs`, `src/CasCap.App.Client/Pages/AgentDetails.razor` and `src/CasCap.App.Client/Pages/AgentDetails.razor.cs`.
-- [ ] T013 [US3] Extend administration UI tests to verify view toggles retain unsaved source, selection and warnings and expose keyboard-accessible controls in `src/CasCap.App.Server.Tests/Tests/Integration/AdministrationDefinitionUiTests.cs`.
+- [X] T012 [US3] Add Source/Markdown Preview toggles for both immutable-version inspection and unsaved editor text while preserving current selection and change warnings in `src/CasCap.App.Client/Pages/DefinitionEditor.razor`, `src/CasCap.App.Client/Pages/DefinitionEditor.razor.cs`, `src/CasCap.App.Client/Pages/AgentDetails.razor` and `src/CasCap.App.Client/Pages/AgentDetails.razor.cs`.
+- [X] T013 [US3] Extend administration UI tests to verify view toggles retain unsaved source, selection and warnings and expose keyboard-accessible controls in `src/CasCap.App.Server.Tests/Tests/Integration/AdministrationDefinitionUiTests.cs`.
 
 **Checkpoint**: Markdown Preview is read-only and safe for both published text and unsaved drafts.
 

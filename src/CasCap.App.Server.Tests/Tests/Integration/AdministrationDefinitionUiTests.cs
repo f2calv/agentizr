@@ -85,6 +85,44 @@ public sealed class AdministrationDefinitionUiTests
         });
     }
 
+    [Fact]
+    public async Task Editor_PreviewPreservesDraft()
+    {
+        using var handler = new DefinitionHandler("v1");
+        await RenderAsync<DefinitionEditor>(handler, AgentParameters(), "?from=v1", async (root, controls) =>
+        {
+            var editor = Assert.Single(controls.OfType<InstructionMarkdownEditor>());
+            await editor.ValueChanged.InvokeAsync("");
+            const string source = "# {{Name}}\n\U0001F600";
+            await editor.ValueChanged.InvokeAsync(source);
+            await ClickAsync(controls, "instruction-preview");
+            var html = root.ToHtmlString();
+            Assert.Contains("MD022", html, StringComparison.Ordinal);
+            Assert.Contains("{{Name}}", html, StringComparison.Ordinal);
+            await ClickAsync(controls, "instruction-source");
+            Assert.Equal(source, editor.Value);
+            Assert.Contains("MD022", root.ToHtmlString(), StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task Details_PreviewPreservesSelection()
+    {
+        using var handler = new DefinitionHandler("v3") { Scenario = "compare" };
+        await RenderAsync<AgentDetails>(handler, AgentParameters(), "?version=v2", async (root, controls) =>
+        {
+            var requests = handler.Requests.Count;
+            await ClickAsync(controls, "instruction-preview");
+            var html = root.ToHtmlString();
+            Assert.Contains("instruction-preview", html, StringComparison.Ordinal);
+            Assert.Contains("Version v2", html, StringComparison.Ordinal);
+            Assert.Contains("New rule", html, StringComparison.Ordinal);
+            await ClickAsync(controls, "instruction-source");
+            Assert.Contains("definition-text", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Equal(requests, handler.Requests.Count);
+        });
+    }
+
     [Theory]
     [InlineData("v1", "v2", "Activate v2", "Deactivate v1")]
     [InlineData("v1", "v1", "Deactivate v1", "Activate v1")]
