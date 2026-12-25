@@ -1,0 +1,47 @@
+.versions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-block: 1rem;
+}
+
+.versions, table {
+    overflow-wrap: anywhere;
+}
+
+table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+
+th, td {
+    text-align: left;
+    vertical-align: top;
+    padding: .2rem;
+    border: 1px solid var(--mud-palette-divider);
+}
+
+th {
+    position: sticky;
+    top: var(--mud-appbar-height);
+    background: var(--mud-palette-surface);
+}
+
+span {
+    display: inline-block;
+    min-width: 3em;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+}
+
+code {
+    white-space: break-spaces;
+}
+
+.removed {
+    background: var(--mud-palette-error-hover);
+}
+
+.added {
+    background: var(--mud-palette-success-hover);
+}

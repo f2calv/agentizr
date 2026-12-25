@@ -19,6 +19,45 @@ public sealed class AdministrationDefinitionUiTests
     private const string AppId = "app-a";
     private const string AgentName = "assistant";
 
+    private static Dictionary<string, object?> AgentParameters() => new()
+    {
+        [nameof(AgentDetails.AppId)] = AppId,
+        [nameof(AgentDetails.AgentName)] = AgentName,
+    };
+
+    [Theory]
+    [InlineData("v1", "v2")]
+    [InlineData("v2", "v1")]
+    public async Task Comparison_ExactVersions(string left, string right)
+    {
+        using var handler = new DefinitionHandler("v3") { Scenario = "compare" };
+        var history = await RenderAsync<AgentDetails>(handler, AgentParameters(), $"?version={left}");
+        Assert.Contains($"compare?left={left}&amp;right={right}", history, StringComparison.Ordinal);
+        handler.Requests.Clear();
+        var html = await RenderAsync<DefinitionComparison>(handler, AgentParameters(), $"?left={left}&right={right}");
+        Assert.Contains($"Original: {left}", html, StringComparison.Ordinal);
+        Assert.Contains($"Revised: {right}", html, StringComparison.Ordinal);
+        Assert.Contains($"compare?left={right}&amp;right={left}", html, StringComparison.Ordinal);
+        Assert.Contains("?version=v1", html, StringComparison.Ordinal);
+        Assert.Contains("?version=v2", html, StringComparison.Ordinal);
+        Assert.Contains("Old rule", html, StringComparison.Ordinal);
+        Assert.Contains("New rule", html, StringComparison.Ordinal);
+        Assert.Contains("class=\"removed\"", html, StringComparison.Ordinal);
+        Assert.Contains("class=\"added\"", html, StringComparison.Ordinal);
+        Assert.Contains("Show whitespace", html, StringComparison.Ordinal);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.All(handler.Requests, request => Assert.StartsWith("GET ", request, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Comparison_Unavailable()
+    {
+        using var handler = new DefinitionHandler("v3") { Scenario = "compare" };
+        var html = await RenderAsync<DefinitionComparison>(handler, AgentParameters(), "?left=v1&right=missing");
+        Assert.Contains("Version missing is unavailable", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Old rule", html, StringComparison.Ordinal);
+        Assert.DoesNotContain(handler.Requests, request => request.EndsWith("/active", StringComparison.Ordinal));
+    }
     [Theory]
     [InlineData("v1", "v2", "Activate v2", "Deactivate v1")]
     [InlineData("v1", "v1", "Deactivate v1", "Activate v1")]
@@ -451,7 +490,7 @@ public sealed class AdministrationDefinitionUiTests
                         Items =
                         [
                             new() { DefinitionVersion = "v2", IsActive = activeVersion == "v2", ChangedProperties = ["instructions"] },
-                            new() { DefinitionVersion = "v1", IsActive = activeVersion == "v1", ChangedProperties = ["initial version"] },
+                            new() { DefinitionVersion = "v1", IsArchived = Scenario == "compare", IsActive = activeVersion == "v1", ChangedProperties = ["initial version"] },
                         ],
                         TotalCount = 2,
                         Page = 1,
@@ -463,6 +502,7 @@ public sealed class AdministrationDefinitionUiTests
                     Json(Array.Empty<AgentDefinitionActivationResponse>()),
                 var value when value.EndsWith("/v1", StringComparison.Ordinal) => Json(Snapshot("v1")),
                 var value when value.EndsWith("/v2", StringComparison.Ordinal) => Json(Snapshot("v2")),
+                var value when value.EndsWith("/missing", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.NotFound),
                 _ => LookupSuggestion(),
             };
             return response;
@@ -528,7 +568,10 @@ public sealed class AdministrationDefinitionUiTests
             AgentName = AgentName,
             DefinitionVersion = version,
             SchemaVersion = 1,
-            Definition = Definition,
+            Definition = Scenario == "compare" ? JsonSerializer.SerializeToElement(new
+            {
+                agent = new { instructions = version == "v1" ? "Old rule\nContext" : "New rule\n\nContext" },
+            }) : Definition,
         };
     }
 

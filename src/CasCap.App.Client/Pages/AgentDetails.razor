@@ -117,6 +117,12 @@ else
                                 </td>
                                 <td>
                                     <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                                        @if (SelectedVersion is { } left && left != item.DefinitionVersion)
+                                        {
+                                            <MudButton Size="Size.Small" Href="@DefinitionComparison.Path(AppId, AgentName, left, item.DefinitionVersion)">
+                                                Compare @left with @item.DefinitionVersion
+                                            </MudButton>
+                                        }
                                         @if (item.DefinitionVersion != ActiveVersion)
                                         {
                                             <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="!CanChange"

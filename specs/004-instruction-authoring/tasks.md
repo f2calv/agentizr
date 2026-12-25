@@ -30,18 +30,18 @@ No foundational tasks: the existing administration, definition, runtime and sess
 
 ### Tests for User Story 1
 
-- [ ] T001 [P] [US1] Add line-diff tests for additions, removals, spacing-only changes, identical and empty sources, and long inputs in `src/CasCap.App.Server.Tests/Tests/Unit/InstructionVersionDiffTests.cs`.
+- [X] T001 [P] [US1] Add line-diff tests for additions, removals, spacing-only changes, identical and empty sources, and long inputs in `src/CasCap.App.Server.Tests/Tests/Unit/InstructionVersionDiffTests.cs`.
   For progressively larger synthetic long inputs, record the helper's retained workspace/allocated
   diff state and assert growth remains linear with combined input size and superlinear growth fails.
 
 ### Implementation for User Story 1
 
-- [ ] T002 [US1] Implement a line-diff helper with linear-space memory use and line-preserving empty/long-input behavior in `src/CasCap.App.Client/Models/InstructionVersionDiff.cs`.
-- [ ] T003 [US1] Add a shareable comparison page that loads the two exact versions through `AdministrationApiClient`, preserves both version labels, and renders aligned numbered lines and explicit loading/error/unavailable states in `src/CasCap.App.Client/Pages/DefinitionComparison.razor` and `src/CasCap.App.Client/Pages/DefinitionComparison.razor.cs`.
-- [ ] T004 [US1] Add version selection and comparison navigation to the agent history view in `src/CasCap.App.Client/Pages/AgentDetails.razor` and `src/CasCap.App.Client/Pages/AgentDetails.razor.cs`; keep selections in route/query state and retain existing tenant-authorized version reads.
+- [X] T002 [US1] Implement a line-diff helper with linear-space memory use and line-preserving empty/long-input behavior in `src/CasCap.App.Client/Models/InstructionVersionDiff.cs`.
+- [X] T003 [US1] Add a shareable comparison page that loads the two exact versions through `AdministrationApiClient`, preserves both version labels, and renders aligned numbered lines and explicit loading/error/unavailable states in `src/CasCap.App.Client/Pages/DefinitionComparison.razor` and `src/CasCap.App.Client/Pages/DefinitionComparison.razor.cs`.
+- [X] T004 [US1] Add version selection and comparison navigation to the agent history view in `src/CasCap.App.Client/Pages/AgentDetails.razor` and `src/CasCap.App.Client/Pages/AgentDetails.razor.cs`; keep selections in route/query state and retain existing tenant-authorized version reads.
   Include authorized inactive and archived published versions on either side. Never substitute the active version.
   Add links from `src/CasCap.App.Client/Pages/DefinitionComparison.razor` back to each exact definition.
-- [ ] T005 [US1] Extend administration UI coverage for history selection, shareable reload, swapping versions, returning to either exact definition, keyboard access, narrow layouts, inactive and archived versions, exact-version errors and all seeded differences in `src/CasCap.App.Server.Tests/Tests/Integration/AdministrationDefinitionUiTests.cs`.
+- [X] T005 [US1] Extend administration UI coverage for history selection, shareable reload, swapping versions, returning to either exact definition, keyboard access, narrow layouts, inactive and archived versions, exact-version errors and all seeded differences in `src/CasCap.App.Server.Tests/Tests/Integration/AdministrationDefinitionUiTests.cs`.
   Compare an inactive version with an archived one while a third version is active. Assert the exact
   labels and source on both sides after reload and swap, and no fallback if either becomes unavailable.
 
