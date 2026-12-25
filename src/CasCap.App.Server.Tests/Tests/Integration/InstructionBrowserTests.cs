@@ -20,6 +20,9 @@ public sealed class InstructionBrowserTests
     public async Task KeyboardReview()
     {
         var token = TestContext.Current.CancellationToken;
+        var node = Environment.GetEnvironmentVariable("AGENTIZR_NODE_PATH");
+        if (string.IsNullOrWhiteSpace(node) || !Path.IsPathFullyQualified(node) || !File.Exists(node))
+            throw new InvalidOperationException("Set AGENTIZR_NODE_PATH to the absolute path of the Node executable.");
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             ApplicationName = typeof(Components.App).Assembly.GetName().Name,
@@ -47,7 +50,7 @@ public sealed class InstructionBrowserTests
         app.MapRazorComponents<Components.App>().AddInteractiveWebAssemblyRenderMode()
             .AddAdditionalAssemblies(typeof(Client.Routes).Assembly);
         await app.StartAsync(token);
-        using var process = Process.Start(new ProcessStartInfo("node")
+        using var process = Process.Start(new ProcessStartInfo(Path.GetFullPath(node))
         {
             UseShellExecute = false,
             RedirectStandardError = true,

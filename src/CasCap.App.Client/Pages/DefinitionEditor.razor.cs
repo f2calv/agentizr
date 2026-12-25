@@ -36,8 +36,8 @@ public partial class DefinitionEditor(
     private bool _previewing;
     private int _previewRevision;
     private readonly Dictionary<InstructionArgumentForm, string> _previewValues = [];
-    private InstructionPreviewResponse? _preview;
-    private IReadOnlyList<string>? _previewErrors;
+    private InstructionPreviewResponse? ResolvedPreview { get; set; }
+    private IReadOnlyList<string>? PreviewErrors { get; set; }
     private bool _activateAfterPublishing;
     private string? _expectedActiveVersion;
 
@@ -202,8 +202,8 @@ public partial class DefinitionEditor(
     private void ClearPreview()
     {
         _previewRevision++;
-        _preview = null;
-        _previewErrors = null;
+        ResolvedPreview = null;
+        PreviewErrors = null;
     }
 
     private void EditArguments(InstructionArgumentForm? remove = null)
@@ -236,19 +236,19 @@ public partial class DefinitionEditor(
         var agentName = (AgentName ?? _form.AgentName).Trim();
         if (agentName.Length == 0)
         {
-            _previewErrors = ["Enter an agent name to preview the draft."];
+            PreviewErrors = ["Enter an agent name to preview the draft."];
             return;
         }
         if (!_draft.TryCreatePayload(_form, out var payload, out var error))
         {
-            _previewErrors = [error!];
+            PreviewErrors = [error!];
             return;
         }
         var arguments = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (argument, value) in _previewValues)
             if (string.IsNullOrEmpty(argument.Name) || !arguments.TryAdd(argument.Name, value))
             {
-                _previewErrors = ["Provide a unique name for each argument."];
+                PreviewErrors = ["Provide a unique name for each argument."];
                 return;
             }
         var request = new InstructionDraftPreviewRequest
@@ -264,8 +264,8 @@ public partial class DefinitionEditor(
                 var result = await apiClient.PreviewDraftAsync(AppId, agentName, request, cancellationToken);
                 if (revision != _previewRevision || cancellationToken.IsCancellationRequested)
                     return;
-                _preview = result.Value;
-                _previewErrors = result.Status switch
+                ResolvedPreview = result.Value;
+                PreviewErrors = result.Status switch
                 {
                     ApiStatus.Success => null,
                     ApiStatus.ValidationFailed => result.Errors ?? ["Check the draft and supplied arguments."],

@@ -106,11 +106,11 @@ else
                     <MudButton ButtonType="ButtonType.Button" OnClick="() => EditArguments()">Add argument</MudButton>
                     <MudButton Tag="@("resolved-preview")" ButtonType="ButtonType.Button" OnClick="PreviewAsync" Disabled="_previewing || _publishing"
                                Color="Color.Primary" Variant="Variant.Outlined">Resolved Preview</MudButton>
-                    @if (_previewErrors is { Count: > 0 })
+                    @if (PreviewErrors is { Count: > 0 })
                     {
-                        <MudAlert Severity="Severity.Error">@string.Join(" ", _previewErrors)</MudAlert>
+                        <MudAlert Severity="Severity.Error">@string.Join(" ", PreviewErrors)</MudAlert>
                     }
-                    @if (_preview is { } preview)
+                    @if (ResolvedPreview is { } preview)
                     {
                         <section aria-live="polite" class="resolved-preview">
                             <MudText Typo="Typo.subtitle2" HtmlTag="h3">Resolved instructions: @preview.InstructionCodePoints code points</MudText>

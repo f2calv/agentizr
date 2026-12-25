@@ -32,37 +32,40 @@ public static class InstructionVersionDiff
                 endA--;
                 endB--;
             }
-            if (a == endA || b == endB)
-            {
-                for (; a < endA; a++)
-                    rows.Add(new(a + 1, null, left[a]));
-                for (; b < endB; b++)
-                    rows.Add(new(null, b + 1, right[b]));
-            }
-            else if (endA - a == 1)
-            {
-                var match = Array.IndexOf(right, left[a], b, endB - b);
-                if (match < 0)
-                    rows.Add(new(a + 1, null, left[a]));
-                for (; b < endB; b++)
-                    rows.Add(new(b == match ? a + 1 : null, b + 1, right[b]));
-            }
+            if (endA - a <= 1 || b == endB)
+                AppendBaseCase(rows, left, a, endA, right, b, endB);
             else
             {
                 var middle = a + (endA - a) / 2;
                 var range = right.AsSpan(b, endB - b);
                 Score(left.AsSpan(a, middle - a), range, forward, false);
                 Score(left.AsSpan(middle, endA - middle), range, backward, true);
-                var split = 0;
-                for (var i = 1; i <= range.Length; i++)
-                    if (forward[i] + backward[range.Length - i] > forward[split] + backward[range.Length - split])
-                        split = i;
+                var split = BestSplit(forward, backward, range.Length);
                 Align(a, middle, b, b + split);
                 Align(middle, endA, b + split, endB);
             }
             for (var i = 0; i < suffix; i++)
                 rows.Add(new(endA + i + 1, endB + i + 1, left[endA + i]));
         }
+    }
+
+    private static void AppendBaseCase(List<Row> rows, string[] left, int a, int endA, string[] right, int b, int endB)
+    {
+        var match = a < endA && b < endB ? Array.IndexOf(right, left[a], b, endB - b) : -1;
+        if (match < 0)
+            for (; a < endA; a++)
+                rows.Add(new(a + 1, null, left[a]));
+        for (; b < endB; b++)
+            rows.Add(new(b == match ? a + 1 : null, b + 1, right[b]));
+    }
+
+    private static int BestSplit(int[] forward, int[] backward, int length)
+    {
+        var split = 0;
+        for (var i = 1; i <= length; i++)
+            if (forward[i] + backward[length - i] > forward[split] + backward[length - split])
+                split = i;
+        return split;
     }
 
     private static string[] Lines(string source)

@@ -13,7 +13,7 @@ public partial class InstructionMarkdownEditor(
     private IJSObjectReference? _module;
     private IJSObjectReference? _observer;
     private bool _labelFailed;
-    private bool _preview;
+    private bool ShowPreviewMode { get; set; }
     private bool _reviewing;
     private string _source = string.Empty;
     private string _proposal = string.Empty;
@@ -46,13 +46,13 @@ public partial class InstructionMarkdownEditor(
 
     private Task ShowSource()
     {
-        _preview = false;
+        ShowPreviewMode = false;
         return OnLiteralView.InvokeAsync();
     }
 
     private Task ShowPreview()
     {
-        _preview = true;
+        ShowPreviewMode = true;
         return OnLiteralView.InvokeAsync();
     }
 

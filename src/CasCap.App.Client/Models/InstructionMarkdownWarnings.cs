@@ -38,7 +38,7 @@ public static class InstructionMarkdownWarnings
             if (gap.Below)
                 InsertBlankLine(gap.Next);
         }
-        return copied == 0 ? instructions : result.Append(instructions.AsSpan(copied)).ToString();
+        return result.Append(instructions.AsSpan(copied)).ToString();
 
         void InsertBlankLine(int offset)
         {
@@ -51,13 +51,18 @@ public static class InstructionMarkdownWarnings
         }
     }
 
-    private static IEnumerable<HeadingGap> FindGaps(string source, MarkdownDocument document)
+    private static List<int> LineStarts(string source)
     {
         var starts = new List<int> { 0 };
         for (var i = 0; i < source.Length; i++)
             if (source[i] == '\n' || (source[i] == '\r' && (i + 1 == source.Length || source[i + 1] != '\n')))
                 starts.Add(i + 1);
+        return starts;
+    }
 
+    private static IEnumerable<HeadingGap> FindGaps(string source, MarkdownDocument document)
+    {
+        var starts = LineStarts(source);
         foreach (var heading in document.Descendants<HeadingBlock>())
         {
             // Setext headings can span multiple lines; Line points at their underline.

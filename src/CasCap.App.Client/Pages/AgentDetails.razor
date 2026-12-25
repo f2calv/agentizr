@@ -200,10 +200,10 @@ else
                 <MudText Typo="Typo.h6" HtmlTag="h3" Class="mt-4">Instructions</MudText>
                 var instructions = DefinitionJson.GetText(definition, "agent", "instructions") ?? string.Empty;
                 <InstructionSourceSize Value="@instructions" />
-                @if (_markdownWarnings.Count > 0)
+                @if (MarkdownWarnings.Count > 0)
                 {
                     <MudAlert Severity="Severity.Warning" Class="mt-2">
-                        @foreach (var warning in _markdownWarnings)
+                        @foreach (var warning in MarkdownWarnings)
                         {
                             <div>@warning</div>
                         }

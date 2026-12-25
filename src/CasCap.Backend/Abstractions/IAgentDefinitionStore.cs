@@ -7,8 +7,6 @@ public interface IAgentDefinitionStore
     public ValueTask<AgentDefinition?> GetAsync(string agentName, CancellationToken cancellationToken);
 
     /// <summary>Reads an immutable tenant version when the active pointer has moved.</summary>
-    public async ValueTask<AgentDefinition?> GetPinnedAsync(string agentName, string version, CancellationToken cancellationToken) =>
-        this is IAgentDefinitionAdministrationStore versions
-            ? (await versions.GetVersionAsync(agentName, version, cancellationToken))?.Definition
-            : null;
+    public ValueTask<AgentDefinition?> GetPinnedAsync(string agentName, string version, CancellationToken cancellationToken) =>
+        ValueTask.FromResult<AgentDefinition?>(null);
 }

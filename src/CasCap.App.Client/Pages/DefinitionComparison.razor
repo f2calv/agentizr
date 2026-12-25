@@ -16,28 +16,28 @@ else
         <MudLink Href="@VersionPath(Left)">Original: @Left</MudLink>
         <MudLink Href="@VersionPath(Right)">Revised: @Right</MudLink>
     </div>
-    @if (_unavailable is not null)
+    @if (UnavailableVersion is not null)
     {
-        <MudAlert Severity="Severity.Warning">Version @_unavailable is unavailable.</MudAlert>
-        @if (_failure is { IsSuccess: false } failure)
+        <MudAlert Severity="Severity.Warning">Version @UnavailableVersion is unavailable.</MudAlert>
+        @if (LoadFailure is { IsSuccess: false } failure)
         {
             <PageState Status="failure.Status" Errors="failure.Errors" OnRetry="LoadAsync" />
         }
     }
-    else if (_rows is null)
+    else if (Rows is null)
     {
         <MudProgressLinear Indeterminate="true" aria-label="Loading versions" />
     }
     else
     {
-        @if (_rows.All(row => row.Left.HasValue && row.Right.HasValue))
+        @if (Rows.All(row => row.Left.HasValue && row.Right.HasValue))
         {
-            <p>No changes.@(_rows.Count == 0 ? " Both sources are empty." : "")</p>
+            <p>No changes.@(Rows.Count == 0 ? " Both sources are empty." : "")</p>
         }
         <table aria-label="Instruction source differences">
             <thead><tr><th scope="col">@Left</th><th scope="col">@Right</th></tr></thead>
             <tbody>
-                @foreach (var row in _rows)
+                @foreach (var row in Rows)
                 {
                     <tr @key="row">
                         <td class="@(row.Right is null ? "removed" : null)">

@@ -6,9 +6,9 @@ namespace CasCap.Client.Pages;
 public partial class DefinitionComparison(AdministrationApiClient apiClient) : CancellableComponentBase
 {
     private (string App, string Agent, string? Left, string? Right)? _loaded;
-    private ApiResult<AgentDefinitionSnapshotResponse>? _failure;
-    private string? _unavailable;
-    private IReadOnlyList<InstructionVersionDiff.Row>? _rows;
+    private ApiResult<AgentDefinitionSnapshotResponse>? LoadFailure { get; set; }
+    private string? UnavailableVersion { get; set; }
+    private IReadOnlyList<InstructionVersionDiff.Row>? Rows { get; set; }
 
     /// <summary>Application selected by the route.</summary>
     [Parameter]
@@ -46,9 +46,9 @@ public partial class DefinitionComparison(AdministrationApiClient apiClient) : C
     private Task LoadAsync() => RunAsync(async token =>
     {
         _loaded = (AppId, AgentName, Left, Right);
-        _rows = null;
-        _failure = null;
-        _unavailable = null;
+        Rows = null;
+        LoadFailure = null;
+        UnavailableVersion = null;
         if (string.IsNullOrWhiteSpace(Left) || string.IsNullOrWhiteSpace(Right))
             return;
 
@@ -57,7 +57,7 @@ public partial class DefinitionComparison(AdministrationApiClient apiClient) : C
             return;
         var right = await ReadAsync(Right, token);
         if (right is not null)
-            _rows = InstructionVersionDiff.Compare(left, right);
+            Rows = InstructionVersionDiff.Compare(left, right);
     }, renew: true);
 
     private async Task<string?> ReadAsync(string version, CancellationToken token)
@@ -68,8 +68,8 @@ public partial class DefinitionComparison(AdministrationApiClient apiClient) : C
             && snapshot.AgentName == AgentName)
             return DefinitionJson.GetText(snapshot.Definition, "agent", "instructions") ?? string.Empty;
 
-        _unavailable = version;
-        _failure = result;
+        UnavailableVersion = version;
+        LoadFailure = result;
         return null;
     }
 }

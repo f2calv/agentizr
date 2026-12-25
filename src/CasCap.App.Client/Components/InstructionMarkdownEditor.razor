@@ -3,15 +3,15 @@
 <div class="instruction-editor">
     <InstructionSourceSize Value="@Value" />
     <div role="group" aria-label="Instruction view">
-        <MudButton aria-pressed="@(_preview ? "false" : "true")" Variant="@(_preview ? Variant.Text : Variant.Outlined)"
+        <MudButton aria-pressed="@(ShowPreviewMode ? "false" : "true")" Variant="@(ShowPreviewMode ? Variant.Text : Variant.Outlined)"
                    Tag="@("instruction-source")" OnClick="ShowSource">Source</MudButton>
-        <MudButton aria-pressed="@(_preview ? "true" : "false")" Variant="@(_preview ? Variant.Outlined : Variant.Text)"
+        <MudButton aria-pressed="@(ShowPreviewMode ? "true" : "false")" Variant="@(ShowPreviewMode ? Variant.Outlined : Variant.Text)"
                    Tag="@("instruction-preview")" OnClick="ShowPreview">Markdown Preview</MudButton>
     </div>
-    <div @ref="_container" hidden="@_preview">
+    <div @ref="_container" hidden="@ShowPreviewMode">
         <BlazorMarkdownEditor.MarkdownEditor Value="@Value" ValueChanged="ValueChanged" ValueExpression="ValueExpression" Rows="20" />
     </div>
-    @if (_preview)
+    @if (ShowPreviewMode)
     {
         <InstructionMarkdownPreview Value="@Value" />
     }
