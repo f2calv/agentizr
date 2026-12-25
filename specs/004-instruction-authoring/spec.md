@@ -73,8 +73,10 @@ publication. Callers can adapt one definition to different lessons without copyi
   evaluation and realtime setup. Use declared defaults on omission. Reject missing required,
   invalid or unknown inputs with actionable errors before provider or tool activity.
 - **FR-004**: Leave explicit user prompts and definitions without declarations literal. Isolate untrusted
-  values by tenant and session; never let them select tools, permissions, providers or lifecycle
-  rules. Exclude source and values from URLs. Never persist or log raw argument values or resolved
+  values by tenant and session. Substitute only in instructions and default prompts. Text may
+  influence model requests but grants no authority. Determine allowed tools, permissions, providers
+  and lifecycle rules independently from trusted server policy. Authorize every tool call against
+  that policy before dispatch. Exclude source and values from URLs. Never persist or log raw argument values or resolved
   instructions or prompts.
 - **FR-005**: In parameterized text, `{{Language}}` references a case-sensitive name (ASCII letter,
   then letters, digits or underscores). `\{{` emits literal `{{`, including in code examples.

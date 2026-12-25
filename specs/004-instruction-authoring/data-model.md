@@ -11,7 +11,7 @@ schema-versioned definition snapshot. `AgentConfig` is the canonical agent entit
 | `description` | String | Author-provided description for authorized callers. |
 | `required` | Boolean | Missing value is rejected unless a default exists or the argument is optional. |
 | `defaultValue` | Nullable string | If present, must satisfy the same value validation and allowed-choice rules as a supplied value. |
-| `choices` | String array | Non-empty and unique when free text is disabled; supplied values and defaults must match a listed value unless free text is explicitly allowed. |
+| `choices` | String array | Entries are unique, nonblank, single-line strings of at most 256 Unicode code points, even with free text enabled. Without free text, require at least one entry and a listed value for every supplied value or default. |
 | `allowFreeText` | Boolean | When false, non-empty choice lists constrain accepted values. |
 
 The optional `instructionArgumentDefinitions` collection belongs to the immutable agent definition
@@ -46,6 +46,11 @@ Ephemeral request data containing the canonical argument-name/value map after de
 and supplied overrides have been resolved. It is never logged, placed in a URL, returned as a map,
 or persisted. Preview responses may contain the resolved prompt and instructions for the authorized
 caller.
+
+The resolver produces text, not a modified execution configuration. Build the execution policy
+from the authorized definition and server context, never from bindings, rendered text or model
+output. Check each requested tool against that policy before invocation, including in realtime;
+deny unauthorized requests without invoking the tool.
 
 ## DurableSessionPayload
 
