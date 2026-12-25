@@ -16,6 +16,9 @@ public sealed record AgentDefinition : IValidatableObject
     /// <summary>Gets the configured agent.</summary>
     public required AgentConfig Agent { get; init; }
 
+    /// <summary>Retains source provenance for inline-only experiments after configuration materialization.</summary>
+    internal bool HasExternalInstructions { get; init; }
+
     /// <summary>Gets the provider configuration without credentials.</summary>
     public required ProviderConfig Provider { get; init; }
 

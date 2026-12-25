@@ -110,7 +110,8 @@ internal sealed partial class EvaluationComparisonPlanner
         if (reference is null)
             return null;
         if (request.Factor.Kind == ExperimentFactor.Instructions
-            && (!string.IsNullOrWhiteSpace(reference.Definition.Agent.InstructionsSource)
+            && (reference.Definition.HasExternalInstructions
+                || !string.IsNullOrWhiteSpace(reference.Definition.Agent.InstructionsSource)
                 || request.Alternatives.Any(a => a.Value.GetString() == reference.Definition.Agent.Instructions)))
             throw new ValidationException("Select an inline reference and distinct draft instructions.");
         var snapshots = new List<AgentDefinitionSnapshotItem> { reference };

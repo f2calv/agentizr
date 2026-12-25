@@ -1,3 +1,4 @@
+using CasCap.AgentRuntime.Execution.Extensions;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 
@@ -27,6 +28,55 @@ public sealed class InstructionArgumentResolverTests
                 InstructionArgumentDefinitions = declarations,
             },
         };
+
+    [Theory]
+    [InlineData(true, "Teach French")]
+    [InlineData(false, "Teach {{Language}}")]
+    public async Task ConfigurationSource_PreviewAndExecution(bool parameterized, string expected)
+    {
+        // PR #67: the runtime must not reload the unrendered source over the bound instructions.
+        var token = TestContext.Current.CancellationToken;
+        var path = Path.GetFullPath(Path.GetRandomFileName());
+        var agent = AgentDefinitionTestData.CreateAgent() with
+        {
+            InstructionsSource = path,
+            Instructions = "Ignored inline text",
+            InstructionArgumentDefinitions = parameterized ? [Language] : [],
+        };
+        var tenant = new TenantAgentConfig
+        {
+            Agents = { [agent.Name] = agent },
+            Providers = { [agent.Provider] = AgentDefinitionTestData.CreateProvider() },
+        };
+        var runtime = new AgentRuntimeConfig();
+        runtime.Tenants.Add(runtime.DefaultTenantId, tenant);
+        var options = Options.Create(runtime);
+        var store = new ConfigurationAgentDefinitionStore(options, new ConfiguredTenantContext(options));
+        AgentDefinitionSnapshotItem? snapshot;
+        AgentDefinition? definition;
+        try
+        {
+            await File.WriteAllTextAsync(path, "Teach {{Language}}", token);
+            snapshot = await store.GetVersionAsync(agent.Name, tenant.DefinitionVersion, token);
+            definition = await store.GetAsync(agent.Name, token);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        Assert.NotNull(snapshot);
+        Assert.NotNull(definition);
+        Assert.True(snapshot.Definition.HasExternalInstructions);
+        Assert.Null(definition.Agent.InstructionsSource);
+        Assert.Equal(path, agent.InstructionsSource);
+        var arguments = parameterized ? new Dictionary<string, string> { ["Language"] = "French" } : null;
+        var preview = InstructionArgumentResolver.Resolve(snapshot.Definition, arguments);
+        var execution = InstructionArgumentResolver.Resolve(definition, arguments);
+        Assert.Equal(expected, preview.Instructions);
+        Assert.Equal(preview.Instructions,
+            AgentExtensions.ResolveInstructions(definition.Agent with { Instructions = execution.Instructions }));
+    }
 
     [Fact]
     public void Resolve_DefaultsOverridesAndExplicitPrompt()
