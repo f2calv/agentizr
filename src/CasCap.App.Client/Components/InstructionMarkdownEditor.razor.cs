@@ -13,6 +13,9 @@ public partial class InstructionMarkdownEditor(
     private IJSObjectReference? _module;
     private IJSObjectReference? _observer;
     private bool _labelFailed;
+    private bool _reviewing;
+    private string _source = string.Empty;
+    private string _proposal = string.Empty;
 
     /// <summary>Gets or sets the Markdown source.</summary>
     [Parameter]
@@ -25,6 +28,28 @@ public partial class InstructionMarkdownEditor(
     /// <summary>Gets or sets the expression used for form validation.</summary>
     [Parameter]
     public Expression<Func<string>>? ValueExpression { get; set; }
+
+    /// <inheritdoc/>
+    protected override void OnParametersSet()
+    {
+        if (_source == Value)
+            return;
+        _source = Value;
+        _proposal = InstructionMarkdownWarnings.FixSpacing(Value);
+        _reviewing = false;
+    }
+
+    private void ReviewSpacing() => _reviewing = true;
+
+    private void CancelReview() => _reviewing = false;
+
+    private Task AcceptSpacingAsync()
+    {
+        if (!_reviewing || Value != _source)
+            return Task.CompletedTask;
+        _reviewing = false;
+        return ValueChanged.InvokeAsync(_proposal);
+    }
 
     /// <inheritdoc/>
     protected override async Task OnAfterRenderAsync(bool firstRender)

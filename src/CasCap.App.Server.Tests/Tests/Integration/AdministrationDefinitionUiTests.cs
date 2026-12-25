@@ -58,6 +58,33 @@ public sealed class AdministrationDefinitionUiTests
         Assert.DoesNotContain("Old rule", html, StringComparison.Ordinal);
         Assert.DoesNotContain(handler.Requests, request => request.EndsWith("/active", StringComparison.Ordinal));
     }
+
+    private static Task ClickAsync(IReadOnlyList<IComponent> controls, string tag) =>
+        controls.OfType<MudButton>().Last(button => Equals(button.Tag, tag)).OnClick.InvokeAsync(new());
+
+    [Fact]
+    public async Task Editor_ReviewSpacing()
+    {
+        const string heading = "## Voice lesson lifecycle";
+        const string rule = "Lesson rules take precedence over general guidance.";
+        const string notice = "A notice appears when the lesson ends.";
+        const string before = heading + "\n" + rule + "\n" + notice;
+        using var handler = new DefinitionHandler("v1");
+        await RenderAsync<DefinitionEditor>(handler, AgentParameters(), "?from=v1", async (root, controls) =>
+        {
+            var editor = Assert.Single(controls.OfType<InstructionMarkdownEditor>());
+            await editor.ValueChanged.InvokeAsync(before);
+            await ClickAsync(controls, "review-spacing");
+            Assert.Contains("spacing-after", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Equal(before, editor.Value);
+            await ClickAsync(controls, "accept-spacing");
+            Assert.Equal(heading + "\n\n" + rule + "\n" + notice, editor.Value);
+            await editor.ValueChanged.InvokeAsync(editor.Value.Replace("\nA notice", "\n\nA notice", StringComparison.Ordinal));
+            Assert.Equal(heading + "\n\n" + rule + "\n\n" + notice, editor.Value);
+            Assert.Null(handler.PublishedInstructions);
+        });
+    }
+
     [Theory]
     [InlineData("v1", "v2", "Activate v2", "Deactivate v1")]
     [InlineData("v1", "v1", "Deactivate v1", "Activate v1")]

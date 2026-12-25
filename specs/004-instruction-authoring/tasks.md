@@ -57,15 +57,15 @@ No foundational tasks: the existing administration, definition, runtime and sess
 
 ### Tests for User Story 2
 
-- [ ] T006 [P] [US2] Extend Markdown warning tests for MD022 locations, heading levels, fenced-code exclusions and safe-fix output in `src/CasCap.App.Server.Tests/Tests/Unit/InstructionMarkdownWarningsTests.cs`.
+- [X] T006 [P] [US2] Extend Markdown warning tests for MD022 locations, heading levels, fenced-code exclusions and safe-fix output in `src/CasCap.App.Server.Tests/Tests/Unit/InstructionMarkdownWarningsTests.cs`.
   Use the exact AC2 before fixture. Assert the heading fix inserts only the first blank line and
   does not infer a paragraph boundary between consecutive prose lines.
 
 ### Implementation for User Story 2
 
-- [ ] T007 [US2] Extend `InstructionMarkdownWarnings` to report parser-derived MD022 locations and propose only blank-line insertions around recognized headings in `src/CasCap.App.Client/Models/InstructionMarkdownWarnings.cs`.
-- [ ] T008 [US2] Add a before/after review and explicit accept action for safe spacing fixes without changing source on load or save in `src/CasCap.App.Client/Components/InstructionMarkdownEditor.razor` and `src/CasCap.App.Client/Components/InstructionMarkdownEditor.razor.cs`.
-- [ ] T009 [US2] Extend editor UI tests for the separate-paragraph precedence example, lifecycle notice, reviewed fix acceptance and preservation of Markdown structures in `src/CasCap.App.Server.Tests/Tests/Integration/AdministrationDefinitionUiTests.cs`.
+- [X] T007 [US2] Extend `InstructionMarkdownWarnings` to report parser-derived MD022 locations and propose only blank-line insertions around recognized headings in `src/CasCap.App.Client/Models/InstructionMarkdownWarnings.cs`.
+- [X] T008 [US2] Add a before/after review and explicit accept action for safe spacing fixes without changing source on load or save in `src/CasCap.App.Client/Components/InstructionMarkdownEditor.razor` and `src/CasCap.App.Client/Components/InstructionMarkdownEditor.razor.cs`.
+- [X] T009 [US2] Extend editor UI tests for the separate-paragraph precedence example, lifecycle notice, reviewed fix acceptance and preservation of Markdown structures in `src/CasCap.App.Server.Tests/Tests/Integration/AdministrationDefinitionUiTests.cs`.
   Start from AC2's exact before fixture, accept the heading fix and insert the paragraph break.
   Compare with the exact after fixture and verify only the two blank lines changed.
 
