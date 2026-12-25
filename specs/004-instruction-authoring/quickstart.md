@@ -16,6 +16,7 @@ From the repository root, run the focused tests with Key Vault disabled for the 
 ```sh
 AppConfig__KeyVaultName=skip dotnet test --project src/CasCap.App.Server.Tests/CasCap.App.Server.Tests.csproj --configuration Debug --filter-method \
   'CasCap.Tests.Unit.Instruction*' 'CasCap.Tests.Integration.AdministrationDefinitionUiTests.*' \
+  'CasCap.IntegrationTests.EndpointSmokeTests.ApplicationApi_*' \
   'CasCap.IntegrationTests.AgentDefinitionAdministrationProtocolTests.InstructionPreview_*' \
   'CasCap.IntegrationTests.AgentDefinitionAdministrationProtocolTests.PreviewDraft_*' \
   'CasCap.IntegrationTests.AgentDefinitionAdministrationProtocolTests.DefinitionLifecycle_PreservesMetadataFiltersAndAllowsExplicitRemoval' \
@@ -25,12 +26,14 @@ AppConfig__KeyVaultName=skip dotnet test --project src/CasCap.App.Server.Tests/C
 dotnet test --project src/CasCap.Backend.Tests/CasCap.Backend.Tests.csproj --configuration Debug --filter-class \
   CasCap.Tests.Unit.InstructionArgumentResolverTests CasCap.Tests.Unit.InstructionBindingContinuityTests \
   CasCap.Tests.Unit.AgentExecutionCoordinatorTests CasCap.Tests.Unit.RealtimeCallTests \
+  CasCap.Tests.Unit.CommonAgentExecutorTests \
   CasCap.Tests.Unit.AgentDefinitionEvaluatorTests CasCap.Tests.Unit.EvaluationReplayTests \
   CasCap.Tests.Unit.EvaluationExperimentPlannerTests CasCap.Tests.Unit.TenantStateIsolationTests
 ```
 
 The backend checks use in-memory SQLite for run history. For the optional keyboard check, use
-Node with `playwright-core` available to `require` and its matching Chromium installed. The
+Node with `playwright-core` available to `require` and its matching Chromium installed. Set
+`AGENTIZR_NODE_PATH` to the absolute path of the trusted Node executable. The
 test serves the actual WebAssembly UI on loopback with a synthetic API and blocks external requests.
 
 ```sh
@@ -70,7 +73,7 @@ These scenarios map to [the HTTP contract](contracts/instruction-authoring-v1.op
 
 ## Local evidence for #56
 
-Debug validation: 135 backend and 111 server/client cases (including Chromium) passed with no skips. These are
+Debug validation: 146 backend and 113 server/client cases (including Chromium) passed with no skips. These are
 offline results, not evidence of live teaching quality or a deployed system.
 
 | Criteria | Observed evidence | Outstanding checks |

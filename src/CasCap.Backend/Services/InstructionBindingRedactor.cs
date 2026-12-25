@@ -1,16 +1,32 @@
 namespace CasCap.Services;
 
 /// <summary>Removes echoes of transient values and rendered text before conversation retention.</summary>
-internal sealed class InstructionBindingRedactor(ResolvedInstructionBindings resolved)
+internal sealed class InstructionBindingRedactor
 {
-    private readonly string[] _sensitive = resolved.Values.Values.Append(resolved.Instructions).Append(resolved.Prompt)
-        .Where(value => !string.IsNullOrEmpty(value)).Distinct(StringComparer.Ordinal).OrderByDescending(value => value.Length).ToArray();
+    private readonly Lock _gate = new();
+    private readonly AgentRunHistoryService? _history;
+    private volatile string[] _sensitive = [];
 
-    /// <summary>Applies the same exclusions to opt-in debugging history.</summary>
-    internal void ProtectHistory(AgentRunHistoryService history)
+    internal InstructionBindingRedactor(ResolvedInstructionBindings resolved, AgentRunHistoryService? history = null)
     {
-        foreach (var value in _sensitive)
-            history.ExcludeSecret(value);
+        _history = history;
+        Include(resolved);
+    }
+
+    internal bool HasExclusions => _sensitive.Length != 0;
+
+    /// <summary>Parallel delegates share the owning turn's retention filters, not its bindings.</summary>
+    internal void Include(ResolvedInstructionBindings resolved)
+    {
+        if (resolved.Values.Count == 0)
+            return;
+        var values = resolved.Values.Values.Append(resolved.Instructions).Append(resolved.Prompt)
+            .Where(value => !string.IsNullOrEmpty(value)).ToArray();
+        if (_history is not null)
+            foreach (var value in values)
+                _history.ExcludeBinding(value);
+        lock (_gate)
+            _sensitive = _sensitive.Union(values, StringComparer.Ordinal).OrderByDescending(value => value.Length).ToArray();
     }
 
     /// <summary>Removes literal, case-sensitive matches from a retained message or tool payload.</summary>

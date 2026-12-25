@@ -18,25 +18,60 @@ internal sealed class CommonAgentSessionCodec(
     internal static string ProtectContent(string json, InstructionBindingRedactor redactor)
     {
         var state = JsonNode.Parse(json);
-        Visit(state, false);
+        Visit(state);
         return state?.ToJsonString() ?? json;
 
-        void Visit(JsonNode? node, bool content)
+        void Visit(JsonNode? node)
         {
             switch (node)
             {
                 case JsonObject obj:
                     foreach (var (key, child) in obj.ToArray())
-                        Visit(child, content || key.ToLowerInvariant() is "text" or "instructions" or "prompt" or "arguments" or "result");
+                        if (key.ToLowerInvariant() is "text" or "instructions" or "prompt" or "arguments" or "result")
+                            RedactPayload(child, redactor.Redact);
+                        else
+                            Visit(child);
                     break;
                 case JsonArray array:
                     for (var index = 0; index < array.Count; index++)
-                        Visit(array[index], content);
-                    break;
-                case JsonValue value when content && value.TryGetValue<string>(out var text):
-                    value.ReplaceWith(redactor.Redact(text));
+                        Visit(array[index]);
                     break;
             }
+        }
+    }
+
+    /// <summary>Scrubs untrusted tool data without rewriting the surrounding session or activity schema.</summary>
+    internal static void RedactPayload(JsonNode? node, Func<string, string> redact)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var (key, child) in obj.ToArray())
+                {
+                    var name = redact(key);
+                    if (name != key)
+                    {
+                        // Keep every entry, including a pre-existing literal omission marker.
+                        while (obj.ContainsKey(name))
+                            name += "_";
+                        obj.Remove(key);
+                        obj.Add(name, child);
+                    }
+                    RedactPayload(child, redact);
+                }
+                break;
+            case JsonArray array:
+                for (var index = 0; index < array.Count; index++)
+                    RedactPayload(array[index], redact);
+                break;
+            case JsonValue value when value.TryGetValue<string>(out var text):
+                value.ReplaceWith(redact(text));
+                break;
+            case JsonValue value:
+                var literal = value.ToJsonString();
+                if (redact(literal) != literal)
+                    value.ReplaceWith("[omitted]");
+                break;
         }
     }
 

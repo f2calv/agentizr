@@ -421,6 +421,7 @@ internal sealed class CommonAgentExecutor(
         {
             if (parentScope.Depth >= MaximumDelegationDepth)
                 throw new InvalidOperationException($"Agent delegation cannot exceed {MaximumDelegationDepth} levels.");
+            request.RetentionFilter?.Include(resolved);
             var childScope = parentScope.ForSubAgent();
             PublishEvent(request, events, new AgentExecutionEvent
             {
@@ -444,6 +445,7 @@ internal sealed class CommonAgentExecutor(
                         SessionId = $"delegation-{Guid.NewGuid():N}",
                         Input = task,
                         BypassSession = true,
+                        RetentionFilter = request.RetentionFilter,
                     },
                     new AgentOverrideState { SessionEnabled = false },
                     null,

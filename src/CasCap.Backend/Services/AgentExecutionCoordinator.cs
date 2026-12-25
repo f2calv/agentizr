@@ -41,7 +41,8 @@ public sealed class AgentExecutionCoordinator(
             }
 
             var resolved = InstructionArgumentResolver.Resolve(definition, request.InstructionArguments);
-            request = request with { InstructionArguments = null };
+            var redactor = new InstructionBindingRedactor(resolved, historySvc);
+            request = request with { InstructionArguments = null, RetentionFilter = redactor };
             var overrides = definition.Agent.Stateless
                 ? new AgentOverrideState { SessionEnabled = false }
                 : await overrideStore.GetAsync(
@@ -66,9 +67,6 @@ public sealed class AgentExecutionCoordinator(
             }
             var apiKey = await credentialStore.GetApiKeyAsync(definition.Agent.Provider, cancellationToken);
             historySvc?.ExcludeSecret(apiKey);
-            var redactor = resolved.Values.Count == 0 ? null : new InstructionBindingRedactor(resolved);
-            if (historySvc is not null)
-                redactor?.ProtectHistory(historySvc);
             if (!definition.Agent.Stateless && historySvc is not null)
                 runId = await historySvc.StartAsync(
                     request, definition, overrides.ModelName ?? definition.Provider.ModelName, cancellationToken);
@@ -91,8 +89,9 @@ public sealed class AgentExecutionCoordinator(
             AgentSessionInspection? sessionInspection = null;
             if (sessionEnabled && result.SessionStateJson is not null)
             {
-                var sessionState = redactor is null ? result.SessionStateJson
-                    : CommonAgentSessionCodec.ProtectContent(result.SessionStateJson, redactor);
+                var sessionState = redactor.HasExclusions
+                    ? CommonAgentSessionCodec.ProtectContent(result.SessionStateJson, redactor)
+                    : result.SessionStateJson;
                 await sessionStore.SetAsync(
                     request.AgentName,
                     definition.Version,

@@ -18,6 +18,8 @@ public sealed record AgentExecutionRequest
     /// <summary>Gets the transient instruction values, consumed before invoking the executor.</summary>
     public IReadOnlyDictionary<string, string>? InstructionArguments { get; init; }
 
+    internal InstructionBindingRedactor? RetentionFilter { get; init; }
+
     /// <summary>Gets optional binary input.</summary>
     public byte[]? BinaryContent { get; init; }
 

@@ -20,7 +20,16 @@ public sealed class AgentRunHistoryService(
         Converters = { new OmittedBinaryConverter() },
     };
     private readonly HashSet<string> _secrets = [with(comparer: StringComparer.Ordinal)];
+    private string[] _bindings = [];
     private readonly Lock _secretsLock = new();
+
+    /// <summary>Excludes transient instruction content without changing framework roles or identifiers.</summary>
+    internal void ExcludeBinding(string value)
+    {
+        lock (_secretsLock)
+            if (!_bindings.Contains(value, StringComparer.Ordinal))
+                _bindings = _bindings.Append(value).OrderByDescending(binding => binding.Length).ToArray();
+    }
 
     /// <summary>Adds an exact credential value to the redaction set without storing it.</summary>
     public void ExcludeSecret(string? secret)
@@ -143,7 +152,33 @@ public sealed class AgentRunHistoryService(
     {
         var node = JsonSerializer.SerializeToNode(value, _historyJsonOptions);
         Redact(node);
+        if (value is AgentRunActivity activity)
+            RedactActivityData(activity.Kind, node?["data"]);
+        else
+            CommonAgentSessionCodec.RedactPayload(node?["outputText"], RedactContent);
         return node?.ToJsonString() ?? "null";
+    }
+
+    private void RedactActivityData(string kind, JsonNode? data)
+    {
+        if (kind is not ("model-message" or "user-message") || data is not JsonObject message)
+        {
+            CommonAgentSessionCodec.RedactPayload(data, RedactContent);
+            return;
+        }
+
+        CommonAgentSessionCodec.RedactPayload(message["text"], RedactContent);
+        if (message["calls"] is JsonArray calls)
+            foreach (var call in calls)
+                CommonAgentSessionCodec.RedactPayload(call?["arguments"], RedactContent);
+    }
+
+    private string RedactContent(string text)
+    {
+        lock (_secretsLock)
+            foreach (var binding in _bindings)
+                text = text.Replace(binding, "[omitted]", StringComparison.Ordinal);
+        return RedactText(text);
     }
 
     private void Redact(JsonNode? node)

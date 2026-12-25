@@ -21,6 +21,71 @@ public sealed class InstructionBindingContinuityTests
         InstructionBindingKeys = new() { ["current"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) },
     };
 
+    // PR #67: tool keys and unquoted scalars can echo bindings in both retention paths.
+    [Fact]
+    public async Task Retention_StructuredToolContent()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        using var meters = new TestMeterFactory();
+        var (history, factory) = await CreateHistoryAsync(connection, meters, new StaticTenantContext(), token);
+        var definition = await new StaticDefinitionStore().GetAsync("assistant", token);
+        Assert.NotNull(definition);
+        var redactor = new InstructionBindingRedactor(new()
+        {
+            Instructions = "Teach French",
+            Prompt = "Start French",
+            Values = new Dictionary<string, string> { ["Language"] = "French", ["Code"] = "7319", ["Role"] = "assistant" },
+        }, history);
+        var payload = JsonSerializer.Deserialize<JsonElement>(
+            """{"French":7319,"7319":[7319,17],"[omitted]":"kept","nested":{"key-French":"French"}}""");
+        var raw = JsonSerializer.Serialize(new { role = "assistant", callId = "call-7319", arguments = payload, result = payload });
+        using var session = JsonDocument.Parse(CommonAgentSessionCodec.ProtectContent(raw, redactor));
+        var message = session.RootElement;
+        Assert.Equal("assistant", message.GetProperty("role").GetString());
+        Assert.Equal("call-7319", message.GetProperty("callId").GetString());
+        AssertPayload(message.GetProperty("arguments"));
+        AssertPayload(message.GetProperty("result"));
+
+        var id = Assert.IsType<Guid>(await history.StartAsync(
+            new() { AgentName = "assistant", SessionId = "one", Input = "hello" }, definition, "model", token));
+        await history.AppendAsync(id, new()
+        {
+            Kind = "model-message",
+            AgentName = "assistant",
+            Data = new { Role = "assistant", Calls = new[] { new { CallId = "call-7319", Arguments = payload } } },
+        }, token);
+        await history.AppendAsync(id, new()
+        {
+            Kind = "tool-completed",
+            AgentName = "assistant",
+            CallId = "call-7319",
+            Data = new { Result = payload, Password = "never retained" },
+        }, token);
+        await using var db = factory.CreateDbContext();
+        var activities = await db.AgentRunActivities.OrderBy(item => item.Id).Select(item => item.ActivityJson).ToListAsync(token);
+        using var model = JsonDocument.Parse(activities[1]);
+        var data = model.RootElement.GetProperty("data");
+        Assert.Equal("assistant", data.GetProperty("role").GetString());
+        var call = Assert.Single(data.GetProperty("calls").EnumerateArray());
+        Assert.Equal("call-7319", call.GetProperty("callId").GetString());
+        AssertPayload(call.GetProperty("arguments"));
+        using var tool = JsonDocument.Parse(activities[2]);
+        Assert.Equal("call-7319", tool.RootElement.GetProperty("callId").GetString());
+        Assert.DoesNotContain("never retained", activities[2], StringComparison.Ordinal);
+        AssertPayload(tool.RootElement.GetProperty("data").GetProperty("result"));
+
+        static void AssertPayload(JsonElement item)
+        {
+            Assert.DoesNotContain("French", item.GetRawText(), StringComparison.Ordinal);
+            Assert.DoesNotContain("7319", item.GetRawText(), StringComparison.Ordinal);
+            Assert.Equal("kept", item.GetProperty("[omitted]").GetString());
+            Assert.Equal(4, item.EnumerateObject().Select(property => property.Name).Distinct().Count());
+            var array = Assert.Single(item.EnumerateObject(), property => property.Value.ValueKind == JsonValueKind.Array).Value;
+            Assert.Equal(17, array[1].GetInt32());
+        }
+    }
+
     [Fact]
     public async Task Retention_FrameworkToolRoundTrip()
     {
@@ -48,14 +113,9 @@ public sealed class InstructionBindingContinuityTests
         Assert.Contains("Teach French", raw, StringComparison.Ordinal);
         Assert.NotEmpty(logger.Entries);
         await using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync(token);
-        var factory = new PostgresAgentDefinitionStoreTests.TestDbContextFactory(
-            new DbContextOptionsBuilder<AgentRuntimeDbContext>().UseSqlite(connection).Options);
-        await using var db = factory.CreateDbContext();
-        await db.Database.EnsureCreatedAsync(token);
         using var meters = new TestMeterFactory();
-        var history = new AgentRunHistoryService(Options.Create(_config with { ConversationHistoryEnabled = true }),
-            TimeProvider.System, factory, tenant, new AgentRuntimeMetrics(Options.Create(new AppConfig()), meters));
+        var (history, factory) = await CreateHistoryAsync(connection, meters, tenant, token);
+        await using var db = factory.CreateDbContext();
         var executor = new RecordingExecutor(new() { OutputText = result.OutputText, SessionStateJson = raw });
         var coordinator = CreateCoordinator(sessions, new(), executor, config: _config, definitions: definitions, history: history);
         var request = new AgentExecutionRequest { AgentName = "assistant", SessionId = "one", Input = "Start French", InstructionArguments = values };
@@ -77,6 +137,19 @@ public sealed class InstructionBindingContinuityTests
         Assert.True(resumed.TryGetInMemoryChatHistory(out var messages));
         Assert.Contains(messages, message => message.Text == "keep this");
         Assert.Single(messages.SelectMany(message => message.Contents).OfType<FunctionResultContent>());
+    }
+
+    private async Task<(AgentRunHistoryService History, PostgresAgentDefinitionStoreTests.TestDbContextFactory Factory)> CreateHistoryAsync(
+        SqliteConnection connection, TestMeterFactory meters, StaticTenantContext tenant, CancellationToken token)
+    {
+        await connection.OpenAsync(token);
+        var factory = new PostgresAgentDefinitionStoreTests.TestDbContextFactory(
+            new DbContextOptionsBuilder<AgentRuntimeDbContext>().UseSqlite(connection).Options);
+        await using var db = factory.CreateDbContext();
+        await db.Database.EnsureCreatedAsync(token);
+        var history = new AgentRunHistoryService(Options.Create(_config with { ConversationHistoryEnabled = true }),
+            TimeProvider.System, factory, tenant, new AgentRuntimeMetrics(Options.Create(new AppConfig()), meters));
+        return (history, factory);
     }
 
     [Fact]
