@@ -1,6 +1,7 @@
 @implements IAsyncDisposable
 
 <div class="instruction-editor">
+    <InstructionSourceSize Value="@Value" />
     <div role="group" aria-label="Instruction view">
         <MudButton aria-pressed="@(_preview ? "false" : "true")" Variant="@(_preview ? Variant.Text : Variant.Outlined)"
                    Tag="@("instruction-source")" OnClick="ShowSource">Source</MudButton>

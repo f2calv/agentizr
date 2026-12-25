@@ -93,10 +93,13 @@ public sealed class AdministrationDefinitionUiTests
         {
             var editor = Assert.Single(controls.OfType<InstructionMarkdownEditor>());
             await editor.ValueChanged.InvokeAsync("");
+            Assert.Contains("Instruction source: 0 Unicode", root.ToHtmlString(), StringComparison.Ordinal);
             const string source = "# {{Name}}\n\U0001F600";
             await editor.ValueChanged.InvokeAsync(source);
             await ClickAsync(controls, "instruction-preview");
             var html = root.ToHtmlString();
+            Assert.Contains("Instruction source: 12 Unicode", html, StringComparison.Ordinal);
+            Assert.Contains("Token estimate: unavailable", html, StringComparison.Ordinal);
             Assert.Contains("MD022", html, StringComparison.Ordinal);
             Assert.Contains("{{Name}}", html, StringComparison.Ordinal);
             await ClickAsync(controls, "instruction-source");

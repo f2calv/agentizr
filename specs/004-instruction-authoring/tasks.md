@@ -106,12 +106,12 @@ No foundational tasks: the existing administration, definition, runtime and sess
 
 ### Tests for User Story 4
 
-- [ ] T014 [P] [US4] Add code-point counting tests for empty text, BMP characters and supplementary Unicode characters in `src/CasCap.App.Server.Tests/Tests/Unit/InstructionSizeTests.cs`.
+- [X] T014 [P] [US4] Add code-point counting tests for empty text, BMP characters and supplementary Unicode characters in `src/CasCap.App.Server.Tests/Tests/Unit/InstructionSizeTests.cs`.
 
 ### Implementation for User Story 4
 
-- [ ] T015 [US4] Display the instruction-source Unicode code-point count adjacent to the source editor and selected-version view, updating on edits/version changes but not Markdown Preview toggles; keep token estimates unavailable unless an exact estimator and basis exist, in `src/CasCap.App.Client/Pages/DefinitionEditor.razor`, `src/CasCap.App.Client/Pages/DefinitionEditor.razor.cs`, `src/CasCap.App.Client/Pages/AgentDetails.razor` and `src/CasCap.App.Client/Pages/AgentDetails.razor.cs`.
-- [ ] T016 [US4] Test source-size updates, zero for empty text, Markdown Preview stability and the distinction between source size, full context and billed usage in `src/CasCap.App.Server.Tests/Tests/Integration/AdministrationDefinitionUiTests.cs`.
+- [X] T015 [US4] Display the instruction-source Unicode code-point count adjacent to the source editor and selected-version view, updating on edits/version changes but not Markdown Preview toggles; keep token estimates unavailable unless an exact estimator and basis exist, in `src/CasCap.App.Client/Pages/DefinitionEditor.razor`, `src/CasCap.App.Client/Pages/DefinitionEditor.razor.cs`, `src/CasCap.App.Client/Pages/AgentDetails.razor` and `src/CasCap.App.Client/Pages/AgentDetails.razor.cs`.
+- [X] T016 [US4] Test source-size updates, zero for empty text, Markdown Preview stability and the distinction between source size, full context and billed usage in `src/CasCap.App.Server.Tests/Tests/Integration/AdministrationDefinitionUiTests.cs`.
   Explain that the source count is a Unicode code-point count and that a token estimate names its exact
   tokenizer/basis or is shown unavailable rather than implying full context or billed usage.
 
