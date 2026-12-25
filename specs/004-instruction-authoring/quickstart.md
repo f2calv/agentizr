@@ -70,7 +70,7 @@ These scenarios map to [the HTTP contract](contracts/instruction-authoring-v1.op
 
 ## Local evidence for #56
 
-Debug validation: 133 backend and 111 server/client cases (including Chromium) passed with no skips. These are
+Debug validation: 135 backend and 111 server/client cases (including Chromium) passed with no skips. These are
 offline results, not evidence of live teaching quality or a deployed system.
 
 | Criteria | Observed evidence | Outstanding checks |
@@ -79,7 +79,7 @@ offline results, not evidence of live teaching quality or a deployed system.
 | AC2, FR-002 | `InstructionMarkdownWarningsTests` and `Editor_ReviewSpacing` passed. Preview protocol tests left publication and activation unchanged. | None for the synthetic spacing fixture. |
 | AC3, AC4 | Out-of-order version reads, Unicode counts, separate resolved counts and keyboard preview toggles preserving unsaved text passed. | No manual styling review. |
 | AC5, FR-003, FR-005, FR-006 | Resolver, draft, run/stream, two-revision comparison preflight, replay and realtime configuration passed with synthetic values. | Live inference was not exercised. |
-| FR-004 | Tool policy, captured logs, SQLite history and framework tool-message retention checks passed. | No live telemetry or production storage audit. |
+| FR-004 | Free text did not expand tool access in scripted text, evaluation or realtime calls. Captured logs, SQLite history and framework tool-message retention checks passed. | No live telemetry or production storage audit. |
 | AC6, FR-007 | Original defaults survived activation; reset selected new defaults. Retired keys blocked snapshot replacement. | PostgreSQL replica test not run. |
 | SC-001 | Unverified: no unassisted maintainer timing recorded. | Complete the exercise below. |
 | SC-002 | `ExecuteAsync_TenOverlappingLessonPairs` verified both texts for all 20 overlapping calls with zero crossovers. | None for the offline criterion. |

@@ -178,18 +178,25 @@ public sealed class AdministrationDefinitionUiTests
     [Fact]
     public async Task Details_PreviewPreservesSelection()
     {
-        using var handler = new DefinitionHandler("v3") { Scenario = "compare" };
-        await RenderAsync<AgentDetails>(handler, AgentParameters(), "?version=v2", async (root, controls) =>
+        using var handler = new DefinitionHandler("v3") { Scenario = "compare", OriginalInstructions = "# Heading\nText" };
+        await RenderAsync<SelectableDetails>(handler, AgentParameters(), "?version=v1", async (root, controls) =>
         {
+            Assert.Contains("MD022", root.ToHtmlString(), StringComparison.Ordinal);
             var requests = handler.Requests.Count;
             await ClickAsync(controls, "instruction-preview");
             var html = root.ToHtmlString();
             Assert.Contains("instruction-preview", html, StringComparison.Ordinal);
-            Assert.Contains("Version v2", html, StringComparison.Ordinal);
-            Assert.Contains("New rule", html, StringComparison.Ordinal);
+            Assert.Contains("Version v1", html, StringComparison.Ordinal);
+            Assert.Contains("<h1>Heading</h1>", html, StringComparison.Ordinal);
+            Assert.Contains("MD022", html, StringComparison.Ordinal);
             await ClickAsync(controls, "instruction-source");
             Assert.Contains("definition-text", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Contains("MD022", root.ToHtmlString(), StringComparison.Ordinal);
             Assert.Equal(requests, handler.Requests.Count);
+            await Assert.Single(controls.OfType<SelectableDetails>()).SelectAsync("v2");
+            Assert.Contains("New rule", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.DoesNotContain("MD022", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.All(handler.Requests, request => Assert.StartsWith("GET ", request, StringComparison.Ordinal));
         });
     }
 
@@ -573,6 +580,8 @@ public sealed class AdministrationDefinitionUiTests
 
         public Task? DelayOriginal { get; set; }
 
+        public string OriginalInstructions { get; init; } = "Old rule\nContext";
+
         public int HiddenSuggestionCount { get; init; }
 
         public HttpStatusCode? SuggestionFailure { get; init; }
@@ -722,7 +731,7 @@ public sealed class AdministrationDefinitionUiTests
             SchemaVersion = 1,
             Definition = Scenario == "compare" ? JsonSerializer.SerializeToElement(new
             {
-                agent = new { instructions = version == "v1" ? "Old rule\nContext" : "New rule\n\nContext" },
+                agent = new { instructions = version == "v1" ? OriginalInstructions : "New rule\n\nContext" },
                 provider = AgentDefinitionTestData.CreateProvider(),
             }) : Definition,
         };

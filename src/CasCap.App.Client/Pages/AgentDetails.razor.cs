@@ -22,6 +22,7 @@ public partial class AgentDetails(
     private ApiResult<IReadOnlyList<AgentDefinitionActivationResponse>>? _activations;
     private ApiResult<AgentDefinitionSnapshotResponse>? _active;
     private ApiResult<AgentDefinitionSnapshotResponse>? _selected;
+    private IReadOnlyList<string> _markdownWarnings = [];
     private ProviderCatalogueResponse? _catalogue;
     private bool _busy;
     private bool _preview;
@@ -154,6 +155,9 @@ public partial class AgentDetails(
             return;
         _selected = result.IsSuccess && (result.Value?.DefinitionVersion != version || result.Value.AgentName != AgentName)
             ? new(ApiStatus.NotFound) : result;
+        if (_selected.IsSuccess)
+            _markdownWarnings = InstructionMarkdownWarnings.Check(
+                DefinitionJson.GetText(_selected.Value!.Definition, "agent", "instructions") ?? string.Empty);
     }
 
     private async Task ActivateAsync(string version)

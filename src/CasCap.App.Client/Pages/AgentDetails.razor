@@ -200,6 +200,15 @@ else
                 <MudText Typo="Typo.h6" HtmlTag="h3" Class="mt-4">Instructions</MudText>
                 var instructions = DefinitionJson.GetText(definition, "agent", "instructions") ?? string.Empty;
                 <InstructionSourceSize Value="@instructions" />
+                @if (_markdownWarnings.Count > 0)
+                {
+                    <MudAlert Severity="Severity.Warning" Class="mt-2">
+                        @foreach (var warning in _markdownWarnings)
+                        {
+                            <div>@warning</div>
+                        }
+                    </MudAlert>
+                }
                 <div role="group" aria-label="Instruction view">
                     <MudButton Tag="@("instruction-source")" aria-pressed="@(_preview ? "false" : "true")" OnClick="() => _preview = false">Source</MudButton>
                     <MudButton Tag="@("instruction-preview")" aria-pressed="@(_preview ? "true" : "false")" OnClick="() => _preview = true">Markdown Preview</MudButton>
