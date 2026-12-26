@@ -3,6 +3,10 @@ namespace CasCap.AgentRuntime.Contracts.V1;
 /// <summary>Starts a brokered realtime voice call from a WebRTC SDP offer.</summary>
 public sealed record CreateRealtimeCallRequest
 {
+    /// <inheritdoc cref="InstructionPreviewRequest.InstructionArguments"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string>? InstructionArguments { get; init; }
+
     /// <summary>Gets the client's SDP offer.</summary>
     [Required, MinLength(1), MaxLength(65_536)]
     public required string SdpOffer { get; init; }

@@ -6,6 +6,10 @@ internal sealed class PostgresAgentSessionStore(
     ITenantContext tenantContext) : IAgentSessionStore
 {
     /// <inheritdoc/>
+    public ValueTask<string?> GetSessionVersionAsync(string agentName, string sessionId, CancellationToken cancellationToken) =>
+        stateStore.GetSessionVersionAsync(agentName, sessionId, cancellationToken);
+
+    /// <inheritdoc/>
     public ValueTask<string?> GetAsync(
         string agentName,
         string definitionVersion,
@@ -24,13 +28,11 @@ internal sealed class PostgresAgentSessionStore(
             agentName, sessionId, GetKey(agentName, definitionVersion, sessionId), sessionStateJson, cancellationToken);
 
     /// <inheritdoc/>
-    public ValueTask DeleteAsync(
+    public ValueTask<bool> DeleteAsync(
         string agentName,
-        string definitionVersion,
         string sessionId,
         CancellationToken cancellationToken)
-        => stateStore.WriteAsync<string>(
-            agentName, sessionId, GetKey(agentName, definitionVersion, sessionId), null, cancellationToken);
+        => stateStore.DeleteSessionAsync(agentName, sessionId, cancellationToken);
 
     /// <inheritdoc/>
     public ValueTask<string?> GetSnapshotAsync(

@@ -15,11 +15,16 @@ internal sealed class ConfigurationAgentDefinitionStore(
             || !tenant.Providers.TryGetValue(agent.Provider, out var provider))
             return ValueTask.FromResult<AgentDefinition?>(null);
 
+        // Materialize only the agent template. A later source read would override the rendered text.
+        var sourced = !string.IsNullOrWhiteSpace(agent.InstructionsSource);
         return ValueTask.FromResult<AgentDefinition?>(new AgentDefinition
         {
             Name = agentName,
             Version = tenant.DefinitionVersion,
-            Agent = agent,
+            Agent = sourced
+                ? agent with { Instructions = AgentExtensions.ResolveInstructions(agent), InstructionsSource = null }
+                : agent,
+            HasExternalInstructions = sourced,
             Provider = provider with { ApiKey = null },
             IsDiscoverable = tenant.DiscoverableAgents.Contains(agentName),
             Realtime = tenant.Realtime.GetValueOrDefault(agentName),

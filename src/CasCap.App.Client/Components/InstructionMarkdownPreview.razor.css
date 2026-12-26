@@ -1,0 +1,20 @@
+.instruction-preview {
+    overflow-wrap: anywhere;
+}
+
+.instruction-preview ::deep pre {
+    overflow-x: auto;
+}
+
+.instruction-preview ::deep :is(ul, ol) {
+    padding-inline-start: 1.5rem;
+    list-style: revert;
+}
+
+.instruction-preview ::deep :is(p, pre, ul, ol, blockquote) {
+    margin-block: 0.75rem;
+}
+
+.instruction-preview ::deep a {
+    text-decoration: underline;
+}

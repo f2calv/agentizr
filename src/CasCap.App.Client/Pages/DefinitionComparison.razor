@@ -1,0 +1,81 @@
+@page "/apps/{AppId}/agents/{AgentName}/compare"
+@inherits CancellableComponentBase
+
+<PageTitle>Compare instructions · @AgentName</PageTitle>
+<MudText Typo="Typo.h4" HtmlTag="h1">Compare instructions: @AgentName</MudText>
+<MudLink Href="@Agents.AgentPath(AppId, AgentName)">Version history</MudLink>
+@if (string.IsNullOrWhiteSpace(Left) || string.IsNullOrWhiteSpace(Right))
+{
+    <MudAlert Severity="Severity.Warning">Select two versions from history.</MudAlert>
+}
+else
+{
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Href="@Path(AppId, AgentName, Right, Left)">Swap sides</MudButton>
+    <label><input type="checkbox" @bind="_showWhitespace" /> Show whitespace</label>
+    @if (HistoryFailure is { } historyFailure)
+    {
+        <PageState Status="historyFailure.Status" Errors="historyFailure.Errors" OnRetry="LoadAsync" />
+    }
+    <div class="versions">
+        @foreach (var original in new[] { true, false })
+        {
+            var version = original ? Left : Right;
+            var label = original ? "Original" : "Revised";
+            <div>
+                <MudLink Href="@VersionPath(version)">@label: @version</MudLink>
+                <select aria-label="@($"{label} version")" value="@version" disabled="@(Versions.Length == 0)"
+                        @onchange="args => SelectVersion(original, args)">
+                    @if (!Versions.Any(item => item.DefinitionVersion == version))
+                    {
+                        <option value="@version">@version</option>
+                    }
+                    @foreach (var item in Versions)
+                    {
+                        <option value="@item.DefinitionVersion">@item.DefinitionVersion@(item.IsArchived ? " (archived)" : item.IsActive ? " (active)" : "")</option>
+                    }
+                </select>
+            </div>
+        }
+    </div>
+    @if (UnavailableVersion is not null)
+    {
+        <MudAlert Severity="Severity.Warning">Version @UnavailableVersion is unavailable.</MudAlert>
+        @if (LoadFailure is { IsSuccess: false } failure)
+        {
+            <PageState Status="failure.Status" Errors="failure.Errors" OnRetry="LoadAsync" />
+        }
+    }
+    else if (Rows is null)
+    {
+        <MudProgressLinear Indeterminate="true" aria-label="Loading versions" />
+    }
+    else
+    {
+        @if (Rows.All(row => row.Left.HasValue && row.Right.HasValue))
+        {
+            <p>No changes.@(Rows.Count == 0 ? " Both sources are empty." : "")</p>
+        }
+        <table aria-label="Instruction source differences">
+            <thead><tr><th scope="col">@Left</th><th scope="col">@Right</th></tr></thead>
+            <tbody>
+                @foreach (var row in Rows)
+                {
+                    <tr @key="row">
+                        <td class="@(row.Right is null ? "removed" : null)">
+                            @if (row.Left.HasValue)
+                            {
+                                <span>@row.Left @(row.Right is null ? "−" : "")</span><code>@Display(row)</code>
+                            }
+                        </td>
+                        <td class="@(row.Left is null ? "added" : null)">
+                            @if (row.Right.HasValue)
+                            {
+                                <span>@row.Right @(row.Left is null ? "+" : "")</span><code>@Display(row)</code>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}

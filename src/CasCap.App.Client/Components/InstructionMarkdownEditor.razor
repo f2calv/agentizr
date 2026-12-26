@@ -1,7 +1,38 @@
 @implements IAsyncDisposable
 
-<div @ref="_container">
-    <BlazorMarkdownEditor.MarkdownEditor Value="@Value" ValueChanged="ValueChanged" ValueExpression="ValueExpression" Rows="20" />
+<div class="instruction-editor">
+    <InstructionSourceSize Value="@Value" />
+    <div role="group" aria-label="Instruction view">
+        <MudButton aria-pressed="@(ShowPreviewMode ? "false" : "true")" Variant="@(ShowPreviewMode ? Variant.Text : Variant.Outlined)"
+                   Tag="@("instruction-source")" OnClick="ShowSource">Source</MudButton>
+        <MudButton aria-pressed="@(ShowPreviewMode ? "true" : "false")" Variant="@(ShowPreviewMode ? Variant.Outlined : Variant.Text)"
+                   Tag="@("instruction-preview")" OnClick="ShowPreview">Markdown Preview</MudButton>
+    </div>
+    <div @ref="_container" hidden="@ShowPreviewMode">
+        <BlazorMarkdownEditor.MarkdownEditor Value="@Value" ValueChanged="ValueChanged" ValueExpression="ValueExpression" Rows="20" />
+    </div>
+    @if (ShowPreviewMode)
+    {
+        <InstructionMarkdownPreview Value="@Value" />
+    }
+    @if (_proposal != Value)
+    {
+        if (_reviewing)
+        {
+            <section aria-label="Review heading spacing">
+                <h3>Before</h3>
+                <pre class="spacing-before">@Value</pre>
+                <h3>After</h3>
+                <pre class="spacing-after">@_proposal</pre>
+                <MudButton Tag="@("accept-spacing")" OnClick="AcceptSpacingAsync">Accept spacing</MudButton>
+                <MudButton OnClick="CancelReview">Cancel</MudButton>
+            </section>
+        }
+        else
+        {
+            <MudButton Tag="@("review-spacing")" OnClick="ReviewSpacing">Review spacing</MudButton>
+        }
+    }
 </div>
 @if (_labelFailed)
 {

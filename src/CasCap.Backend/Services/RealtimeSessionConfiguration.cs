@@ -12,9 +12,10 @@ internal static class RealtimeSessionConfiguration
     /// <param name="includeModel">Whether to include the deployment, which only a client secret may set.</param>
     /// <param name="knowledge">The explicitly granted call-owned evidence boundary, or null for unchanged calls.</param>
     /// <param name="negotiated">Whether the runtime owns turn creation.</param>
+    /// <param name="resolved">The request-local text shared between negotiation and the session update.</param>
     public static JsonObject Build(
         AgentDefinition definition, IReadOnlyCollection<AIFunction> tools, bool includeModel,
-        RealtimeKnowledgeSession? knowledge = null, bool negotiated = false)
+        RealtimeKnowledgeSession? knowledge = null, bool negotiated = false, ResolvedInstructionBindings? resolved = null)
     {
         var realtime = definition.Realtime
             ?? throw new InvalidOperationException($"Agent '{definition.Name}' has no realtime configuration.");
@@ -42,8 +43,8 @@ internal static class RealtimeSessionConfiguration
         var session = new JsonObject { ["type"] = "realtime" };
         if (includeModel)
             session["model"] = realtime.Deployment;
-        session["instructions"] = knowledge is null ? definition.Agent.Instructions
-            : definition.Agent.Instructions + "\n\n" + RealtimeKnowledgeSession.Instructions;
+        var instructions = (resolved ?? InstructionArgumentResolver.Resolve(definition, null)).Instructions;
+        session["instructions"] = knowledge is null ? instructions : instructions + "\n\n" + RealtimeKnowledgeSession.Instructions;
         if (negotiated)
             session["instructions"] = session["instructions"]!.GetValue<string>()
                 + "\nLifecycle notices are private context, never answers. Keep the exercise. Do not greet, recap, speak, grade or call tools because of them."

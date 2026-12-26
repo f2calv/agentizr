@@ -1,6 +1,11 @@
+using CasCap.Common.Abstractions;
+using CasCap.Common.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using StackExchange.Redis;
+using System.Data.Common;
 
 namespace CasCap.Tests.Unit;
 
@@ -11,6 +16,7 @@ public sealed class CachedAgentDefinitionStoreTests : IAsyncLifetime
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly InMemoryDistributedCache _cache = new();
     private readonly AdjustableTimeProvider _timeProvider = new();
+    private readonly SnapshotReadGate _snapshotReads = new();
     private TestDbContextFactory _dbContextFactory = null!;
 
     public async ValueTask InitializeAsync()
@@ -18,6 +24,7 @@ public sealed class CachedAgentDefinitionStoreTests : IAsyncLifetime
         await _connection.OpenAsync();
         var options = new DbContextOptionsBuilder<AgentRuntimeDbContext>()
             .UseSqlite(_connection)
+            .AddInterceptors(_snapshotReads)
             .Options;
         _dbContextFactory = new TestDbContextFactory(options);
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync();
@@ -90,9 +97,69 @@ public sealed class CachedAgentDefinitionStoreTests : IAsyncLifetime
         Assert.Null(await store.GetAsync("assistant", CancellationToken.None));
     }
 
-    private CachedAgentDefinitionStore CreateStore(PostgresAgentDefinitionStore innerStore, ITenantContext tenantContext) => new(
+    [Fact]
+    public async Task GetAsync_ConcurrentMissesLoadDefinitionOnce()
+    {
+        var tenantContext = new StaticTenantContext("tenant-a");
+        var innerStore = new PostgresAgentDefinitionStore(_dbContextFactory, tenantContext, TimeProvider.System);
+        var cachingConfig = Options.Create(new CachingConfig { RemoteCache = new CacheParameters { IsEnabled = false } });
+        //The real library supplies the per-key wait; its remote layer is disabled and therefore never called.
+        var cache = new DistributedCacheService(NullLogger<DistributedCacheService>.Instance, cachingConfig,
+            Options.Create(new RedlockConfig()), null!, new MemoryCacheService(NullLogger<MemoryCacheService>.Instance, cachingConfig));
+        var store = CreateStore(innerStore, tenantContext, cache);
+        await innerStore.PublishAsync(CreateDefinition("v1"), 1, null, null, CancellationToken.None);
+        await innerStore.ActivateAsync("assistant", "v1", null, null, CancellationToken.None);
+        await store.GetAsync("assistant", CancellationToken.None);
+        await cache.Delete(AgentDefinitionCacheKey.Create("tenant-a", "assistant", "v1"));
+        _snapshotReads.Hold();
+
+        var reads = Enumerable.Range(0, 10).Select(_ => store.GetAsync("assistant", CancellationToken.None).AsTask()).ToArray();
+        _snapshotReads.Release();
+        var definitions = await Task.WhenAll(reads);
+
+        Assert.All(definitions, definition => Assert.Equal("v1", definition?.Version));
+        Assert.Equal(1, _snapshotReads.HeldCount);
+    }
+
+    [Fact]
+    public async Task GetAsync_CachesDefinitionWithAbsoluteExpiry()
+    {
+        var tenantContext = new StaticTenantContext("tenant-a");
+        var innerStore = new PostgresAgentDefinitionStore(_dbContextFactory, tenantContext, TimeProvider.System);
+        var store = CreateStore(innerStore, tenantContext);
+        await innerStore.PublishAsync(CreateDefinition("v1"), 1, null, null, CancellationToken.None);
+        await innerStore.ActivateAsync("assistant", "v1", null, null, CancellationToken.None);
+
+        await store.GetAsync("assistant", CancellationToken.None);
+
+        Assert.Equal(_timeProvider.GetUtcNow().AddMinutes(new AgentRuntimeConfig().DefinitionCacheExpirationMinutes),
+            _cache.AbsoluteExpirations[AgentDefinitionCacheKey.Create("tenant-a", "assistant", "v1")]);
+    }
+
+    [Fact]
+    public async Task GetAsync_FailedCacheWriteReturnsLoadedDefinition()
+    {
+        var tenantContext = new StaticTenantContext("tenant-a");
+        var innerStore = new PostgresAgentDefinitionStore(_dbContextFactory, tenantContext, TimeProvider.System);
+        var store = CreateStore(innerStore, tenantContext);
+        await innerStore.PublishAsync(CreateDefinition("v1"), 1, null, null, CancellationToken.None);
+        await innerStore.ActivateAsync("assistant", "v1", null, null, CancellationToken.None);
+        _cache.WriteFailure = new RedisException("write refused");
+        _snapshotReads.Hold();
+        _snapshotReads.Release();
+
+        var definition = await store.GetAsync("assistant", CancellationToken.None);
+
+        Assert.Equal("v1", definition?.Version);
+        Assert.Equal(1, _snapshotReads.HeldCount);
+    }
+
+    private CachedAgentDefinitionStore CreateStore(
+        PostgresAgentDefinitionStore innerStore,
+        ITenantContext tenantContext,
+        IDistributedCache? distributedCache = null) => new(
         innerStore,
-        _cache,
+        distributedCache ?? _cache,
         Options.Create(new AgentRuntimeConfig()),
         NullLogger<CachedAgentDefinitionStore>.Instance,
         tenantContext,
@@ -125,6 +192,33 @@ public sealed class CachedAgentDefinitionStoreTests : IAsyncLifetime
 
         public Task<AgentRuntimeDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(CreateDbContext());
+    }
+
+    /// <summary>Counts definition reads after <see cref="Hold"/> and blocks them until <see cref="Release"/>.</summary>
+    private sealed class SnapshotReadGate : DbCommandInterceptor
+    {
+        private TaskCompletionSource? _gate;
+        private int _heldCount;
+
+        public int HeldCount => _heldCount;
+
+        public void Hold() => _gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Release() => _gate!.SetResult();
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (_gate is not null && command.CommandText.Contains("FROM \"agent_definition_snapshots\"", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref _heldCount);
+                await _gate.Task.WaitAsync(cancellationToken);
+            }
+            return result;
+        }
     }
 
     private sealed class StaticTenantContext(string tenantId) : ITenantContext

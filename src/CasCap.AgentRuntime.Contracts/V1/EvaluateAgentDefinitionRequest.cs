@@ -7,6 +7,10 @@ namespace CasCap.AgentRuntime.Contracts.V1;
 /// </summary>
 public sealed record EvaluateAgentDefinitionRequest
 {
+    /// <inheritdoc cref="InstructionPreviewRequest.InstructionArguments"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string>? InstructionArguments { get; init; }
+
     /// <summary>Gets the scenarios put to the agent.</summary>
     [Required, MinLength(1), MaxLength(50)]
     public required IReadOnlyList<AgentEvaluationScenarioRequest> Scenarios { get; init; }

@@ -49,6 +49,7 @@ internal static class DocumentPreparationPlanService
         if (definition.Name != settings.AgentName || definition.Version != settings.DefinitionVersion
             || !definition.Agent.Enabled || !definition.Agent.Stateless || definition.Agent.IncludeRuntimeContext
             || definition.Agent.Tools.Length != 0 || definition.Agent.Prompts.Length != 0
+            || definition.Agent.InstructionArgumentDefinitions.Length != 0
             || !string.IsNullOrEmpty(definition.Agent.InstructionsSource) || string.IsNullOrWhiteSpace(definition.Agent.Instructions)
             || definition.Agent.JsonOutput is null || definition.Agent.MaximumOutputTokens is not > 0
             || settings.MaximumOutputTokens > definition.Agent.MaximumOutputTokens

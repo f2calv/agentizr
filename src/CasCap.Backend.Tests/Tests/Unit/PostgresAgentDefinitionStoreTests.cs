@@ -298,7 +298,7 @@ public sealed class PostgresAgentDefinitionStoreTests : IAsyncLifetime
         },
     };
 
-    private sealed class TestDbContextFactory(
+    internal sealed class TestDbContextFactory(
         DbContextOptions<AgentRuntimeDbContext> options) : IDbContextFactory<AgentRuntimeDbContext>
     {
         public AgentRuntimeDbContext CreateDbContext() => new(options);

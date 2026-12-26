@@ -65,9 +65,9 @@ else
             </MudItem>
             <MudItem xs="12">
                 <MudText Typo="Typo.subtitle1" HtmlTag="h2">Instructions</MudText>
-                <MudText Typo="Typo.caption">Write Markdown using the toolbar. Preview supports a subset of Markdown and flattens nested lists; the source stays unchanged.</MudText>
+                <MudText Typo="Typo.caption">Write Markdown using the toolbar. Markdown Preview leaves the source unchanged.</MudText>
                 <InstructionMarkdownEditor @key="_form" Value="@_form.Instructions" ValueChanged="InstructionsChanged"
-                                           ValueExpression="() => _form.Instructions" />
+                                           ValueExpression="() => _form.Instructions" OnLiteralView="ClearPreview" />
                 @if (_markdownWarnings.Count > 0)
                 {
                     <MudAlert Severity="Severity.Warning" Class="mt-2">
@@ -79,6 +79,52 @@ else
                     </MudAlert>
                 }
             </MudItem>
+            @if (_catalogue!.SupportedSchemaVersions.Contains(1))
+            {
+                <MudItem xs="12">
+                    <MudText Typo="Typo.subtitle1" HtmlTag="h2">Instruction arguments</MudText>
+                    <MudText Typo="Typo.body2">
+                        Use <code>{{Name}}</code> in instructions or the default prompt. Names are case-sensitive.
+                        Escape a literal opening with <code>\{{</code>. Without declarations both texts stay literal.
+                    </MudText>
+                    @foreach (var argument in _form.InstructionArgumentDefinitions)
+                    {
+                        <MudPaper @key="argument" Outlined Class="pa-3 my-2">
+                            <MudTextField @bind-Value="argument.Name" For="() => argument.Name" Label="Argument name" Immediate />
+                            <MudTextField @bind-Value="argument.Description" For="() => argument.Description" Label="Argument description" />
+                            <MudCheckBox @bind-Value="argument.Required" For="() => argument.Required" Label="Required" />
+                            <MudCheckBox @bind-Value="argument.AllowFreeText" For="() => argument.AllowFreeText" Label="Allow free text" />
+                            <MudTextField @bind-Value="argument.DefaultValue" For="() => argument.DefaultValue" Label="Default value" />
+                            <MudTextField @bind-Value="argument.ChoicesText" For="() => argument.ChoicesText" Label="Choices (one per line)" Lines="3"
+                                          HelperText="Provide at least one choice unless free text is allowed. Values are limited to 256 Unicode code points." />
+                            <MudTextField T="string" Value="@_previewValues.GetValueOrDefault(argument)"
+                                          ValueChanged="value => SetPreviewValue(argument, value)" Label="@($"Preview value: {argument.Name}")"
+                                          Immediate autocomplete="off" HelperText="Leave blank to omit. Preview values are not published." />
+                            <MudButton ButtonType="ButtonType.Button" OnClick="() => EditArguments(argument)">Remove argument</MudButton>
+                        </MudPaper>
+                    }
+                    <MudButton ButtonType="ButtonType.Button" OnClick="() => EditArguments()">Add argument</MudButton>
+                    <MudButton Tag="@("resolved-preview")" ButtonType="ButtonType.Button" OnClick="PreviewAsync" Disabled="_previewing || _publishing"
+                               Color="Color.Primary" Variant="Variant.Outlined">Resolved Preview</MudButton>
+                    @if (PreviewErrors is { Count: > 0 })
+                    {
+                        <MudAlert Severity="Severity.Error">@string.Join(" ", PreviewErrors)</MudAlert>
+                    }
+                    @if (ResolvedPreview is { } preview)
+                    {
+                        <section aria-live="polite" class="resolved-preview">
+                            <MudText Typo="Typo.subtitle2" HtmlTag="h3">Resolved instructions: @preview.InstructionCodePoints code points</MudText>
+                            <MudText Typo="Typo.caption">
+                                Token estimate: @(preview.TokenEstimate is { } estimate ? $"{estimate.Count} ({estimate.Basis})" : "unavailable").
+                                Not full context or billed usage.
+                            </MudText>
+                            <pre>@preview.Instructions</pre>
+                            <MudText Typo="Typo.subtitle2" HtmlTag="h3">Resolved default prompt</MudText>
+                            <pre>@preview.Prompt</pre>
+                        </section>
+                    }
+                </MudItem>
+            }
             <MudItem xs="12" md="4">
                 <MudSelect T="string" Value="_form.ProviderName" ValueChanged="ProviderChanged" For="() => _form.ProviderName"
                            Label="Provider registration" HelperText="Supplies credentials at run time">
@@ -189,7 +235,7 @@ else
 
         <MudStack Row="true" Class="mt-4">
             <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary"
-                       Disabled="_publishing || _catalogue!.PublicationSupported == false">
+                       Disabled="_publishing || _previewing || _catalogue!.PublicationSupported == false">
                 @(_publishing ? "Publishing…" : _unchangedWarning && _warnedUnchanged
                     ? _activateAfterPublishing ? "Publish identical version and activate…" : "Publish identical version"
                     : _markdownWarnings.Count > 0 && _warnedInstructions == _form.Instructions

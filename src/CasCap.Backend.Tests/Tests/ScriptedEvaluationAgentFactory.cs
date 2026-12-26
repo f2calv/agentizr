@@ -32,11 +32,15 @@ internal sealed class ScriptedEvaluationAgentFactory(params Func<ChatResponse>[]
     public IReadOnlyList<string> OfferedTools { get; private set; } = [];
 
     internal ReasoningEffort? LastEffort { get; private set; }
+    internal (ProviderConfig Provider, AgentConfig Agent) Configuration { get; private set; }
+    internal ConcurrentQueue<string?> Instructions { get; } = new();
     internal Func<ChatMessage[], ChatResponse>? Respond { get; init; }
 
     /// <inheritdoc/>
     public (AIAgent Agent, string Instructions) Create(ProviderConfig provider, AgentConfig agent, List<AITool> tools)
     {
+        Instructions.Enqueue(agent.Instructions);
+        Configuration = (provider, agent);
         OfferedTools = tools.Select(tool => tool.Name).ToArray();
         var requests = new ConcurrentQueue<ChatMessage[]>();
         _scripts.Enqueue(requests);

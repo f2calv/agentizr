@@ -2,6 +2,7 @@ using CasCap.Common.Extensions;
 using Microsoft.Agents.AI;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace CasCap.Services;
 
@@ -13,6 +14,67 @@ internal sealed class CommonAgentSessionCodec(
     ITenantContext tenantContext,
     IOptions<AgentRuntimeConfig> runtimeConfig) : IAgentSessionCodec
 {
+    /// <summary>Scrubs retained conversation content, preserving framework roles, types and correlation IDs.</summary>
+    internal static string ProtectContent(string json, InstructionBindingRedactor redactor)
+    {
+        var state = JsonNode.Parse(json);
+        Visit(state);
+        return state?.ToJsonString() ?? json;
+
+        void Visit(JsonNode? node)
+        {
+            switch (node)
+            {
+                case JsonObject obj:
+                    foreach (var (key, child) in obj.ToArray())
+                        if (key.ToLowerInvariant() is "text" or "instructions" or "prompt" or "arguments" or "result")
+                            RedactPayload(child, redactor.Redact);
+                        else
+                            Visit(child);
+                    break;
+                case JsonArray array:
+                    for (var index = 0; index < array.Count; index++)
+                        Visit(array[index]);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Scrubs untrusted tool data without rewriting the surrounding session or activity schema.</summary>
+    internal static void RedactPayload(JsonNode? node, Func<string, string> redact)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var (key, child) in obj.ToArray())
+                {
+                    var name = redact(key);
+                    if (name != key)
+                    {
+                        // Keep every entry, including a pre-existing literal omission marker.
+                        while (obj.ContainsKey(name))
+                            name += "_";
+                        obj.Remove(key);
+                        obj.Add(name, child);
+                    }
+                    RedactPayload(child, redact);
+                }
+                break;
+            case JsonArray array:
+                for (var index = 0; index < array.Count; index++)
+                    RedactPayload(array[index], redact);
+                break;
+            case JsonValue value when value.TryGetValue<string>(out var text):
+                value.ReplaceWith(redact(text));
+                break;
+            case JsonValue value:
+                var literal = value.ToJsonString();
+                if (redact(literal) != literal)
+                    value.ReplaceWith("[omitted]");
+                break;
+        }
+    }
+
     /// <inheritdoc/>
     public async ValueTask<AgentSessionInspection> InspectAsync(
         AgentDefinition definition,

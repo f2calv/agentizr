@@ -7,7 +7,7 @@ namespace CasCap.Services;
 internal sealed class RealtimeConversationStore(IServiceScopeFactory scopeFactory, TimeProvider timeProvider)
 {
     private const string StateKind = "voice";
-    private const string SchemaVersion = "voice-v1";
+    private const string SchemaVersion = "voice-v2";
 
     /// <summary>Builds a caller-qualified lock identifier from validated claims, never from client-supplied identity.</summary>
     internal static string? GetSessionId(ClaimsPrincipal? caller, Guid conversationId)
@@ -25,7 +25,8 @@ internal sealed class RealtimeConversationStore(IServiceScopeFactory scopeFactor
     /// <summary>Opens a new context or resumes a compatible context owned by this tenant, agent and caller.</summary>
     public async Task<RealtimeConversationLease?> OpenAsync(
         string tenantId, string agentName, string definitionVersion, ClaimsPrincipal? caller,
-        Guid? conversationId, CancellationToken cancellationToken, string? retentionPolicyId = null)
+        Guid? conversationId, CancellationToken cancellationToken, string? retentionPolicyId = null,
+        ResolvedInstructionBindings? resolved = null)
     {
         var id = conversationId ?? Guid.NewGuid();
         if (id == Guid.Empty || GetSessionId(caller, id) is not { } sessionId)
@@ -46,11 +47,18 @@ internal sealed class RealtimeConversationStore(IServiceScopeFactory scopeFactor
             if (conversationId is not null && (context is null
                 || context.DefinitionVersion != definitionVersion || context.RetentionPolicyId != retentionPolicyId))
                 return null;
-            if (context is null)
+            var signer = new InstructionBindingFingerprintService(
+                scope.ServiceProvider.GetRequiredService<IOptions<AgentRuntimeConfig>>().Value,
+                tenantId, agentName, definitionVersion, sessionId);
+            var values = resolved?.Values ?? new Dictionary<string, string>();
+            if (context is not null)
+                signer.Verify(values, context.Binding);
+            else
             {
                 context = new RealtimeConversation
                 {
                     DefinitionVersion = definitionVersion,
+                    Binding = signer.Create(values),
                     RetentionPolicyId = retentionPolicyId,
                 };
                 await stateStore.WriteAsync(agentName, sessionId, key, context, cancellationToken);
@@ -59,6 +67,7 @@ internal sealed class RealtimeConversationStore(IServiceScopeFactory scopeFactor
                 id, agentName, sessionId, key, context, stateStore, timeProvider, ownership, scope)
             {
                 Resuming = conversationId.HasValue,
+                Redactor = resolved is { Values.Count: > 0 } ? new InstructionBindingRedactor(resolved) : null,
             };
             ownership = null;
             transferred = true;

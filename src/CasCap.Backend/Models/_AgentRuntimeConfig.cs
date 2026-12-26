@@ -18,7 +18,8 @@ public sealed record AgentRuntimeConfig : IAppConfig, IValidatableObject
     [Range(1, 24 * 365)]
     public int StateSlidingExpirationHours { get; init; } = 24 * 7;
 
-    /// <summary>Gets the Redis active-definition cache duration in minutes.</summary>
+    /// <summary>Gets the immutable definition cache duration in minutes, measured from population.</summary>
+    /// <remarks>Reads do not extend it. Used by <see cref="CasCap.Services.CachedAgentDefinitionStore"/>.</remarks>
     [Range(1, 24 * 60)]
     public int DefinitionCacheExpirationMinutes { get; init; } = 60;
 
@@ -29,6 +30,13 @@ public sealed record AgentRuntimeConfig : IAppConfig, IValidatableObject
     /// <summary>Gets whether full debugging conversation and tool history is retained in PostgreSQL.</summary>
     /// <remarks>Off by default. Content may belong to other people; retention cleanup is not yet implemented.</remarks>
     public bool ConversationHistoryEnabled { get; init; }
+
+    /// <summary>Gets the active key identifier for new protected session writes.</summary>
+    [MinLength(1)]
+    public string? InstructionBindingKeyId { get; init; }
+
+    /// <summary>Gets the server-only Base64 HMAC keys, including retained verification keys.</summary>
+    public Dictionary<string, string> InstructionBindingKeys { get; init; } = [with(comparer: StringComparer.Ordinal)];
 
     /// <summary>
     /// Gets the maximum tool invocations, including delegations, across one run and all of its sub-agents.
@@ -62,6 +70,12 @@ public sealed record AgentRuntimeConfig : IAppConfig, IValidatableObject
     /// <inheritdoc/>
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
+        if ((InstructionBindingKeyId is not null || InstructionBindingKeys.Count > 0)
+            && (string.IsNullOrWhiteSpace(InstructionBindingKeyId) || !InstructionBindingKeys.ContainsKey(InstructionBindingKeyId)
+                || InstructionBindingKeys.Any(pair => string.IsNullOrWhiteSpace(pair.Key)
+                    || !Convert.TryFromBase64String(pair.Value, new byte[32], out var length) || length != 32)))
+            yield return new ValidationResult("Configure an active instruction binding key ID and Base64-encoded 32-byte keys.");
+
         var policies = SessionCompaction.Select(entry => ($"{nameof(SessionCompaction)}:{entry.Key}", entry.Value))
             .Concat(Tenants.SelectMany(tenant => tenant.Value.SessionCompaction.Select(entry =>
                 ($"{nameof(Tenants)}:{tenant.Key}:{nameof(TenantAgentConfig.SessionCompaction)}:{entry.Key}", entry.Value))));

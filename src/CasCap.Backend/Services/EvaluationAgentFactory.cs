@@ -70,7 +70,7 @@ internal sealed class EvaluationAgentFactory(
             httpClient,
             tools,
             tokenCredential: credentialStore.GetTokenCredential(agent.Provider),
-            loggerFactory: loggerFactory);
+            loggerFactory: agent.InstructionArgumentDefinitions.Length == 0 ? loggerFactory : null);
         return (aiAgent, instructions);
     }
 }

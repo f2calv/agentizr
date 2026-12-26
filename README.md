@@ -243,6 +243,9 @@ resolve definitions and credentials through the same tenant-scoped stores.
 
 ## Development
 
+The central [spec-driven development guide](https://github.com/f2calv/.github/blob/main/docs/spec-driven-development.md)
+explains when to fix directly and when to write a specification first.
+
 For substantial changes, the optional [Spec Kit](https://github.github.io/spec-kit/installation.html)
 setup uses Copilot skills and Bash helpers. In Linux or WSL with Git and `uv`, run
 `uv tool install --python 3.15 'specify-cli==1.5.1'` and `export PATH="$(uv tool dir --bin):$PATH"`.

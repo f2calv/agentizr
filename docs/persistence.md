@@ -60,8 +60,9 @@ cache population is not required for a successful durable write.
 TTL from population, not the lifetime of PostgreSQL records. The default is 168 hours. Reads do not
 extend that TTL. Durable retention is independent and currently has no automatic cleanup.
 
-Definitions have immutable-content caching (`DefinitionCacheExpirationMinutes`, default 60) and
-a separately bounded active-pointer cache (`ActiveDefinitionCacheSeconds`, default 5).
+Definitions have immutable-content caching (`DefinitionCacheExpirationMinutes`, default 60, measured
+from population) and a separately bounded active-pointer cache (`ActiveDefinitionCacheSeconds`,
+default 5).
 Activation/deactivation invalidates the pointer; an embedded absolute deadline also bounds stale
 refills and missed invalidations. Set the pointer duration to zero when that bounded delay is not
 acceptable. Administration/audit reads and activation graph validation use PostgreSQL directly.
@@ -105,6 +106,10 @@ ORDER BY id;
 
 ## Privacy And Retention
 
+- When instruction bindings are active, omit escaped JSON strings from retained tool content
+  because escapes can hide bound values from literal matching.
+- Reset removes existing conversation state even after activation switches to a stateless
+  definition. Without existing state, stateless agents still reject reset.
 - The archive stores explicit projections, never provider options, HTTP requests, authentication
   headers, exception messages/stacks, framework sessions or attachment collections.
 - Known execution provider keys are redacted from archive text. Credential/header fields and

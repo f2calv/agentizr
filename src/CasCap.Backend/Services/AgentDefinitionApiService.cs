@@ -1,4 +1,5 @@
 using CasCap.AgentRuntime.Contracts.V1;
+using CasCap.Client.Models;
 using System.Text.Json;
 
 namespace CasCap.Services;
@@ -30,6 +31,63 @@ public sealed class AgentDefinitionApiService
         _comparisons = comparisons;
         _browser = browser;
         _definitionJsonOptions = definitionJsonOptions ?? JsonSerializerOptions.Web;
+    }
+
+    /// <summary>Gets only the declarations from an exact tenant-qualified version.</summary>
+    public async Task<InstructionArgumentDefinitionsResponse?> GetInstructionArgumentsAsync(
+        string agentName,
+        string definitionVersion,
+        CancellationToken cancellationToken)
+        => await _administrationSvc.GetVersionAsync(agentName, definitionVersion, cancellationToken) is { } snapshot
+            ? new()
+            {
+                DefinitionVersion = snapshot.Definition.Version,
+                InstructionArgumentDefinitions = snapshot.Definition.Agent.InstructionArgumentDefinitions,
+            }
+            : null;
+
+    /// <summary>Resolves an exact immutable version without activation, model calls or writes.</summary>
+    public async Task<(InstructionPreviewResponse? Preview, string? Error)> PreviewInstructionsAsync(
+        string agentName,
+        string definitionVersion,
+        InstructionPreviewRequest request,
+        CancellationToken cancellationToken)
+        => await _administrationSvc.GetVersionAsync(agentName, definitionVersion, cancellationToken) is { } snapshot
+            ? PreviewInstructions(snapshot.Definition, request.InstructionArguments, snapshot.Definition.Version)
+            : (null, null);
+
+    /// <summary>Validates and resolves an unpublished document without persistence or external calls.</summary>
+    public (InstructionPreviewResponse? Preview, string? Error) PreviewDraft(
+        string agentName,
+        InstructionDraftPreviewRequest request,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var (definition, error) = _administrationSvc.ParseDefinition(agentName, request.Definition, 1, "draft");
+        return definition is null ? (null, error) : PreviewInstructions(definition, request.InstructionArguments, null);
+    }
+
+    private static (InstructionPreviewResponse? Preview, string? Error) PreviewInstructions(
+        AgentDefinition definition,
+        IReadOnlyDictionary<string, string>? arguments,
+        string? version)
+    {
+        try
+        {
+            var result = InstructionArgumentResolver.Resolve(definition, arguments);
+            return (new InstructionPreviewResponse
+            {
+                DefinitionVersion = version,
+                Instructions = result.Instructions,
+                Prompt = result.Prompt,
+                InstructionCodePoints = InstructionSize.Count(result.Instructions),
+                TokenEstimate = InstructionSize.Estimate(result.Instructions),
+            }, null);
+        }
+        catch (ValidationException exception)
+        {
+            return (null, exception.Message);
+        }
     }
 
     /// <summary>Previews all requested experiment cells without invoking any model.</summary>

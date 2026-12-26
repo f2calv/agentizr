@@ -52,6 +52,8 @@ internal sealed partial class EvaluationComparisonPlanner(
             throw new ValidationException("The candidate must be inactive.");
 
         var snapshots = new[] { baseline, candidate };
+        foreach (var snapshot in snapshots)
+            ValidateCaseBindings(snapshot.Definition, pack);
         if (replay is not null)
             return replay.Resolve(request, pack, [baseline.Definition, candidate.Definition], options.ApprovalSeconds);
         var work = new Work(pack, request.TrialsPerCase, limits);
@@ -68,6 +70,12 @@ internal sealed partial class EvaluationComparisonPlanner(
         var plan = work.Build(request.Pack, options.ApprovalSeconds);
         return new(plan, Digest(new { request, snapshots, plan, prices = work.Prices, work.Catalog?.Options, options.ApprovalSeconds }),
             pack, work.Revisions, work.Catalog);
+    }
+
+    private static void ValidateCaseBindings(AgentDefinition definition, EvaluationPack pack)
+    {
+        foreach (var item in pack.Cases)
+            InstructionArgumentResolver.Resolve(definition, item.InstructionArguments);
     }
 
     private static bool ValidLimits(EvaluationComparisonOptions options, ExecutionLimits limits, int trials) =>
@@ -265,7 +273,10 @@ internal sealed partial class EvaluationComparisonPlanner(
         return new(pack.SchemaVersion, pack.PackId, pack.Revision, pack.Cases.Select(c => new EvaluationCase(c.Id,
             c.Turns.Select(t => new EvaluationTurn(t.UserMessage, t.Checks.Select(MapCheck).ToArray(),
                 t.ToolResponses, t.ExpectedContinuation)).ToArray(),
-            c.History?.Select(m => new EvaluationCase.Message(m.Role, m.Content)).ToArray(), c.Metadata)).ToArray(),
+            c.History?.Select(m => new EvaluationCase.Message(m.Role, m.Content)).ToArray(), c.Metadata)
+        {
+            InstructionArguments = c.InstructionArguments,
+        }).ToArray(),
             pack.ToolSurfaces?.ToDictionary(p => p.Key, p => new EvaluationPack.Manifest(p.Value.SchemaVersion,
                 p.Value.Declarations.Select(d => new EvaluationPack.Declaration(d.SourceIndex, d.ReadOnly, d.Name,
                     d.Description, d.InputSchema, d.Availability)).ToArray())));

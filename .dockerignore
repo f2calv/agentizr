@@ -5,6 +5,7 @@
 !src/**/*.cs
 !src/**/*.razor
 !src/**/*.razor.css
+!src/CasCap.App.Client/wwwroot/instruction-markdown-editor.js
 !**/*.csproj
 !**/appsettings.*
 !global.json

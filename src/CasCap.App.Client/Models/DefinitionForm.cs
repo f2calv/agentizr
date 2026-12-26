@@ -33,6 +33,9 @@ public sealed class DefinitionForm
     [Display(Name = "Instructions")]
     public string Instructions { get; set; } = string.Empty;
 
+    /// <summary>Gets the declarations shared by the default prompt and system instructions.</summary>
+    public List<InstructionArgumentForm> InstructionArgumentDefinitions { get; init; } = [];
+
     /// <summary>Gets or sets the provider registration name that supplies credentials at run time.</summary>
     [Required]
     [Display(Name = "Provider registration")]

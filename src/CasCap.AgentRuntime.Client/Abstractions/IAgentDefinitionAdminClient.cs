@@ -3,6 +3,19 @@ namespace CasCap.AgentRuntime.Client.Abstractions;
 /// <summary>Administers immutable tenant agent definitions through the control-plane API.</summary>
 public interface IAgentDefinitionAdminClient
 {
+    /// <summary>Gets an exact version's declarations, or null when that version is unavailable.</summary>
+    public Task<InstructionArgumentDefinitionsResponse?> GetInstructionArgumentsAsync(
+        string agentName,
+        string definitionVersion,
+        CancellationToken cancellationToken);
+
+    /// <summary>Resolves instructions without inference, returning null when that version is unavailable.</summary>
+    public Task<InstructionPreviewResponse?> PreviewInstructionsAsync(
+        string agentName,
+        string definitionVersion,
+        InstructionPreviewRequest request,
+        CancellationToken cancellationToken);
+
     /// <summary>Resolve an approved evaluation suite and its bounds without inference.</summary>
     public Task<EvaluationPreview> PreviewOperationalEvaluationAsync(
         string agentName, EvaluationRequest request, CancellationToken cancellationToken) =>

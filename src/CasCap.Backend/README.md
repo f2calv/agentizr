@@ -850,7 +850,7 @@ version invalidates state by namespace without scanning Redis. Previous snapshot
 available for rollback until explicitly removed.
 
 Immutable definition contents are cached with `DefinitionCacheExpirationMinutes` (default `60`,
-sliding expiry). `ActiveDefinitionCacheSeconds` bounds active-pointer cache age (default `5`,
+absolute expiry), and concurrent misses load a definition once. `ActiveDefinitionCacheSeconds` bounds active-pointer cache age (default `5`,
 absolute expiry; `0` disables it), with invalidation after activation/deactivation. An already-started
 run keeps its selected immutable version. Session ownership/state still requires PostgreSQL.
 

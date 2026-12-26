@@ -19,6 +19,191 @@ public sealed class AdministrationDefinitionUiTests
     private const string AppId = "app-a";
     private const string AgentName = "assistant";
 
+    private static Dictionary<string, object?> AgentParameters() => new()
+    {
+        [nameof(AgentDetails.AppId)] = AppId,
+        [nameof(AgentDetails.AgentName)] = AgentName,
+    };
+
+    [Theory]
+    [InlineData("v1", "v2")]
+    [InlineData("v2", "v1")]
+    public async Task Comparison_ExactVersions(string left, string right)
+    {
+        using var handler = new DefinitionHandler("v3") { Scenario = "compare" };
+        var history = await RenderAsync<AgentDetails>(handler, AgentParameters(), $"?version={left}");
+        Assert.Contains($"compare?left={left}&amp;right={right}", history, StringComparison.Ordinal);
+        handler.Requests.Clear();
+        var html = await RenderAsync<DefinitionComparison>(handler, AgentParameters(), $"?left={left}&right={right}");
+        Assert.Contains($"Original: {left}", html, StringComparison.Ordinal);
+        Assert.Contains($"Revised: {right}", html, StringComparison.Ordinal);
+        Assert.Contains($"compare?left={right}&amp;right={left}", html, StringComparison.Ordinal);
+        Assert.Contains("?version=v1", html, StringComparison.Ordinal);
+        Assert.Contains("?version=v2", html, StringComparison.Ordinal);
+        Assert.Contains("Old rule", html, StringComparison.Ordinal);
+        Assert.Contains("New rule", html, StringComparison.Ordinal);
+        Assert.Contains("class=\"removed\"", html, StringComparison.Ordinal);
+        Assert.Contains("class=\"added\"", html, StringComparison.Ordinal);
+        Assert.Contains("Show whitespace", html, StringComparison.Ordinal);
+        Assert.Contains("Original version", html, StringComparison.Ordinal);
+        Assert.Contains("Revised version", html, StringComparison.Ordinal);
+        Assert.Contains("v1 (archived)", html, StringComparison.Ordinal);
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.All(handler.Requests, request => Assert.StartsWith("GET ", request, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Comparison_Unavailable()
+    {
+        using var handler = new DefinitionHandler("v3") { Scenario = "compare" };
+        var html = await RenderAsync<DefinitionComparison>(handler, AgentParameters(), "?left=v1&right=missing");
+        Assert.Contains("Version missing is unavailable", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Old rule", html, StringComparison.Ordinal);
+        Assert.DoesNotContain(handler.Requests, request => request.EndsWith("/active", StringComparison.Ordinal));
+    }
+
+    private static Task ClickAsync(IReadOnlyList<IComponent> controls, string tag) =>
+        controls.OfType<MudButton>().Last(button => Equals(button.Tag, tag)).OnClick.InvokeAsync(new());
+
+    [Fact]
+    public async Task Editor_ReviewSpacing()
+    {
+        const string heading = "## Voice lesson lifecycle";
+        const string rule = "Lesson rules take precedence over general guidance.";
+        const string notice = "A notice appears when the lesson ends.";
+        const string before = heading + "\n" + rule + "\n" + notice;
+        using var handler = new DefinitionHandler("v1");
+        await RenderAsync<DefinitionEditor>(handler, AgentParameters(), "?from=v1", async (root, controls) =>
+        {
+            var editor = Assert.Single(controls.OfType<InstructionMarkdownEditor>());
+            await editor.ValueChanged.InvokeAsync(before);
+            await ClickAsync(controls, "review-spacing");
+            Assert.Contains("spacing-after", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Equal(before, editor.Value);
+            await ClickAsync(controls, "accept-spacing");
+            Assert.Equal(heading + "\n\n" + rule + "\n" + notice, editor.Value);
+            await editor.ValueChanged.InvokeAsync(editor.Value.Replace("\nA notice", "\n\nA notice", StringComparison.Ordinal));
+            Assert.Equal(heading + "\n\n" + rule + "\n\n" + notice, editor.Value);
+            Assert.Null(handler.PublishedInstructions);
+        });
+    }
+
+    [Fact]
+    public async Task Editor_PreviewPreservesDraft()
+    {
+        using var handler = new DefinitionHandler("v1");
+        await RenderAsync<DefinitionEditor>(handler, AgentParameters(), "?from=v1", async (root, controls) =>
+        {
+            var editor = Assert.Single(controls.OfType<InstructionMarkdownEditor>());
+            await editor.ValueChanged.InvokeAsync("");
+            Assert.Contains("Instruction source: 0 Unicode", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Contains("Token estimate: 0 (cl100k_base)", root.ToHtmlString(), StringComparison.Ordinal);
+            const string source = "# {{Name}}\n\U0001F600";
+            await editor.ValueChanged.InvokeAsync(source);
+            await ClickAsync(controls, "instruction-preview");
+            var html = root.ToHtmlString();
+            Assert.Contains("Instruction source: 12 Unicode", html, StringComparison.Ordinal);
+            Assert.Contains("Token estimate: 6 (cl100k_base)", html, StringComparison.Ordinal);
+            Assert.Contains("MD022", html, StringComparison.Ordinal);
+            Assert.Contains("{{Name}}", html, StringComparison.Ordinal);
+            await ClickAsync(controls, "instruction-source");
+            Assert.Equal(source, editor.Value);
+            Assert.Contains("MD022", root.ToHtmlString(), StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task Editor_ResolvedPreviewIsTransient()
+    {
+        using var handler = new DefinitionHandler("v1");
+        await RenderAsync<DefinitionEditor>(handler, AgentParameters(), "?from=v1", async (root, controls) =>
+        {
+            var form = Assert.Single(controls.OfType<EditForm>());
+            var model = Assert.IsType<DefinitionForm>(form.EditContext!.Model);
+            model.InstructionArgumentDefinitions.Add(new()
+            {
+                Name = "Name",
+                Description = "Example",
+                AllowFreeText = true,
+                DefaultValue = "Ada",
+            });
+            var editor = Assert.Single(controls.OfType<InstructionMarkdownEditor>());
+            await editor.ValueChanged.InvokeAsync("# {{Name}}\nText");
+            await ClickAsync(controls, "resolved-preview");
+            var html = root.ToHtmlString();
+            Assert.Contains("Instruction source: 15 Unicode", html, StringComparison.Ordinal);
+            Assert.Contains("Resolved instructions: 10 code points", html, StringComparison.Ordinal);
+            Assert.Contains("# Ada", html, StringComparison.Ordinal);
+            Assert.Contains("MD022", html, StringComparison.Ordinal);
+            await ClickAsync(controls, "instruction-preview");
+            html = root.ToHtmlString();
+            Assert.DoesNotContain("Resolved instructions:", html, StringComparison.Ordinal);
+            Assert.Contains("{{Name}}", html, StringComparison.Ordinal);
+            Assert.Contains("Instruction source: 15 Unicode", html, StringComparison.Ordinal);
+            Assert.Null(handler.PublishedInstructions);
+        });
+    }
+
+    [Fact]
+    public async Task Details_OverlappingSelectionsKeepLatestText()
+    {
+        using var handler = new DefinitionHandler("v3") { Scenario = "compare" };
+        await RenderAsync<SelectableDetails>(handler, AgentParameters(), "?version=v2", async (root, controls) =>
+        {
+            var details = Assert.Single(controls.OfType<SelectableDetails>());
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            handler.DelayOriginal = release.Task;
+            var earlier = details.SelectAsync("v1");
+            Assert.False(earlier.IsCompleted);
+            await details.SelectAsync("v2");
+            release.SetResult();
+            await earlier;
+            var html = root.ToHtmlString();
+            Assert.Contains("Version v2", html, StringComparison.Ordinal);
+            Assert.Contains("New rule", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("Old rule", html, StringComparison.Ordinal);
+            Assert.Contains("Instruction source: 17 Unicode", html, StringComparison.Ordinal);
+            await ClickAsync(controls, "instruction-preview");
+            Assert.Contains("<p>New rule</p>", root.ToHtmlString(), StringComparison.Ordinal);
+        });
+    }
+
+    private sealed class SelectableDetails(AdministrationApiClient api, IDialogService dialogs,
+        NavigationManager navigation, ISnackbar snackbar) : AgentDetails(api, dialogs, navigation, snackbar)
+    {
+        public async Task SelectAsync(string version)
+        {
+            Version = version;
+            await OnParametersSetAsync();
+            StateHasChanged();
+        }
+    }
+
+    [Fact]
+    public async Task Details_PreviewPreservesSelection()
+    {
+        using var handler = new DefinitionHandler("v3") { Scenario = "compare", OriginalInstructions = "# Heading\nText" };
+        await RenderAsync<SelectableDetails>(handler, AgentParameters(), "?version=v1", async (root, controls) =>
+        {
+            Assert.Contains("MD022", root.ToHtmlString(), StringComparison.Ordinal);
+            var requests = handler.Requests.Count;
+            await ClickAsync(controls, "instruction-preview");
+            var html = root.ToHtmlString();
+            Assert.Contains("instruction-preview", html, StringComparison.Ordinal);
+            Assert.Contains("Version v1", html, StringComparison.Ordinal);
+            Assert.Contains("<h1>Heading</h1>", html, StringComparison.Ordinal);
+            Assert.Contains("MD022", html, StringComparison.Ordinal);
+            await ClickAsync(controls, "instruction-source");
+            Assert.Contains("definition-text", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Contains("MD022", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Equal(requests, handler.Requests.Count);
+            await Assert.Single(controls.OfType<SelectableDetails>()).SelectAsync("v2");
+            Assert.Contains("New rule", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.DoesNotContain("MD022", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.All(handler.Requests, request => Assert.StartsWith("GET ", request, StringComparison.Ordinal));
+        });
+    }
+
     [Theory]
     [InlineData("v1", "v2", "Activate v2", "Deactivate v1")]
     [InlineData("v1", "v1", "Deactivate v1", "Activate v1")]
@@ -391,11 +576,15 @@ public sealed class AdministrationDefinitionUiTests
         Assert.Equal(1, handler.SuggestionChecks);
     }
 
-    private sealed class DefinitionHandler(string? activeVersion) : HttpMessageHandler
+    internal sealed class DefinitionHandler(string? activeVersion) : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];
 
         public string Scenario { get; init; } = "none";
+
+        public Task? DelayOriginal { get; set; }
+
+        public string OriginalInstructions { get; init; } = "Old rule\nContext";
 
         public int HiddenSuggestionCount { get; init; }
 
@@ -418,6 +607,8 @@ public sealed class AdministrationDefinitionUiTests
             cancellationToken.ThrowIfCancellationRequested();
             var path = request.RequestUri!.AbsolutePath;
             Requests.Add($"{request.Method} {path}");
+            if (DelayOriginal is not null && path.EndsWith("/v1", StringComparison.Ordinal))
+                await DelayOriginal;
             if (path.EndsWith("/activation-policy", StringComparison.Ordinal))
                 return GetActivationPolicy(request);
             if (path.EndsWith("/activation-eligibility", StringComparison.Ordinal))
@@ -425,6 +616,19 @@ public sealed class AdministrationDefinitionUiTests
             if (request.Method == HttpMethod.Post)
             {
                 using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                if (path.EndsWith("/definitions/preview", StringComparison.Ordinal))
+                {
+                    var draft = body.RootElement.GetProperty("definition");
+                    Assert.Equal("language", draft.GetProperty("metadataFilters").GetProperty("topic")[0].GetString());
+                    Assert.Equal("Name", draft.GetProperty("agent").GetProperty("instructionArgumentDefinitions")[0].GetProperty("name").GetString());
+                    return Json(new InstructionPreviewResponse
+                    {
+                        DefinitionVersion = null,
+                        Prompt = "Start",
+                        Instructions = "# Ada\nText",
+                        InstructionCodePoints = 10,
+                    });
+                }
                 PublishedInstructions = body.RootElement.GetProperty("definition").GetProperty("agent").GetProperty("instructions").GetString();
                 return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             }
@@ -451,7 +655,7 @@ public sealed class AdministrationDefinitionUiTests
                         Items =
                         [
                             new() { DefinitionVersion = "v2", IsActive = activeVersion == "v2", ChangedProperties = ["instructions"] },
-                            new() { DefinitionVersion = "v1", IsActive = activeVersion == "v1", ChangedProperties = ["initial version"] },
+                            new() { DefinitionVersion = "v1", IsArchived = Scenario == "compare", IsActive = activeVersion == "v1", ChangedProperties = ["initial version"] },
                         ],
                         TotalCount = 2,
                         Page = 1,
@@ -463,6 +667,7 @@ public sealed class AdministrationDefinitionUiTests
                     Json(Array.Empty<AgentDefinitionActivationResponse>()),
                 var value when value.EndsWith("/v1", StringComparison.Ordinal) => Json(Snapshot("v1")),
                 var value when value.EndsWith("/v2", StringComparison.Ordinal) => Json(Snapshot("v2")),
+                var value when value.EndsWith("/missing", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.NotFound),
                 _ => LookupSuggestion(),
             };
             return response;
@@ -528,7 +733,11 @@ public sealed class AdministrationDefinitionUiTests
             AgentName = AgentName,
             DefinitionVersion = version,
             SchemaVersion = 1,
-            Definition = Definition,
+            Definition = Scenario == "compare" ? JsonSerializer.SerializeToElement(new
+            {
+                agent = new { instructions = version == "v1" ? OriginalInstructions : "New rule\n\nContext" },
+                provider = AgentDefinitionTestData.CreateProvider(),
+            }) : Definition,
         };
     }
 

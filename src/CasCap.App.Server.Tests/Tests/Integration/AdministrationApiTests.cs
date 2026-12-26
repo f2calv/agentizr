@@ -93,6 +93,7 @@ public sealed class AdministrationApiTests(AgentDefinitionAdministrationWebAppli
         Assert.Equal(nameof(AgentType.Ollama), assistant.ActiveProviderType);
         Assert.Equal(10, agents.PageSize);
         var provider = Assert.Single(catalogue!.Providers);
+        Assert.Equal(1, Assert.Single(catalogue.SupportedSchemaVersions));
         Assert.Equal("test", provider.Name);
         Assert.Equal("http://localhost:11434", provider.EndpointAuthority);
         Assert.Equal(ProviderCredentialSources.None, provider.CredentialSource);

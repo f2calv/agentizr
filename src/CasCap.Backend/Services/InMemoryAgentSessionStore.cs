@@ -6,6 +6,23 @@ internal sealed class InMemoryAgentSessionStore(
     ITenantContext tenantContext) : IAgentSessionStore
 {
     /// <inheritdoc/>
+    public ValueTask<string?> GetSessionVersionAsync(string agentName, string sessionId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string? version = null;
+        foreach (var entry in state.Sessions)
+        {
+            var key = entry.Key;
+            if (key.Tenant != tenantContext.TenantId || key.Agent != agentName || key.Session != sessionId)
+                continue;
+            if (version is not null)
+                throw AgentSessionPayload.NewSessionRequired();
+            version = key.Version;
+        }
+        return ValueTask.FromResult(version);
+    }
+
+    /// <inheritdoc/>
     public ValueTask<string?> GetAsync(
         string agentName,
         string definitionVersion,
@@ -30,15 +47,17 @@ internal sealed class InMemoryAgentSessionStore(
     }
 
     /// <inheritdoc/>
-    public ValueTask DeleteAsync(
+    public ValueTask<bool> DeleteAsync(
         string agentName,
-        string definitionVersion,
         string sessionId,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        state.Sessions.TryRemove(GetKey(agentName, definitionVersion, sessionId), out _);
-        return ValueTask.CompletedTask;
+        var removed = false;
+        foreach (var (key, _) in state.Sessions)
+            if (key.Tenant == tenantContext.TenantId && key.Agent == agentName && key.Session == sessionId)
+                removed |= state.Sessions.TryRemove(key, out _);
+        return ValueTask.FromResult(removed);
     }
 
     /// <inheritdoc/>
@@ -50,7 +69,7 @@ internal sealed class InMemoryAgentSessionStore(
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return ValueTask.FromResult(state.Sessions.GetValueOrDefault(
+        return ValueTask.FromResult(state.Snapshots.GetValueOrDefault(
             GetSnapshotKey(agentName, definitionVersion, sessionId, snapshotName)));
     }
 
@@ -64,7 +83,7 @@ internal sealed class InMemoryAgentSessionStore(
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        state.Sessions[GetSnapshotKey(agentName, definitionVersion, sessionId, snapshotName)] = sessionStateJson;
+        state.Snapshots[GetSnapshotKey(agentName, definitionVersion, sessionId, snapshotName)] = sessionStateJson;
         return ValueTask.CompletedTask;
     }
 
@@ -77,12 +96,12 @@ internal sealed class InMemoryAgentSessionStore(
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        state.Sessions.TryRemove(GetSnapshotKey(agentName, definitionVersion, sessionId, snapshotName), out _);
+        state.Snapshots.TryRemove(GetSnapshotKey(agentName, definitionVersion, sessionId, snapshotName), out _);
         return ValueTask.CompletedTask;
     }
 
-    private string GetKey(string agentName, string definitionVersion, string sessionId) =>
-        AgentStateKey.Create(tenantContext.TenantId, agentName, definitionVersion, sessionId);
+    private (string, string, string, string) GetKey(string agentName, string definitionVersion, string sessionId) =>
+        (tenantContext.TenantId, agentName, sessionId, definitionVersion);
 
     private string GetSnapshotKey(string agentName, string definitionVersion, string sessionId, string snapshotName) =>
         AgentStateKey.CreateSnapshot(tenantContext.TenantId, agentName, definitionVersion, sessionId, snapshotName);

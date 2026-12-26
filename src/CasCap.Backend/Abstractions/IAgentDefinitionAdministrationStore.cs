@@ -1,8 +1,15 @@
 namespace CasCap.Abstractions;
 
 /// <summary>Publishes, reads and activates immutable definitions for the current tenant.</summary>
-public interface IAgentDefinitionAdministrationStore
+public interface IAgentDefinitionAdministrationStore : IAgentDefinitionStore
 {
+    async ValueTask<AgentDefinition?> IAgentDefinitionStore.GetAsync(string agentName, CancellationToken cancellationToken) =>
+        (await GetActiveAsync(agentName, cancellationToken))?.Definition;
+
+    async ValueTask<AgentDefinition?> IAgentDefinitionStore.GetPinnedAsync(
+        string agentName, string version, CancellationToken cancellationToken) =>
+        (await GetVersionAsync(agentName, version, cancellationToken))?.Definition;
+
     /// <summary>Publishes an immutable definition snapshot without activating it.</summary>
     public ValueTask PublishAsync(
         AgentDefinition definition,

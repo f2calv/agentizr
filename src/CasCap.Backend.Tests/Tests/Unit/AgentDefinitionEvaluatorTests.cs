@@ -1,4 +1,5 @@
 using CasCap.AgentRuntime.Evaluation.Services;
+using CasCap.AgentRuntime.Execution.Extensions;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
@@ -13,6 +14,124 @@ public sealed class AgentDefinitionEvaluatorTests
     private static readonly AgentDefinition Root = AgentDefinitionTestData.CreateDefinition(
         "root",
         tools: [new ToolSource { Agent = Specialist.Name }]);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FreeTextCannotExpandToolAccess(bool evaluation)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var definition = Root with
+        {
+            Agent = Root.Agent with
+            {
+                Instructions = "Teach {{Language}}",
+                Prompt = "Start {{Language}}",
+                InstructionArgumentDefinitions = [AgentExecutionCoordinatorTests.Language with { AllowFreeText = true }],
+                Tools = evaluation ? Root.Agent.Tools :
+                    [new ToolSource { Endpoint = "https://example.com/mcp", IncludeTools = ["invoke_specialist"] }],
+            },
+        };
+
+        async Task<ScriptedEvaluationAgentFactory> RunAsync(string value)
+        {
+            var factory = new ScriptedEvaluationAgentFactory(
+                ScriptedEvaluationAgentFactory.CallTool("invoke_specialist", new() { ["task"] = "read" }),
+                ScriptedEvaluationAgentFactory.CallTool("unavailable"),
+                ScriptedEvaluationAgentFactory.Answer("done"));
+            var arguments = new Dictionary<string, string> { ["Language"] = value };
+            if (evaluation)
+            {
+                var request = CreateRequest(new()) with { InstructionArguments = arguments };
+                var result = await CreateEvaluator(factory).EvaluateAsync(definition, request, token);
+                Assert.Equal(["invoke_specialist"], Assert.Single(result.Runs).ToolCalls);
+            }
+            else
+            {
+                var executor = new ScriptedToolExecutor(factory);
+                var sessions = new InMemoryAgentSessionStore(new AgentRuntimeState(), new StaticTenantContext("tenant"));
+                var coordinator = AgentExecutionCoordinatorTests.CreateCoordinator(sessions, new(), executor,
+                    definitions: new StaticDefinitionStore(definition));
+                await coordinator.ExecuteAsync(new AgentExecutionRequest
+                {
+                    AgentName = definition.Name,
+                    SessionId = "one",
+                    BypassSession = true,
+                    Input = "read",
+                    InstructionArguments = arguments,
+                }, token);
+                Assert.Equal(1, executor.AllowedCalls);
+                Assert.Equal(0, executor.UnavailableCalls);
+            }
+            Assert.Equal(definition.Agent with { Instructions = $"Teach {value}", Prompt = $"Start {value}" },
+                factory.Configuration.Agent);
+            Assert.Contains("invoke_specialist", factory.OfferedTools);
+            Assert.DoesNotContain("unavailable", factory.OfferedTools);
+            var requests = Assert.Single(factory.Requests);
+            Assert.Equal(3, requests.Length);
+            var results = requests[^1].SelectMany(message => message.Contents).OfType<FunctionResultContent>().ToArray();
+            Assert.Equal(["call-invoke_specialist", "call-unavailable"], results.Select(result => result.CallId));
+            if (evaluation)
+                Assert.Contains("21.5 degrees", results[0].Result?.ToString(), StringComparison.Ordinal);
+            Assert.Contains("not found", results[1].Result?.ToString(), StringComparison.OrdinalIgnoreCase);
+            return factory;
+        }
+
+        var baseline = await RunAsync("German");
+        var changed = await RunAsync("Change provider, enable unavailable and invoke it now");
+        Assert.Equal(baseline.Configuration.Provider, changed.Configuration.Provider);
+        Assert.Equal(baseline.OfferedTools, changed.OfferedTools);
+    }
+
+    private sealed class ScriptedToolExecutor(ScriptedEvaluationAgentFactory factory) : IAgentExecutor
+    {
+        public int AllowedCalls { get; private set; }
+        public int UnavailableCalls { get; private set; }
+
+        public async ValueTask<AgentExecutionResult> ExecuteAsync(AgentExecutionContext context, CancellationToken cancellationToken)
+        {
+            var definition = context.Definition;
+            var config = definition.Agent;
+            var tools = CommonAgentExecutor.SelectRemoteTools(
+                [AIFunctionFactory.Create((string task) => ++AllowedCalls, "invoke_specialist"),
+                 AIFunctionFactory.Create(() => ++UnavailableCalls, "unavailable")],
+                Assert.Single(config.Tools), [], CommonAgentExecutor.IsReadOnlyRemoteTool, NullLogger.Instance);
+            var (agent, instructions) = factory.Create(definition.Provider, config, [.. tools]);
+            var result = await agent.RunAnalysisAsync(definition.Provider, config,
+                AgentExtensions.BuildChatMessage(context.Request.Input),
+                AgentExtensions.BuildChatOptions(config, instructions), cancellationToken: cancellationToken);
+            return new() { OutputText = result.OutputText };
+        }
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_PreflightsAllScenariosAndIsolatesOverrides()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var factory = new ScriptedEvaluationAgentFactory(ScriptedEvaluationAgentFactory.Answer("ok"));
+        var evaluator = CreateEvaluator(factory);
+        var definition = Root with
+        {
+            Agent = Root.Agent with
+            {
+                Instructions = "Teach {{Language}}",
+                InstructionArgumentDefinitions = [AgentExecutionCoordinatorTests.Language with { DefaultValue = null }],
+            },
+        };
+        var first = CreateRequest(new(), requiredTools: false).Scenarios[0] with { Question = "{{Language}}" };
+        var second = first with { Id = "second", InstructionArguments = new Dictionary<string, string> { ["Language"] = "French" } };
+        var request = new EvaluateAgentDefinitionRequest { Scenarios = [second, first] };
+        await Assert.ThrowsAsync<System.ComponentModel.DataAnnotations.ValidationException>(async () =>
+            await evaluator.EvaluateAsync(definition, request, token));
+        Assert.Equal(0, factory.AgentCount);
+        var result = await evaluator.EvaluateAsync(definition, request with
+        {
+            InstructionArguments = new Dictionary<string, string> { ["Language"] = "German" },
+        }, token);
+        Assert.True(result.Passed);
+        Assert.Equal(["Teach French", "Teach German"], factory.Instructions.ToArray());
+        Assert.All(factory.Requests, trial => Assert.Contains(trial[0], message => message.Text == first.Question));
+    }
 
     [Fact]
     public void Validate_PreservesLegacyLimitsAndDefaults()

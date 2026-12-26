@@ -5,4 +5,8 @@ public interface IAgentDefinitionStore
 {
     /// <summary>Gets the named definition, or <see langword="null" /> when it is not available to the tenant.</summary>
     public ValueTask<AgentDefinition?> GetAsync(string agentName, CancellationToken cancellationToken);
+
+    /// <summary>Reads an immutable tenant version when the active pointer has moved.</summary>
+    public ValueTask<AgentDefinition?> GetPinnedAsync(string agentName, string version, CancellationToken cancellationToken) =>
+        ValueTask.FromResult<AgentDefinition?>(null);
 }

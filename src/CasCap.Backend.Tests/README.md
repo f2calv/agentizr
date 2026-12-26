@@ -22,7 +22,7 @@ Document and logging cases run in both configurations; Release proves the publis
 | `AgentRuntimeMetricsTests` | 5 | 5 |
 | `AgentSessionLockTests` | 3 | 5 |
 | `AuthenticatedTenantContextTests` | 4 | 4 |
-| `CachedAgentDefinitionStoreTests` | 3 | 3 |
+| `CachedAgentDefinitionStoreTests` | 6 | 6 |
 | `CommonAgentExecutorTests` | 7 | 7 |
 | `McpCallerIdentityTests` | 3 | 3 |
 | `McpCallerTransportTests` | 1 | 2 |

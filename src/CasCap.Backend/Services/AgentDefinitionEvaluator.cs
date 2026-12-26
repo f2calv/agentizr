@@ -65,6 +65,11 @@ internal sealed class AgentDefinitionEvaluator(
         EvaluateAgentDefinitionRequest request,
         CancellationToken cancellationToken)
     {
+        InstructionArgumentResolver.ValidateSupplied(definition, request.InstructionArguments);
+        // Resolve the entire batch before looking up credentials or discovering tools for the first trial.
+        var scenarios = request.Scenarios.Select(scenario => (Scenario: scenario,
+            Text: InstructionArgumentResolver.Resolve(definition,
+                MergeArguments(request.InstructionArguments, scenario.InstructionArguments)))).ToArray();
         var logger = loggerFactory.CreateLogger<AgentDefinitionEvaluator>();
         var apiKey = await credentialStore.GetApiKeyAsync(definition.Agent.Provider, cancellationToken);
         var provider = definition.Provider with { ApiKey = apiKey };
@@ -75,13 +80,13 @@ internal sealed class AgentDefinitionEvaluator(
             var toolSurface = await binder.BindAsync(definition, toolLeases, cancellationToken, legacy: true);
             var configured = definition with { Provider = provider };
             var runs = new List<AgentEvaluationRunResponse>();
-            foreach (var scenario in request.Scenarios)
+            foreach (var (scenario, text) in scenarios)
             {
                 var item = new EvaluationCase(scenario.Id, [new(scenario.Question, [])]);
                 for (var repetition = 1; repetition <= request.Repetitions; repetition++)
                 {
                     var trial = await runner.RunAsync(configured, item, repetition, toolSurface, timeout,
-                        cancellationToken, scenario.ToolResponses);
+                        cancellationToken, scenario.ToolResponses, resolved: text);
                     runs.Add(Grade(definition.Name, trial, scenario));
                 }
             }
@@ -111,6 +116,18 @@ internal sealed class AgentDefinitionEvaluator(
             foreach (var lease in toolLeases)
                 await lease.DisposeAsync();
         }
+    }
+
+    private static IReadOnlyDictionary<string, string>? MergeArguments(
+        IReadOnlyDictionary<string, string>? common,
+        IReadOnlyDictionary<string, string>? scenario)
+    {
+        if (common is null || scenario is null)
+            return common ?? scenario;
+        var merged = new Dictionary<string, string>(common, StringComparer.Ordinal);
+        foreach (var (key, value) in scenario)
+            merged[key] = value;
+        return merged;
     }
 
     private static AgentEvaluationRunResponse Grade(

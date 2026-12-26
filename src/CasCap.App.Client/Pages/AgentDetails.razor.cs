@@ -15,14 +15,17 @@ public partial class AgentDetails(
 
     private (string AppId, string AgentName)? _loadedAgent;
     private string? _loadedVersion;
+    private int _selectionRevision;
     private ApiResult<AdministrationDefinitionHistoryPageResponse>? _history;
     private DefinitionHistoryFilter _historyFilter = DefinitionHistoryFilter.Current;
     private int _historyPage = 1;
     private ApiResult<IReadOnlyList<AgentDefinitionActivationResponse>>? _activations;
     private ApiResult<AgentDefinitionSnapshotResponse>? _active;
     private ApiResult<AgentDefinitionSnapshotResponse>? _selected;
+    private IReadOnlyList<string> MarkdownWarnings { get; set; } = [];
     private ProviderCatalogueResponse? _catalogue;
     private bool _busy;
+    private bool _preview;
     private int ReviewRevision { get; set; }
 
     /// <summary>Gets or sets the app selected by the route.</summary>
@@ -85,6 +88,8 @@ public partial class AgentDetails(
             var activations = apiClient.GetActivationsAsync(AppId, AgentName, cancellationToken);
             var catalogue = apiClient.GetProvidersAsync(AppId, cancellationToken);
             var active = apiClient.GetActiveAsync(AppId, AgentName, cancellationToken);
+            await Task.WhenAll(history, activations, catalogue, active);
+            cancellationToken.ThrowIfCancellationRequested();
             _history = await history;
             _activations = await activations;
             _catalogue = (await catalogue).Value;
@@ -140,10 +145,19 @@ public partial class AgentDetails(
 
     private async Task LoadSelectedCoreAsync(CancellationToken cancellationToken)
     {
+        var revision = ++_selectionRevision;
         _loadedVersion = SelectedVersion;
         _selected = null;
-        if (_loadedVersion is { } version)
-            _selected = await apiClient.GetVersionAsync(AppId, AgentName, version, cancellationToken);
+        if (_loadedVersion is not { } version)
+            return;
+        var result = await apiClient.GetVersionAsync(AppId, AgentName, version, cancellationToken);
+        if (cancellationToken.IsCancellationRequested || revision != _selectionRevision || version != SelectedVersion)
+            return;
+        _selected = result.IsSuccess && (result.Value?.DefinitionVersion != version || result.Value.AgentName != AgentName)
+            ? new(ApiStatus.NotFound) : result;
+        if (_selected.IsSuccess)
+            MarkdownWarnings = InstructionMarkdownWarnings.Check(
+                DefinitionJson.GetText(_selected.Value!.Definition, "agent", "instructions") ?? string.Empty);
     }
 
     private async Task ActivateAsync(string version)

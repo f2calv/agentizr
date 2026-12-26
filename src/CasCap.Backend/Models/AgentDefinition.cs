@@ -16,6 +16,9 @@ public sealed record AgentDefinition : IValidatableObject
     /// <summary>Gets the configured agent.</summary>
     public required AgentConfig Agent { get; init; }
 
+    /// <summary>Retains source provenance for inline-only experiments after configuration materialization.</summary>
+    internal bool HasExternalInstructions { get; init; }
+
     /// <summary>Gets the provider configuration without credentials.</summary>
     public required ProviderConfig Provider { get; init; }
 
@@ -29,7 +32,14 @@ public sealed record AgentDefinition : IValidatableObject
     public Dictionary<string, string[]> MetadataFilters { get; init; } = [];
 
     /// <inheritdoc/>
-    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) =>
-        MetadataFilters is null ? [new("Metadata filters cannot be null.", [nameof(MetadataFilters)])]
-            : KnowledgeMetadata.ValidateFilters(MetadataFilters);
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (MetadataFilters is null)
+            yield return new("Metadata filters cannot be null.", [nameof(MetadataFilters)]);
+        else
+            foreach (var error in KnowledgeMetadata.ValidateFilters(MetadataFilters))
+                yield return error;
+        if (Agent?.Prompt is not null && InstructionArgumentResolver.ValidateDefinition(Agent) is { } errorMessage)
+            yield return new(errorMessage, [nameof(Agent.InstructionArgumentDefinitions)]);
+    }
 }

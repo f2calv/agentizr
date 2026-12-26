@@ -7,7 +7,9 @@ public sealed record CasePack(
 {
     /// <summary>One independently replayed conversation.</summary>
     public sealed record Case(string Id, IReadOnlyList<Turn> Turns, IReadOnlyList<Message>? History = null,
-        IReadOnlyDictionary<string, string>? Metadata = null);
+        IReadOnlyDictionary<string, string>? Metadata = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        IReadOnlyDictionary<string, string>? InstructionArguments = null);
 
     /// <summary>Synthetic user or assistant history, not a system instruction.</summary>
     public sealed record Message(string Role, string Content);

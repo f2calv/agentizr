@@ -1,0 +1,11 @@
+/* Keep the source toolbar but use only the shared, restricted preview. */
+.instruction-editor ::deep .bme__tabs {
+    display: none;
+}
+
+.spacing-before,
+.spacing-after {
+    overflow-x: auto;
+    padding: 0.75rem;
+    border: 1px solid var(--mud-palette-divider);
+}

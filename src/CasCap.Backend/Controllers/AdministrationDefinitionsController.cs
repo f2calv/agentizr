@@ -19,6 +19,22 @@ namespace CasCap.Controllers;
 [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
 public sealed class AdministrationDefinitionsController(AdministrationApiService administrationApiSvc) : ControllerBase
 {
+    /// <inheritdoc cref="AgentDefinitionApiService.PreviewDraft"/>
+    [HttpPost(AdministrationRoutes.DefinitionPreview, Name = "previewAgentDefinitionDraft")]
+    [EndpointSummary("Resolves an unpublished draft without inference or persistence")]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ResponseCache(NoStore = true)]
+    public Results<Ok<InstructionPreviewResponse>, ValidationProblem> PreviewDraft(
+        [StringLength(200, MinimumLength = 1)] string agentName,
+        [FromBody, Required] InstructionDraftPreviewRequest request,
+        CancellationToken cancellationToken)
+        => administrationApiSvc.Definitions.PreviewDraft(agentName, request, cancellationToken) switch
+        {
+            { Error: { } error } => TypedResults.ValidationProblem(new Dictionary<string, string[]> { [nameof(request.Definition)] = [error] }),
+            var result => TypedResults.Ok(result.Preview!),
+        };
+
     /// <inheritdoc cref="AgentDefinitionApiService.PublishAsync"/>
     [HttpPost(AdministrationRoutes.Definitions, Name = "PublishAdministeredDefinition")]
     [EndpointSummary("Publishes an immutable agent definition without activating it")]

@@ -1,5 +1,5 @@
-using System.Diagnostics;
 using CasCap.Exceptions;
+using System.Diagnostics;
 
 namespace CasCap.Services;
 
@@ -14,6 +14,7 @@ public sealed class AgentExecutionCoordinator(
     IAgentSessionCodec sessionCodec,
     IAgentExecutor executor,
     IAgentSessionLock sessionLock,
+    IOptions<AgentRuntimeConfig> runtimeConfig,
     AgentRunHistoryService? historySvc = null)
 {
     /// <summary>Executes one agent turn and persists returned session state when enabled.</summary>
@@ -29,13 +30,19 @@ public sealed class AgentExecutionCoordinator(
         {
             sessionLease = await sessionLock.AcquireAsync(
                 request.AgentName, request.SessionId, cancellationToken);
-            definition = await definitionStore.GetAsync(request.AgentName, cancellationToken);
+            definition = request.BypassSession
+                ? await definitionStore.GetAsync(request.AgentName, cancellationToken)
+                : await AgentSessionControlService.ResolveSessionAsync(
+                    definitionStore, sessionStore, request.AgentName, request.SessionId, cancellationToken);
             if (definition is null)
             {
                 metrics.RecordUnavailable(tenantContext.TenantId, request.AgentName, stopwatch.Elapsed);
                 return null;
             }
 
+            var resolved = InstructionArgumentResolver.Resolve(definition, request.InstructionArguments);
+            var redactor = new InstructionBindingRedactor(resolved, historySvc);
+            request = request with { InstructionArguments = null, RetentionFilter = redactor };
             var overrides = definition.Agent.Stateless
                 ? new AgentOverrideState { SessionEnabled = false }
                 : await overrideStore.GetAsync(
@@ -44,11 +51,20 @@ public sealed class AgentExecutionCoordinator(
                 request.SessionId,
                 cancellationToken);
             var sessionEnabled = overrides.SessionEnabled && !request.BypassSession;
-            var sessionStateJson = sessionEnabled
+            var stored = sessionEnabled
                 ? await sessionStore.GetAsync(request.AgentName, definition.Version, request.SessionId, cancellationToken)
                 : null;
+            var payload = stored is null ? null : AgentSessionPayload.Read(stored, definition.Version);
+            AgentSessionPayload.Proof? binding = null;
             if (sessionEnabled)
-                metrics.RecordHa(tenantContext.TenantId, "session.load", sessionStateJson is null ? "new" : "resumed");
+            {
+                var signer = new InstructionBindingFingerprintService(runtimeConfig.Value, tenantContext.TenantId,
+                    request.AgentName, definition.Version, request.SessionId);
+                if (payload is not null)
+                    signer.Verify(resolved.Values, payload.Binding);
+                binding = signer.Create(resolved.Values);
+                metrics.RecordHa(tenantContext.TenantId, "session.load", payload is null ? "new" : "resumed");
+            }
             var apiKey = await credentialStore.GetApiKeyAsync(definition.Agent.Provider, cancellationToken);
             historySvc?.ExcludeSecret(apiKey);
             if (!definition.Agent.Stateless && historySvc is not null)
@@ -58,9 +74,12 @@ public sealed class AgentExecutionCoordinator(
             var result = await executor.ExecuteAsync(new AgentExecutionContext
             {
                 Request = request,
-                Definition = definition,
+                Definition = resolved.Values.Count == 0 ? definition : definition with
+                {
+                    Agent = definition.Agent with { Instructions = resolved.Instructions, Prompt = resolved.Prompt },
+                },
                 ProviderApiKey = apiKey,
-                SessionStateJson = sessionStateJson,
+                SessionStateJson = payload?.SessionStateJson,
                 Overrides = overrides,
                 HistorySink = runId is { } id && historySvc is not null
                     ? (activity, token) => historySvc.AppendAsync(id, activity, token)
@@ -70,16 +89,19 @@ public sealed class AgentExecutionCoordinator(
             AgentSessionInspection? sessionInspection = null;
             if (sessionEnabled && result.SessionStateJson is not null)
             {
+                var sessionState = redactor.HasExclusions
+                    ? CommonAgentSessionCodec.ProtectContent(result.SessionStateJson, redactor)
+                    : result.SessionStateJson;
                 await sessionStore.SetAsync(
                     request.AgentName,
                     definition.Version,
                     request.SessionId,
-                    result.SessionStateJson,
+                    new AgentSessionPayload(definition.Version, sessionState, binding).Serialize(),
                     cancellationToken);
                 sessionInspection = await sessionCodec.InspectAsync(
                     definition,
                     apiKey,
-                    result.SessionStateJson,
+                    sessionState,
                     cancellationToken);
             }
 

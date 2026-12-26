@@ -60,8 +60,9 @@ dotnet publish "$PROJECT" \
     -p:BuildWorkflow="$GITHUB_WORKFLOW" \
     -p:BuildRunId="$GITHUB_RUN_ID" \
     -p:BuildRunNumber="$GITHUB_RUN_NUMBER"
-# The administration frontend cannot start without the framework script.
+# Require both Blazor startup and the Markdown editor's accessible input label.
 test -f /app/publish/wwwroot/_framework/blazor.web.js
+test -s /app/publish/wwwroot/instruction-markdown-editor.js
 ln -s "$WORKLOAD.dll" /app/publish/entrypoint.dll
 EOF
 
