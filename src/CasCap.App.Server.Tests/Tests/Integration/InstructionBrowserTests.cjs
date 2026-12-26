@@ -42,7 +42,13 @@ async function review(page, origin) {
     await page.locator('.instruction-preview').getByText('New rule').waitFor();
     await activate(button('Source'));
     await activate(link('New version from v2'));
-    const editor = page.locator('.instruction-editor textarea:visible');
+    const editor = page.getByRole('textbox', { name: 'Instructions', exact: true });
+    await editor.waitFor();
+    await page.reload();
+    await editor.waitFor({ timeout: 45000 });
+    assert.equal(await page.getByText(/accessible input label could not be initialized/).count(), 0);
+    await button('Add argument').waitFor();
+    await button('Resolved Preview').waitFor();
     await tabTo(editor);
     await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.insertText('Draft text');
