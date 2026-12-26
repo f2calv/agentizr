@@ -4,7 +4,9 @@ namespace CasCap.Services;
 
 /// <summary>Redis read-through cache over the PostgreSQL definition authority.</summary>
 /// <remarks>
-/// Immutable snapshots are cached separately from short-lived active pointers.
+/// Immutable snapshots are cached separately from short-lived active pointers. Concurrent misses on one
+/// snapshot load it once. Pointers are read without that wait because their deadline is fixed before the
+/// PostgreSQL read, and a caller queued behind another could outlive it.
 /// </remarks>
 internal sealed class CachedAgentDefinitionStore(
     PostgresAgentDefinitionStore innerStore,
@@ -22,35 +24,25 @@ internal sealed class CachedAgentDefinitionStore(
         if (definitionVersion is null)
             return null;
         var key = AgentDefinitionCacheKey.Create(tenantContext.TenantId, agentName, definitionVersion);
+        AgentDefinition? loaded = null;
         try
         {
-            var cached = await distributedCache.Get<AgentDefinition>(key);
+            var definition = await distributedCache.Get<AgentDefinition>(
+                key,
+                async () => (loaded = await LoadAsync())!,
+                absoluteExpiration: timeProvider.GetUtcNow().AddMinutes(runtimeConfig.Value.DefinitionCacheExpirationMinutes));
             ReportCacheAvailable();
-            if (cached is not null)
-                return cached;
+            return definition;
         }
         catch (RedisException)
         {
             ReportCacheUnavailable();
         }
+        //A failed cache write leaves the definition already loaded, so PostgreSQL is not read twice.
+        return loaded ?? await LoadAsync();
 
-        var definition = (await innerStore.GetVersionAsync(agentName, definitionVersion, cancellationToken))?.Definition;
-        if (definition is not null)
-        {
-            try
-            {
-                await distributedCache.Set(
-                    key,
-                    definition,
-                    slidingExpiration: TimeSpan.FromMinutes(runtimeConfig.Value.DefinitionCacheExpirationMinutes));
-                ReportCacheAvailable();
-            }
-            catch (RedisException)
-            {
-                ReportCacheUnavailable();
-            }
-        }
-        return definition;
+        async Task<AgentDefinition?> LoadAsync() =>
+            (await innerStore.GetVersionAsync(agentName, definitionVersion, cancellationToken))?.Definition;
     }
 
     /// <inheritdoc/>

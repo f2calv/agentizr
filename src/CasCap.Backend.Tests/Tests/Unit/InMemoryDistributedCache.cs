@@ -9,6 +9,12 @@ internal sealed class InMemoryDistributedCache : IDistributedCache
 {
     private readonly ConcurrentDictionary<string, object> _values = new(StringComparer.Ordinal);
 
+    /// <summary>Absolute expirations passed with created or stored entries, keyed by cache key.</summary>
+    public ConcurrentDictionary<string, DateTimeOffset?> AbsoluteExpirations { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Thrown by every write when set, after any entry has been created.</summary>
+    public Exception? WriteFailure { get; set; }
+
     /// <inheritdoc/>
     public event EventHandler<PostEvictionEventArgs> PostEvictionEvent
     {
@@ -34,7 +40,8 @@ internal sealed class InMemoryDistributedCache : IDistributedCache
             return null;
 
         var created = await createItem();
-        _values[key] = created;
+        if (created is not null)
+            await Set(key, created, slidingExpiration, absoluteExpiration, flags);
         return created;
     }
 
@@ -51,8 +58,13 @@ internal sealed class InMemoryDistributedCache : IDistributedCache
         T cacheEntry,
         TimeSpan? slidingExpiration = null,
         DateTimeOffset? absoluteExpiration = null,
-        CommandFlags flags = CommandFlags.None) where T : class =>
-        Set(key, cacheEntry);
+        CommandFlags flags = CommandFlags.None) where T : class
+    {
+        if (WriteFailure is not null)
+            return Task.FromException(WriteFailure);
+        AbsoluteExpirations[key] = absoluteExpiration;
+        return Set(key, cacheEntry);
+    }
 
     /// <inheritdoc/>
     public Task<bool> Delete(string key, CommandFlags flags = CommandFlags.None) =>

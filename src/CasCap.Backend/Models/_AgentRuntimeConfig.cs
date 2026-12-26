@@ -18,7 +18,8 @@ public sealed record AgentRuntimeConfig : IAppConfig, IValidatableObject
     [Range(1, 24 * 365)]
     public int StateSlidingExpirationHours { get; init; } = 24 * 7;
 
-    /// <summary>Gets the Redis active-definition cache duration in minutes.</summary>
+    /// <summary>Gets the immutable definition cache duration in minutes, measured from population.</summary>
+    /// <remarks>Reads do not extend it. Used by <see cref="CasCap.Services.CachedAgentDefinitionStore"/>.</remarks>
     [Range(1, 24 * 60)]
     public int DefinitionCacheExpirationMinutes { get; init; } = 60;
 
