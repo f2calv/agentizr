@@ -79,19 +79,23 @@ public partial class DefinitionComparison(AdministrationApiClient apiClient, Nav
     {
         HistoryFailure = null;
         var versions = new List<AdministrationDefinitionVersionResponse>();
-        for (var page = 1; ; page++)
+        var page = 1;
+        int totalCount;
+        do
         {
-            var result = await apiClient.GetHistoryAsync(AppId, AgentName, DefinitionHistoryFilter.All, page, 100, token);
+            var result = await apiClient.GetHistoryAsync(AppId, AgentName, DefinitionHistoryFilter.All, page++, 100, token);
             token.ThrowIfCancellationRequested();
             if (!result.IsSuccess || result.Value is not { } history)
             {
                 HistoryFailure = result.IsSuccess ? new(ApiStatus.Failed) : result;
                 return;
             }
-            versions.AddRange(history.Items);
-            if (versions.Count >= history.TotalCount || history.Items.Count == 0)
+            if (history.Items.Count == 0)
                 break;
+            versions.AddRange(history.Items);
+            totalCount = history.TotalCount;
         }
+        while (versions.Count < totalCount);
         Versions = versions.DistinctBy(item => item.DefinitionVersion).ToArray();
     }
 
