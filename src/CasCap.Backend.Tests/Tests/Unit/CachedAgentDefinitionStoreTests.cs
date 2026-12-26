@@ -212,7 +212,7 @@ public sealed class CachedAgentDefinitionStoreTests : IAsyncLifetime
             InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            if (_gate is not null && command.CommandText.Contains("LIMIT 2", StringComparison.Ordinal))
+            if (_gate is not null && command.CommandText.Contains("FROM \"agent_definition_snapshots\"", StringComparison.Ordinal))
             {
                 Interlocked.Increment(ref _heldCount);
                 await _gate.Task.WaitAsync(cancellationToken);
