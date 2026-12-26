@@ -45,7 +45,10 @@ public sealed class AdministrationDefinitionUiTests
         Assert.Contains("class=\"removed\"", html, StringComparison.Ordinal);
         Assert.Contains("class=\"added\"", html, StringComparison.Ordinal);
         Assert.Contains("Show whitespace", html, StringComparison.Ordinal);
-        Assert.Equal(2, handler.Requests.Count);
+        Assert.Contains("Original version", html, StringComparison.Ordinal);
+        Assert.Contains("Revised version", html, StringComparison.Ordinal);
+        Assert.Contains("v1 (archived)", html, StringComparison.Ordinal);
+        Assert.Equal(3, handler.Requests.Count);
         Assert.All(handler.Requests, request => Assert.StartsWith("GET ", request, StringComparison.Ordinal));
     }
 
@@ -94,12 +97,13 @@ public sealed class AdministrationDefinitionUiTests
             var editor = Assert.Single(controls.OfType<InstructionMarkdownEditor>());
             await editor.ValueChanged.InvokeAsync("");
             Assert.Contains("Instruction source: 0 Unicode", root.ToHtmlString(), StringComparison.Ordinal);
+            Assert.Contains("Token estimate: 0 (cl100k_base)", root.ToHtmlString(), StringComparison.Ordinal);
             const string source = "# {{Name}}\n\U0001F600";
             await editor.ValueChanged.InvokeAsync(source);
             await ClickAsync(controls, "instruction-preview");
             var html = root.ToHtmlString();
             Assert.Contains("Instruction source: 12 Unicode", html, StringComparison.Ordinal);
-            Assert.Contains("Token estimate: unavailable", html, StringComparison.Ordinal);
+            Assert.Contains("Token estimate: 6 (cl100k_base)", html, StringComparison.Ordinal);
             Assert.Contains("MD022", html, StringComparison.Ordinal);
             Assert.Contains("{{Name}}", html, StringComparison.Ordinal);
             await ClickAsync(controls, "instruction-source");
@@ -642,7 +646,7 @@ public sealed class AdministrationDefinitionUiTests
                         AllowedProviderAuthorities = [],
                         AllowedMcpAuthorities = [],
                         AllowedServiceTools = [],
-                        SupportedSchemaVersions = [1, 2],
+                        SupportedSchemaVersions = [1],
                         PublicationSupported = true,
                     }),
                 var value when value == AdministrationRoutes.Format(AdministrationRoutes.Definitions, AppId, AgentName) =>

@@ -13,7 +13,8 @@ publication. Callers can adapt one definition to different lessons without copyi
 
 - **AC1:** From history, choose two published versions of one agent, including inactive or archived
   versions. A shareable split view aligns numbered Markdown lines, labels both versions and shows
-  additions, removals, spacing changes and context. Swap sides or return to either definition.
+  additions, removals, spacing changes and context. Switch either version above its column,
+  swap sides or return to either definition.
   Identical sources show no changes; empty or long sources lose no differences.
 
 ### User Story 2 - Improve draft spacing (Priority: P1)
@@ -50,7 +51,7 @@ publication. Callers can adapt one definition to different lessons without copyi
 - **AC4:** Switching versions or editing updates the adjacent instruction-source count in Unicode
   code points (empty: zero). The source count stays visible and unchanged when toggling preview.
   Only Resolved Preview shows a second count, labelled "Resolved instructions". Label token
-  estimates with their basis or show unavailable. Neither count represents full context or billed usage.
+  estimates with the local `cl100k_base` basis. Neither count represents full context or billed usage.
 
 ### User Story 5 - Reuse a tutor (Priority: P2)
 
@@ -91,13 +92,13 @@ publication. Callers can adapt one definition to different lessons without copyi
 
 ### Public contracts and compatibility
 
-Publish new definitions as schema 2. Keep published schema 1 definitions readable, immutable
-and usable without declarations. Update Agentizr's runtime and typed client together;
+Use schema 1 with optional declarations. Keep published definitions immutable and treat text
+without declarations literally. Update Agentizr's runtime and typed client together;
 older clients need not work. Downstream application changes and verification belong to
 separate rollout checks, not this feature's acceptance. V1 text runs and streams, realtime setup, evaluation scenarios
 and Resolved Preview accept optional `instructionArguments` so callers can omit defaulted values.
 
-Sessions created before the new session format cannot resume, even for schema 1 definitions.
+Sessions created before the new session format cannot resume.
 Tell the caller to start a new session without modifying or replaying the old conversation.
 
 ## Success Criteria

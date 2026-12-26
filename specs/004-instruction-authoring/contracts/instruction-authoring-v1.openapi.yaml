@@ -9,8 +9,8 @@ info:
     existing run, stream, definition-evaluation, comparison-evaluation and realtime-call requests.
     Definition evaluation accepts request defaults and per-scenario overrides.
     Comparison and experiment packs carry bindings per case. Validate all cases before inference.
-    New publications use schema 2, including definitions without declarations. Existing schema 1
-    snapshots are read literally. Resuming a bound session requires the same effective values;
+    Definition schema 1 supports optional declarations. Text without declarations
+    remains literal. Resuming a bound session requires the same effective values;
     incompatible state requires a fresh session. Never send bindings in URLs.
 servers:
   - url: /
@@ -147,7 +147,7 @@ components:
       type: array
       description: >
         Stored as instructionArgumentDefinitions in the agent object of definition schema
-        version 2. Omit for a literal, non-parameterized definition.
+        version 1. Omit for a literal, non-parameterized definition.
       items:
         $ref: '#/components/schemas/InstructionArgumentDeclaration'
     InstructionArgumentDeclaration:
@@ -212,7 +212,7 @@ components:
         definition:
           type: object
           description: >
-            Secret-free, unpublished definition document using schema version 2; argument
+            Secret-free, unpublished definition document using schema version 1; argument
             declarations are provided in agent.instructionArgumentDefinitions.
         instructionArguments:
           $ref: '#/components/schemas/InstructionArguments'
@@ -238,6 +238,7 @@ components:
           type: integer
           minimum: 0
         tokenEstimate:
+          description: Local cl100k_base count of resolved instructions, not full context or billed usage.
           oneOf:
             - type: 'null'
             - type: object

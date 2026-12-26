@@ -102,7 +102,7 @@ No foundational tasks: the existing administration, definition, runtime and sess
 
 **Goal**: Show instruction-source size in Unicode code points and avoid unsupported token estimates.
 
-**Independent Test**: Edit and switch between synthetic versions, including empty text and supplementary Unicode characters; confirm the source count updates, Markdown Preview toggling does not change it, and any token estimate states its basis or is unavailable.
+**Independent Test**: Switch versions and edit empty and supplementary Unicode text. Confirm Unicode and `cl100k_base` counts update and Markdown Preview toggling leaves both unchanged.
 
 ### Tests for User Story 4
 
@@ -110,12 +110,12 @@ No foundational tasks: the existing administration, definition, runtime and sess
 
 ### Implementation for User Story 4
 
-- [X] T015 [US4] Display the instruction-source Unicode code-point count adjacent to the source editor and selected-version view, updating on edits/version changes but not Markdown Preview toggles; keep token estimates unavailable unless an exact estimator and basis exist, in `src/CasCap.App.Client/Pages/DefinitionEditor.razor`, `src/CasCap.App.Client/Pages/DefinitionEditor.razor.cs`, `src/CasCap.App.Client/Pages/AgentDetails.razor` and `src/CasCap.App.Client/Pages/AgentDetails.razor.cs`.
+- [X] T015 [US4] Display Unicode code points and local `cl100k_base` token estimates in `src/CasCap.App.Client/Components/InstructionSourceSize.razor` beside the editor and selected version. Update on edits and version changes, not Markdown Preview toggles.
 - [X] T016 [US4] Test source-size updates, zero for empty text, Markdown Preview stability and the distinction between source size, full context and billed usage in `src/CasCap.App.Server.Tests/Tests/Integration/AdministrationDefinitionUiTests.cs`.
   Explain that the source count is a Unicode code-point count and that a token estimate names its exact
-  tokenizer/basis or is shown unavailable rather than implying full context or billed usage.
+  tokenizer rather than implying full context or billed usage.
 
-**Checkpoint**: The displayed count measures the instruction source only and does not imply a token or billing estimate.
+**Checkpoint**: Both source counts measure instructions only, not full context or billing.
 
 ---
 
@@ -127,8 +127,8 @@ No foundational tasks: the existing administration, definition, runtime and sess
 
 ### Implementation and focused tests for User Story 5
 
-- [X] T017 [US5] Add schema-version-2 argument declarations and editor draft/form serialization while preserving schema-version-1 definitions as unparameterized in `src/CasCap.AgentRuntime.Execution/Models/_AgentConfig.cs`, `src/CasCap.Backend/Models/AgentDefinition.cs`, `src/CasCap.App.Client/Models/DefinitionDraft.cs` and `src/CasCap.App.Client/Models/DefinitionForm.cs`; implement the constraints documented in `specs/004-instruction-authoring/data-model.md` for `AgentConfig.instructionArgumentDefinitions[].name`, `AgentConfig.instructionArgumentDefinitions[].description`, `AgentConfig.instructionArgumentDefinitions[].required`, `AgentConfig.instructionArgumentDefinitions[].defaultValue`, `AgentConfig.instructionArgumentDefinitions[].choices` and `AgentConfig.instructionArgumentDefinitions[].allowFreeText`, including ordinal name uniqueness. Apply the OpenAPI choice-entry constraints to every `choices` array: each entry must be nonblank, single-line and at most 256 Unicode code points, and entries must be unique even when `allowFreeText` is true.
-  Publish every new definition as schema 2, even without declarations, through
+- [X] T017 [US5] Add optional schema 1 declarations and editor draft/form serialization in `src/CasCap.AgentRuntime.Execution/Models/_AgentConfig.cs`, `src/CasCap.Backend/Models/AgentDefinition.cs`, `src/CasCap.App.Client/Models/DefinitionDraft.cs` and `src/CasCap.App.Client/Models/DefinitionForm.cs`; implement the constraints documented in `specs/004-instruction-authoring/data-model.md` for `AgentConfig.instructionArgumentDefinitions[].name`, `AgentConfig.instructionArgumentDefinitions[].description`, `AgentConfig.instructionArgumentDefinitions[].required`, `AgentConfig.instructionArgumentDefinitions[].defaultValue`, `AgentConfig.instructionArgumentDefinitions[].choices` and `AgentConfig.instructionArgumentDefinitions[].allowFreeText`, including ordinal name uniqueness. Apply the OpenAPI choice-entry constraints to every `choices` array: each entry must be nonblank, single-line and at most 256 Unicode code points, and entries must be unique even when `allowFreeText` is true.
+  Publish every new definition as schema 1, with or without declarations, through
   `src/CasCap.Backend/Services/AgentDefinitionAdministrationService.cs` and
   `src/CasCap.Backend/Services/PostgresAgentDefinitionStore.cs`. Never rewrite published versions.
   Preserve existing `metadataFilters` in the draft and publication path when unchanged; validate
@@ -171,7 +171,7 @@ No foundational tasks: the existing administration, definition, runtime and sess
   Test the two-session continuity flow: start a French/German lesson in a new session, return to the
   original German/English session and continue its original conversation; verify the sessions remain
   separate and neither session inherits the other's choices or conversation state.
-  For schema 1 and 2 definitions, reject pre-envelope session JSON and snapshots before inference.
+  Reject pre-envelope session JSON and snapshots before inference.
   Assert a new-session prompt, unchanged old records and no conversation replay on fresh start.
   Rotate synthetic keys between session creation and resume. Verify new sessions use the new key,
   old sessions resume with the retained verification key, and unknown or retired key IDs reject
@@ -183,8 +183,8 @@ No foundational tasks: the existing administration, definition, runtime and sess
   active key ID for new bindings. On resume select the stored key ID, failing closed if unavailable.
 - [X] T028 [US5] Add declaration editing, authorized caller discovery and Resolved Preview of the instruction and default prompt to the existing editor and typed-client flow without changing the immutable definition during preview. Follow `specs/004-instruction-authoring/data-model.md` for `InstructionPreview.definitionVersion`, `InstructionPreview.prompt`, `InstructionPreview.instructions`, `InstructionPreview.instructionCodePoints` and `InstructionPreview.tokenEstimate` in `src/CasCap.App.Client/Pages/DefinitionEditor.razor`, `src/CasCap.App.Client/Pages/DefinitionEditor.razor.cs`, `src/CasCap.App.Client/Models/DefinitionDraft.cs`, `src/CasCap.App.Client/Models/DefinitionForm.cs` and `src/CasCap.App.Client/Services/AdministrationApiClient.cs`.
   Keep the source count visible. Only in Resolved Preview show `InstructionPreview.instructionCodePoints`
-  as "Resolved instructions" and label the token estimate basis or show unavailable.
-- [X] T029 [US5] Test schema 2 publication with and without declarations, immutable schema 1 reads, declaration round-tripping, defaults and overrides in Resolved Preview, separate source and resolved counts, consistent prompt/instruction substitutions, no value leakage in logs, URLs or persistence and optional V1 bindings in `src/CasCap.App.Server.Tests/Tests/Integration/AdministrationDefinitionUiTests.cs` and `src/CasCap.App.Server.Tests/Tests/Integration/AgentDefinitionAdministrationProtocolTests.cs`.
+  as "Resolved instructions" and label the token estimate basis.
+- [X] T029 [US5] Test schema 1 publication with and without declarations, immutable reads, declaration round-tripping, defaults and overrides in Resolved Preview, separate source and resolved counts, consistent prompt/instruction substitutions, no value leakage in logs, URLs or persistence and optional V1 bindings in `src/CasCap.App.Server.Tests/Tests/Integration/AdministrationDefinitionUiTests.cs` and `src/CasCap.App.Server.Tests/Tests/Integration/AgentDefinitionAdministrationProtocolTests.cs`.
   Verify Markdown Preview preserves literal `{{Name}}` while Resolved Preview substitutes it.
   Use different source and resolved lengths; assert only Resolved Preview shows the second count
   and switching views preserves the original source count.
@@ -201,14 +201,14 @@ No foundational tasks: the existing administration, definition, runtime and sess
 
 **Purpose**: Keep the contract and implementation walkthrough aligned with the completed stories.
 
-- [X] T030 Update the OpenAPI contract for schema-2 declarations, preview endpoints, optional V1 bindings, per-scenario evaluation bindings, authorization and side-effect guarantees in `specs/004-instruction-authoring/contracts/instruction-authoring-v1.openapi.yaml`.
+- [X] T030 Update the OpenAPI contract for schema 1 declarations, preview endpoints, optional V1 bindings, per-scenario evaluation bindings, authorization and side-effect guarantees in `specs/004-instruction-authoring/contracts/instruction-authoring-v1.openapi.yaml`.
 - [X] T031 Update focused offline test filters and acceptance walkthrough steps to match the implemented test names and safe preview/session behavior in `specs/004-instruction-authoring/quickstart.md`.
   Document the separate rollout checklist for downstream owners: use the matching typed client,
   verify defaults and overrides, resupply overrides on resume and start fresh for unsupported
   sessions. Do not change or certify downstream applications in this feature.
   For SC-001, prepare two synthetic versions with one addition, one removal and one spacing-only
   change. Time an unassisted maintainer from opening history to identifying all three changes and
-  explaining the Unicode source count and the token estimate's basis or unavailability.
+  explaining the Unicode source count and the token estimate's basis.
   Record elapsed time, findings and explanation.
   Pass only if all are correct in under five minutes. If no maintainer participates, report the
   exercise as unverified rather than substituting automated evidence.

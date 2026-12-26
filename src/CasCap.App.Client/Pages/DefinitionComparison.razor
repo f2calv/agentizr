@@ -10,11 +10,32 @@
 }
 else
 {
-    <MudButton Href="@Path(AppId, AgentName, Right, Left)">Swap sides</MudButton>
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Href="@Path(AppId, AgentName, Right, Left)">Swap sides</MudButton>
     <label><input type="checkbox" @bind="_showWhitespace" /> Show whitespace</label>
+    @if (HistoryFailure is { } historyFailure)
+    {
+        <PageState Status="historyFailure.Status" Errors="historyFailure.Errors" OnRetry="LoadAsync" />
+    }
     <div class="versions">
-        <MudLink Href="@VersionPath(Left)">Original: @Left</MudLink>
-        <MudLink Href="@VersionPath(Right)">Revised: @Right</MudLink>
+        @foreach (var original in new[] { true, false })
+        {
+            var version = original ? Left : Right;
+            var label = original ? "Original" : "Revised";
+            <div>
+                <MudLink Href="@VersionPath(version)">@label: @version</MudLink>
+                <select aria-label="@($"{label} version")" value="@version" disabled="@(Versions.Length == 0)"
+                        @onchange="args => SelectVersion(original, args)">
+                    @if (!Versions.Any(item => item.DefinitionVersion == version))
+                    {
+                        <option value="@version">@version</option>
+                    }
+                    @foreach (var item in Versions)
+                    {
+                        <option value="@item.DefinitionVersion">@item.DefinitionVersion@(item.IsArchived ? " (archived)" : item.IsActive ? " (active)" : "")</option>
+                    }
+                </select>
+            </div>
+        }
     </div>
     @if (UnavailableVersion is not null)
     {

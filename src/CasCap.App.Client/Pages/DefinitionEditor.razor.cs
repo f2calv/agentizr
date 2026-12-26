@@ -356,7 +356,7 @@ public partial class DefinitionEditor(
                     new PublishAgentDefinitionRequest
                     {
                         DefinitionVersion = version,
-                        SchemaVersion = _catalogue.SupportedSchemaVersions.Max(),
+                        SchemaVersion = 1,
                         Definition = payload,
                         ChangeReason = string.IsNullOrWhiteSpace(_form.ChangeReason) ? null : _form.ChangeReason.Trim(),
                     },

@@ -3,12 +3,14 @@ using Microsoft.AspNetCore.Components;
 namespace CasCap.Client.Pages;
 
 /// <summary>Compares two explicit immutable versions within one administration target.</summary>
-public partial class DefinitionComparison(AdministrationApiClient apiClient) : CancellableComponentBase
+public partial class DefinitionComparison(AdministrationApiClient apiClient, NavigationManager navigation) : CancellableComponentBase
 {
     private (string App, string Agent, string? Left, string? Right)? _loaded;
     private ApiResult<AgentDefinitionSnapshotResponse>? LoadFailure { get; set; }
     private string? UnavailableVersion { get; set; }
     private IReadOnlyList<InstructionVersionDiff.Row>? Rows { get; set; }
+    private AdministrationDefinitionVersionResponse[] Versions { get; set; } = [];
+    private ApiResult<AdministrationDefinitionHistoryPageResponse>? HistoryFailure { get; set; }
 
     /// <summary>Application selected by the route.</summary>
     [Parameter]
@@ -35,6 +37,12 @@ public partial class DefinitionComparison(AdministrationApiClient apiClient) : C
 
     private bool _showWhitespace;
 
+    private void SelectVersion(bool original, ChangeEventArgs args)
+    {
+        if (args.Value is string version && Left is not null && Right is not null)
+            navigation.NavigateTo(Path(AppId, AgentName, original ? version : Left, original ? Right : version));
+    }
+
     private string Display(InstructionVersionDiff.Row row) =>
         !_showWhitespace ? row.Text.TrimEnd('\r', '\n')
             : row.Text.Replace(' ', '·').Replace('\t', '→').Replace('\r', '␍').Replace('\n', '␊');
@@ -45,6 +53,11 @@ public partial class DefinitionComparison(AdministrationApiClient apiClient) : C
 
     private Task LoadAsync() => RunAsync(async token =>
     {
+        if (_loaded?.App != AppId || _loaded?.Agent != AgentName)
+        {
+            Versions = [];
+            HistoryFailure = null;
+        }
         _loaded = (AppId, AgentName, Left, Right);
         Rows = null;
         LoadFailure = null;
@@ -52,13 +65,35 @@ public partial class DefinitionComparison(AdministrationApiClient apiClient) : C
         if (string.IsNullOrWhiteSpace(Left) || string.IsNullOrWhiteSpace(Right))
             return;
 
+        if (Versions.Length == 0)
+            await LoadVersionsAsync(token);
         var left = await ReadAsync(Left, token);
         if (left is null)
             return;
-        var right = await ReadAsync(Right, token);
+        var right = Left == Right ? left : await ReadAsync(Right, token);
         if (right is not null)
             Rows = InstructionVersionDiff.Compare(left, right);
     }, renew: true);
+
+    private async Task LoadVersionsAsync(CancellationToken token)
+    {
+        HistoryFailure = null;
+        var versions = new List<AdministrationDefinitionVersionResponse>();
+        for (var page = 1; ; page++)
+        {
+            var result = await apiClient.GetHistoryAsync(AppId, AgentName, DefinitionHistoryFilter.All, page, 100, token);
+            token.ThrowIfCancellationRequested();
+            if (!result.IsSuccess || result.Value is not { } history)
+            {
+                HistoryFailure = result.IsSuccess ? new(ApiStatus.Failed) : result;
+                return;
+            }
+            versions.AddRange(history.Items);
+            if (versions.Count >= history.TotalCount || history.Items.Count == 0)
+                break;
+        }
+        Versions = versions.DistinctBy(item => item.DefinitionVersion).ToArray();
+    }
 
     private async Task<string?> ReadAsync(string version, CancellationToken token)
     {

@@ -67,7 +67,7 @@ internal static class DocumentPreparationPlanService
     }
 
     private static AgentDefinition Deserialize(AgentDefinitionSnapshotEntity snapshot) =>
-        snapshot.SchemaVersion is 1 or 2
+        snapshot.SchemaVersion == 1
             ? JsonSerializer.Deserialize<AgentDefinition>(snapshot.DefinitionJson, JsonSerializerOptions.Web)
                 ?? throw new InvalidOperationException("The selected preparation definition is empty.")
             : throw new InvalidOperationException("The selected preparation definition schema is unsupported.");

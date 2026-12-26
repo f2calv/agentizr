@@ -18,7 +18,7 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
 {
     private static PublishAgentDefinitionRequest Tutor() => AgentDefinitionTestData.CreatePublishRequest("tutor-v2") with
     {
-        SchemaVersion = 2,
+        SchemaVersion = 1,
         Definition = JsonSerializer.SerializeToElement(new
         {
             agent = AgentDefinitionTestData.CreateAgent() with
@@ -44,7 +44,7 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
         var client = new AgentDefinitionAdminClient(http);
         var request = Tutor();
         var snapshot = await client.PublishAsync("assistant", request, token);
-        Assert.Equal(2, snapshot.SchemaVersion);
+        Assert.Equal(1, snapshot.SchemaVersion);
         Assert.False(snapshot.IsActive);
         var discovered = await client.GetInstructionArgumentsAsync("assistant", request.DefinitionVersion, token);
         Assert.Equal(request.DefinitionVersion, discovered!.DefinitionVersion);
@@ -59,7 +59,9 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
         Assert.Equal("🌍 German / English", defaults.Instructions);
         Assert.Equal(18, defaults.InstructionCodePoints);
         Assert.Equal("Teach German in English", defaults.Prompt);
-        Assert.Null(defaults.TokenEstimate);
+        Assert.NotNull(defaults.TokenEstimate);
+        Assert.Equal("cl100k_base", defaults.TokenEstimate.Basis);
+        Assert.Equal(6, defaults.TokenEstimate.Count);
         var preview = await client.PreviewInstructionsAsync("assistant", request.DefinitionVersion, new()
         {
             InstructionArguments = new Dictionary<string, string> { ["Language"] = "French", ["BaseLanguage"] = "German" },
@@ -77,14 +79,14 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
     }
 
     [Fact]
-    public async Task InstructionPreview_RejectsSchemaOneDeclarationsAndInvalidBindings()
+    public async Task InstructionPreview_RejectsUnsupportedSchemaAndInvalidBindings()
     {
         using var host = new AgentDefinitionAdministrationWebApplicationFactory();
         using var http = host.CreateClient();
         var token = TestContext.Current.CancellationToken;
         const string path = "/api/v1/agents/assistant/definitions";
         var request = Tutor();
-        using var invalid = await http.PostAsJsonAsync(path, request with { SchemaVersion = 1 }, token);
+        using var invalid = await http.PostAsJsonAsync(path, request with { SchemaVersion = 2 }, token);
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         var client = new AgentDefinitionAdminClient(http);
         await client.PublishAsync("assistant", request, token);
@@ -95,7 +97,7 @@ public sealed class AgentDefinitionAdministrationProtocolTests(
         Assert.DoesNotContain("private-override", await response.Content.ReadAsStringAsync(token), StringComparison.Ordinal);
         var literal = await client.PublishAsync("assistant",
             AgentDefinitionTestData.CreatePublishRequest("literal") with { SchemaVersion = 1 }, token);
-        Assert.Equal(2, literal.SchemaVersion);
+        Assert.Equal(1, literal.SchemaVersion);
         Assert.Empty((await client.GetInstructionArgumentsAsync("assistant", "literal", token))!.InstructionArgumentDefinitions);
         Assert.Equal(0, host.ComparisonAttempts);
         Assert.Equal(0, host.EvaluationFactory.RequestCount);

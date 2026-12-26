@@ -21,8 +21,8 @@ Blazor administration client, `Markdig`, `BlazorMarkdownEditor`, PostgreSQL defi
 and the current Agent Framework execution/evaluation/realtime services. No new host or service.
 
 **Storage**: PostgreSQL remains the authority for immutable definition JSONB snapshots and
-tenant-qualified session state. Add declarations as definition schema version 2; retain schema
-version 1 compatibility. Persist only a keyed binding fingerprint in version-qualified durable
+tenant-qualified session state. Add optional declarations directly to definition schema 1.
+Persist only a keyed binding fingerprint in version-qualified durable
 session state. Redis remains a revision-qualified cache only. No relational migration is expected.
 
 **Testing**: Existing xUnit v3 / Microsoft.Testing.Platform suites: `CasCap.Backend.Tests`,
@@ -109,8 +109,8 @@ add no project, package or database table.
   Apply only safe blank-line insertions around parser-recognized headings; retain source wording,
   soft/hard breaks and fenced content. Never reformat on load or save. Render Markdig output with
   raw HTML disabled, sanitize links, and show image/resource references without fetching them.
-- Count source and resolved instruction text in Unicode code points. Do not present an ungrounded
-  token estimate: show it as unavailable unless an exact estimator and basis are available. Keep
+- Count Unicode code points and use Microsoft.ML.Tokenizers with `cl100k_base` locally in
+  WebAssembly for source and on the server for resolved previews. Keep
   template size, resolved size, full context and billed usage distinct.
 - Add optional versioned argument declarations to agent definitions. Use one case-sensitive
   `{{Name}}` parser/resolver for instruction text and default prompt, with escaped `\{{`, one-pass
@@ -135,8 +135,8 @@ Agentizr owns the runtime and typed client. Before coordinated rollout, each dow
 owner separately records checks of defaults, overrides, resume and fresh starts in their own
 repository. These are rollout checks, not Agentizr implementation tasks or acceptance evidence.
 
-Read published schema 1 definitions without rewriting
-them; publish new versions as schema 2. Reject pre-envelope session and snapshot resume before
+Keep all publications on schema 1 without rewriting existing definitions.
+Reject pre-envelope session and snapshot resume before
 inference, prompt for a fresh session and leave old records untouched. No session backfill or
 older-client adapter is needed. Roll back only to a pair that can read all published definitions.
 

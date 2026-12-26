@@ -1,6 +1,6 @@
 namespace CasCap.AgentRuntime.Contracts.V1;
 
-/// <summary>Requests a transient rendering of an unpublished schema 2 document.</summary>
+/// <summary>Requests a transient rendering of an unpublished schema 1 document.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record InstructionDraftPreviewRequest
 {

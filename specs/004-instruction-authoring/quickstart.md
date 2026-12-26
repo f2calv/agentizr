@@ -49,7 +49,8 @@ values appear at every template occurrence; inserted template-looking values are
 
 1. Publish two synthetic versions that differ by one added instruction, one removed instruction
    and heading spacing. Select both from history, verify their version labels and all three changes,
-   swap sides, and reload the shareable route. Missing or unauthorized versions show an error rather
+   change each version independently using its dropdown, swap sides and reload the shareable route.
+   Missing or unauthorized versions show an error rather
    than substituting another version.
 2. In a draft with an MD022 issue, review the indicated fix and before/after text. Accept it and
    confirm words, soft wraps, hard breaks, list/quote structure and fenced code are unchanged.
@@ -57,8 +58,8 @@ values appear at every template occurrence; inserted template-looking values are
 3. Toggle Source and Markdown Preview on a selected immutable version and on unsaved edits. Confirm selection,
    dirty warnings and source content remain unchanged; HTML, unsafe links and image resources are inert.
 4. Change versions and edit instructions. Confirm the adjacent count is Unicode code points, empty
-   text is zero, preview toggling leaves the count unchanged, and token estimate is either labeled
-   with its tokenizer/basis or shown unavailable.
+   text is zero, preview toggling leaves the count unchanged, and both source and resolved
+   token estimates name `cl100k_base`.
 5. Preview a synthetic tutor with defaults, then with `Language=French` and
    `BaseLanguage=German`. Confirm both resolved texts use the same choices at every occurrence and
    the stored definition is unchanged.
@@ -106,7 +107,7 @@ End with a recap.
 ```
 
 Reviewer key: removed confirmation, added a blank line and added a recap. Source size counts
-Unicode code points. No tokenizer is configured, so the estimate is unavailable.
+Unicode code points. The local `cl100k_base` estimate excludes other context and billed usage.
 
 ## Separate rollout checks
 

@@ -52,7 +52,7 @@ internal sealed class ConfigurationAgentDefinitionStore(
             ? [new AgentDefinitionHistoryItem
             {
                 DefinitionVersion = definition.Version,
-                SchemaVersion = definition.Agent.InstructionArgumentDefinitions.Length == 0 ? 1 : 2,
+                SchemaVersion = 1,
                 IsActive = true,
             }]
             : [];
@@ -107,7 +107,7 @@ internal sealed class ConfigurationAgentDefinitionStore(
             ? new AgentDefinitionSnapshotItem
             {
                 Definition = definition,
-                SchemaVersion = definition.Agent.InstructionArgumentDefinitions.Length == 0 ? 1 : 2,
+                SchemaVersion = 1,
                 IsActive = true,
             }
             : null;

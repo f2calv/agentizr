@@ -15,7 +15,7 @@ schema-versioned definition snapshot. `AgentConfig` is the canonical agent entit
 | `allowFreeText` | Boolean | When false, non-empty choice lists constrain accepted values. |
 
 The optional `instructionArgumentDefinitions` collection belongs to the immutable agent definition
-in schema version 2. Schema version 1 loads as an empty collection. Every declaration is unique by
+in schema version 1. Omission means an empty collection. Every declaration is unique by
 ordinal name. Only an omitted optional argument without a default resolves to an empty string.
 
 ## InstructionArguments
@@ -80,6 +80,6 @@ named session snapshots copy the matching envelope.
 | `prompt` | String | Resolved default prompt shown to the authorized caller. |
 | `instructions` | String | Resolved system instructions shown to the authorized caller. |
 | `instructionCodePoints` | Integer | Unicode code-point count of resolved instructions. |
-| `tokenEstimate` | Nullable object | Optional count with explicit tokenizer/basis; null means unavailable. |
+| `tokenEstimate` | Nullable object | Local `cl100k_base` count of resolved instructions only; null means unavailable. |
 
 Preview is transient and never invokes inference, tools, publication, evaluation or activation.

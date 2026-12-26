@@ -1,8 +1,13 @@
 <p class="instruction-size">Instruction source: @InstructionSize.Count(Value) Unicode code points.
-    Token estimate: unavailable. This is not full context or billed usage.</p>
+    Token estimate: @Estimate.Count (@Estimate.Basis). This is not full context or billed usage.</p>
 
 @code {
     /// <summary>Gets or sets the unrendered instruction source.</summary>
     [Parameter, EditorRequired]
     public string Value { get; set; } = string.Empty;
+
+    private InstructionTokenEstimate Estimate { get; set; } = default!;
+
+    /// <inheritdoc/>
+    protected override void OnParametersSet() => Estimate = InstructionSize.Estimate(Value);
 }

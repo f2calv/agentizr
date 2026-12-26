@@ -22,8 +22,21 @@ async function review(page, origin) {
     }
 
     await page.goto(`${origin}/apps/app-a/agents/assistant?version=v2`);
+    await page.getByText('Token estimate: 4 (cl100k_base)', { exact: false }).waitFor();
     await activate(link('v1'));
+    const hasBorder = element => parseFloat(getComputedStyle(element).borderTopWidth) > 0;
+    assert.ok(await link('Compare v1 with v2').evaluate(hasBorder));
     await activate(link('Compare v1 with v2'));
+    assert.ok(await link('Swap sides').evaluate(hasBorder));
+    const original = page.getByRole('combobox', { name: 'Original version' });
+    const revised = page.getByRole('combobox', { name: 'Revised version' });
+    await original.selectOption('v2');
+    await page.getByText('No changes.', { exact: true }).waitFor();
+    await revised.selectOption('v1');
+    await page.locator('td.removed').filter({ hasText: 'New rule' }).waitFor();
+    assert.match(page.url(), /left=v2&right=v1$/);
+    await activate(link('Swap sides'));
+    await link('Original: v1').waitFor();
     await activate(link('Swap sides'));
     await link('Original: v2').waitFor();
     await page.reload();

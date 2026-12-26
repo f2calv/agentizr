@@ -150,14 +150,11 @@ internal sealed class AgentDefinitionAdministrationService(
         var (definition, error) = ParseDefinition(agentName, request.Definition, request.SchemaVersion, request.DefinitionVersion);
         if (definition is null)
             return new AgentDefinitionPublishOutcome { ValidationError = error };
-        const int publicationSchema = 2;
-        if (!policyConfig.Value.SupportedSchemaVersions.Contains(publicationSchema))
-            return new AgentDefinitionPublishOutcome { ValidationError = "New publications require definition schema version 2." };
         try
         {
             await administrationStore.PublishAsync(
                 definition,
-                publicationSchema,
+                request.SchemaVersion,
                 actorContext.ActorId,
                 request.ChangeReason,
                 cancellationToken);
@@ -414,10 +411,8 @@ internal sealed class AgentDefinitionAdministrationService(
 
     private string? ValidatePayload(string agentName, AgentDefinitionPayload payload, int schemaVersion)
     {
-        if (schemaVersion is not (1 or 2) || !policyConfig.Value.SupportedSchemaVersions.Contains(schemaVersion))
+        if (schemaVersion != 1 || !policyConfig.Value.SupportedSchemaVersions.Contains(schemaVersion))
             return $"Schema version {schemaVersion} is not supported.";
-        if (schemaVersion == 1 && payload.Agent.InstructionArgumentDefinitions is not { Length: 0 })
-            return "Instruction argument declarations require definition schema version 2.";
         if (payload.MetadataFilters is null)
             return "Metadata filters cannot be null.";
         if (KnowledgeMetadata.ValidateFilters(payload.MetadataFilters).FirstOrDefault() is { } filterError)

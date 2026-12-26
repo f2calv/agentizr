@@ -11,8 +11,8 @@ existing ownership and create duplicate policy.
 
 ## Decision: use versioned JSON definitions and optional V1 request properties
 
-**Rationale**: Add declarations to the next supported definition schema while continuing to read
-schema 1 as definitions without arguments. Optional V1 bindings allow omission when defaults apply.
+**Rationale**: Extend schema 1 directly. Without declarations, text remains literal.
+Optional V1 bindings allow omission when defaults apply.
 Pair the runtime with its matching typed client rather than supporting mixed versions.
 Downstream owners verify their applications separately before rollout.
 Keep all parameter declarations inside the immutable definition.
@@ -47,18 +47,18 @@ resources in preview.
 **Alternatives considered**: Adding a second editor/Markdown stack would duplicate UI dependencies;
 automatic whole-document formatting could alter wording, wrapping or code.
 
-## Decision: no default token estimate
+## Decision: count tokens locally with a named reference vocabulary
 
-**Rationale**: Existing tokenizer support is tied to a specific `cl100k_base` document-processing
-profile, not every provider's prompt tokenizer. Report Unicode code-point counts exactly and mark a
-token estimate unavailable unless its tokenizer and basis are known.
+**Rationale**: Reuse the bundled `cl100k_base` vocabulary without sending text to a model.
+The count is exact for that encoding, not necessarily for a model such as Qwen 3.5.
 **Alternatives considered**: A character-ratio estimate would be misleading and would conflate
 resolved instructions, full model context and billed usage.
 
 ## Decision: compare versions in the authorized browser view
 
 **Rationale**: Existing per-version reads already enforce tenant/version authorization. Use those
-reads for each selection and produce a client-side, linear-space line diff; the route carries only
+reads for each selection, populate both selectors from all history pages including archived
+versions and produce a client-side, linear-space line diff; the route carries only
 version identifiers. No persisted comparison record is needed.
 **Alternatives considered**: A new server-side comparison store or endpoint would add a persistence
 surface without improving authorization or source safety.

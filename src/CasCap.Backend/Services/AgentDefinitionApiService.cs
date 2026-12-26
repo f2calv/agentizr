@@ -1,5 +1,5 @@
 using CasCap.AgentRuntime.Contracts.V1;
-using System.Text;
+using CasCap.Client.Models;
 using System.Text.Json;
 
 namespace CasCap.Services;
@@ -63,7 +63,7 @@ public sealed class AgentDefinitionApiService
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var (definition, error) = _administrationSvc.ParseDefinition(agentName, request.Definition, 2, "draft");
+        var (definition, error) = _administrationSvc.ParseDefinition(agentName, request.Definition, 1, "draft");
         return definition is null ? (null, error) : PreviewInstructions(definition, request.InstructionArguments, null);
     }
 
@@ -80,7 +80,8 @@ public sealed class AgentDefinitionApiService
                 DefinitionVersion = version,
                 Instructions = result.Instructions,
                 Prompt = result.Prompt,
-                InstructionCodePoints = result.Instructions.EnumerateRunes().Count(),
+                InstructionCodePoints = InstructionSize.Count(result.Instructions),
+                TokenEstimate = InstructionSize.Estimate(result.Instructions),
             }, null);
         }
         catch (ValidationException exception)

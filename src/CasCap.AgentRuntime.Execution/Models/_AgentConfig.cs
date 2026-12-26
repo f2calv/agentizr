@@ -32,7 +32,7 @@ public record AgentConfig
     /// </summary>
     public string? Instructions { get; init; }
 
-    /// <summary>Schema 2 declarations shared by the instructions and default prompt. Empty means literal text.</summary>
+    /// <summary>Optional declarations shared by the instructions and default prompt. Empty means literal text.</summary>
     public InstructionArgumentDeclaration[] InstructionArgumentDefinitions { get; init; } = [];
 
     /// <summary>
