@@ -28,7 +28,7 @@ internal sealed class PostgresAgentSessionStore(
             agentName, sessionId, GetKey(agentName, definitionVersion, sessionId), sessionStateJson, cancellationToken);
 
     /// <inheritdoc/>
-    public ValueTask DeleteAsync(
+    public ValueTask<bool> DeleteAsync(
         string agentName,
         string sessionId,
         CancellationToken cancellationToken)

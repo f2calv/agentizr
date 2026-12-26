@@ -83,7 +83,10 @@ public static class InstructionMarkdownWarnings
 
         bool IsBlank(int line)
         {
-            return source.AsSpan(Start(line), Start(line + 1) - Start(line)).IsWhiteSpace();
+            var content = source.AsSpan(Start(line), Start(line + 1) - Start(line)).TrimStart();
+            while (!content.IsEmpty && content[0] == '>')
+                content = content[1..].TrimStart();
+            return content.IsEmpty;
         }
     }
 

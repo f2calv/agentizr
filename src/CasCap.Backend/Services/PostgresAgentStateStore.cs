@@ -160,7 +160,7 @@ internal sealed class PostgresAgentStateStore(
     }
 
     /// <summary>Resets only active text state, including rows that predate the session envelope.</summary>
-    internal async ValueTask DeleteSessionAsync(string agentName, string sessionId, CancellationToken cancellationToken)
+    internal async ValueTask<bool> DeleteSessionAsync(string agentName, string sessionId, CancellationToken cancellationToken)
     {
         await using var command = CreateOwnedCommand(agentName, sessionId);
         command.CommandText = """
@@ -171,7 +171,7 @@ internal sealed class PostgresAgentStateStore(
         command.Parameters.AddWithValue("agent", agentName);
         command.Parameters.AddWithValue("session", sessionId);
         command.Parameters.AddWithValue("prefix", SessionKeyPrefix);
-        await ExecuteWriteAsync(command, "state.delete", cancellationToken);
+        return await ExecuteWriteAsync(command, "state.delete", cancellationToken) > 0;
     }
 
     /// <summary>Writes durably using the exact connection that owns the session lock; never reconnects a lost owner.</summary>
@@ -200,13 +200,14 @@ internal sealed class PostgresAgentStateStore(
         await ExecuteWriteAsync(command, value is null ? "state.delete" : "state.write", cancellationToken);
     }
 
-    private async ValueTask ExecuteWriteAsync(NpgsqlCommand command, string operation, CancellationToken cancellationToken)
+    private async ValueTask<int> ExecuteWriteAsync(NpgsqlCommand command, string operation, CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
         try
         {
-            await command.ExecuteNonQueryAsync(cancellationToken);
+            var affected = await command.ExecuteNonQueryAsync(cancellationToken);
             metrics.RecordHa(tenantContext.TenantId, operation, "succeeded", stopwatch.Elapsed);
+            return affected;
         }
         catch
         {

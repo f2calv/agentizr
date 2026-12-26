@@ -176,8 +176,7 @@ public sealed class AgentRunHistoryService(
     private string RedactContent(string text)
     {
         lock (_secretsLock)
-            foreach (var binding in _bindings)
-                text = text.Replace(binding, "[omitted]", StringComparison.Ordinal);
+            text = InstructionBindingRedactor.Redact(text, _bindings);
         return RedactText(text);
     }
 

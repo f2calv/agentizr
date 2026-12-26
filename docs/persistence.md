@@ -106,6 +106,10 @@ ORDER BY id;
 
 ## Privacy And Retention
 
+- When instruction bindings are active, omit escaped JSON strings from retained tool content
+  because escapes can hide bound values from literal matching.
+- Reset removes existing conversation state even after activation switches to a stateless
+  definition. Without existing state, stateless agents still reject reset.
 - The archive stores explicit projections, never provider options, HTTP requests, authentication
   headers, exception messages/stacks, framework sessions or attachment collections.
 - Known execution provider keys are redacted from archive text. Credential/header fields and

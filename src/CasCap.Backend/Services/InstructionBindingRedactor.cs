@@ -30,9 +30,14 @@ internal sealed class InstructionBindingRedactor
     }
 
     /// <summary>Removes literal, case-sensitive matches from a retained message or tool payload.</summary>
-    internal string Redact(string text)
+    internal string Redact(string text) => Redact(text, _sensitive);
+
+    internal static string Redact(string text, string[] exclusions)
     {
-        foreach (var value in _sensitive)
+        // Escapes in JSON-valued strings can hide bindings from literal replacement.
+        if (exclusions.Length != 0 && text.Contains('\\') && text.AsSpan().TrimStart() is ['{' or '[' or '"', ..])
+            return "[omitted]";
+        foreach (var value in exclusions)
             text = text.Replace(value, "[omitted]", StringComparison.Ordinal);
         return text;
     }

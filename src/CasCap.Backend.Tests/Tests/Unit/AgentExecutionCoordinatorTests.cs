@@ -175,7 +175,7 @@ public sealed class AgentExecutionCoordinatorTests
     [InlineData("overrides")]
     public async Task StatelessSessionMutationsAreRejected(string operation)
     {
-        var sessions = new RecordingSessionStore("before");
+        var sessions = new RecordingSessionStore(operation == "reset" ? null : "before");
         var control = CreateStatelessControl(sessions);
         var cancellation = TestContext.Current.CancellationToken;
 
@@ -390,11 +390,11 @@ public sealed class AgentExecutionCoordinatorTests
             return ValueTask.CompletedTask;
         }
 
-        public ValueTask DeleteAsync(
+        public ValueTask<bool> DeleteAsync(
             string agentName,
             string sessionId,
             CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
+            ValueTask.FromResult(initialState is not null || SavedState is not null);
 
         public ValueTask<string?> GetSnapshotAsync(
             string agentName,

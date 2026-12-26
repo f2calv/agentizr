@@ -45,6 +45,12 @@ public sealed class InstructionMarkdownWarningsTests
     }
 
     [Theory]
+    [InlineData("> # Heading\n>\n> Body")]
+    [InlineData("> > Intro\r\n> >\r\n> > # Heading\r\n> >  \r\n> > Body")]
+    public void Check_QuotedBlankLines(string source) =>
+        Assert.Empty(InstructionMarkdownWarnings.Check(source));
+
+    [Theory]
     [InlineData("#")]
     [InlineData("###")]
     [InlineData("######")]

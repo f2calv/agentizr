@@ -60,9 +60,9 @@ public sealed class AgentSessionControlService(
         var definition = await definitionStore.GetAsync(agentName, cancellationToken);
         if (definition is null)
             return false;
-        if (definition.Agent.Stateless)
+        var removed = await sessionStore.DeleteAsync(agentName, sessionId, cancellationToken);
+        if (!removed && definition.Agent.Stateless)
             throw new StatelessAgentSessionException();
-        await sessionStore.DeleteAsync(agentName, sessionId, cancellationToken);
         return true;
     }
 

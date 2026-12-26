@@ -35,10 +35,10 @@ public sealed class InstructionBindingContinuityTests
         {
             Instructions = "Teach French",
             Prompt = "Start French",
-            Values = new Dictionary<string, string> { ["Language"] = "French", ["Code"] = "7319", ["Role"] = "assistant" },
+            Values = new Dictionary<string, string> { ["Language"] = "French", ["Code"] = "7319", ["Role"] = "assistant", ["Quoted"] = "A\"B" },
         }, history);
         var payload = JsonSerializer.Deserialize<JsonElement>(
-            """{"French":7319,"7319":[7319,17],"[omitted]":"kept","nested":{"key-French":"French"}}""");
+            """{"French":7319,"7319":[7319,17],"[omitted]":"kept","nested":{"key-French":"French","result":"{\"value\":\"A\\\"B\"}"}}""");
         var raw = JsonSerializer.Serialize(new { role = "assistant", callId = "call-7319", arguments = payload, result = payload });
         using var session = JsonDocument.Parse(CommonAgentSessionCodec.ProtectContent(raw, redactor));
         var message = session.RootElement;
@@ -80,6 +80,7 @@ public sealed class InstructionBindingContinuityTests
             Assert.DoesNotContain("French", item.GetRawText(), StringComparison.Ordinal);
             Assert.DoesNotContain("7319", item.GetRawText(), StringComparison.Ordinal);
             Assert.Equal("kept", item.GetProperty("[omitted]").GetString());
+            Assert.Equal("[omitted]", item.GetProperty("nested").GetProperty("result").GetString());
             Assert.Equal(4, item.EnumerateObject().Select(property => property.Name).Distinct().Count());
             var array = Assert.Single(item.EnumerateObject(), property => property.Value.ValueKind == JsonValueKind.Array).Value;
             Assert.Equal(17, array[1].GetInt32());
@@ -152,8 +153,10 @@ public sealed class InstructionBindingContinuityTests
         return (history, factory);
     }
 
-    [Fact]
-    public async Task Resume_ActivationPreservesVersionUntilReset()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Resume_ActivationPreservesVersionUntilReset(bool stateless)
     {
         var token = TestContext.Current.CancellationToken;
         var tenant = new StaticTenantContext();
@@ -172,7 +175,7 @@ public sealed class InstructionBindingContinuityTests
         definitions.Active = first with
         {
             Version = "2",
-            Agent = first.Agent with { InstructionArgumentDefinitions = [Language with { DefaultValue = "French" }] },
+            Agent = first.Agent with { Stateless = stateless, InstructionArgumentDefinitions = [Language with { DefaultValue = "French" }] },
         };
         await coordinator.ExecuteAsync(request, token);
         Assert.Equal("Teach German", executor.Context!.Definition.Agent.Instructions);
@@ -184,6 +187,8 @@ public sealed class InstructionBindingContinuityTests
         Assert.Null(await sessions.GetAsync("assistant", "2", "one", token));
         definitions.Available = true;
         Assert.True(await control.ResetAsync("assistant", "one", token));
+        if (stateless)
+            await Assert.ThrowsAsync<StatelessAgentSessionException>(async () => await control.ResetAsync("assistant", "one", token));
         await coordinator.ExecuteAsync(request, token);
         Assert.Equal("Teach French", executor.Context.Definition.Agent.Instructions);
         Assert.Null(executor.Context.SessionStateJson);
