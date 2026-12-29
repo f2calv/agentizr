@@ -119,6 +119,14 @@ public partial class AgentDetails(
         return LoadHistoryAsync();
     }
 
+    // The selected version can be on another history page, so fall back to its loaded snapshot.
+    private (string Original, string Revised) OrderByPublication(string selected, AdministrationDefinitionVersionResponse item)
+    {
+        var selectedAt = _history?.Value?.Items.FirstOrDefault(version => version.DefinitionVersion == selected)?.PublishedAtUtc
+            ?? _selected?.Value?.PublishedAtUtc;
+        return selectedAt > item.PublishedAtUtc ? (item.DefinitionVersion, selected) : (selected, item.DefinitionVersion);
+    }
+
     private static string DescribeChanges(AdministrationDefinitionVersionResponse item) =>
         item.ChangedProperties.Count == 0 ? "no definition changes" : string.Join(", ", item.ChangedProperties);
 

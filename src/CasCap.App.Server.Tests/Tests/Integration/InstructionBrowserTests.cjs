@@ -30,6 +30,8 @@ async function review(page, origin) {
     assert.ok(await link('Swap sides').evaluate(hasBorder));
     const original = page.getByRole('combobox', { name: 'Original version' });
     const revised = page.getByRole('combobox', { name: 'Revised version' });
+    await page.locator('td.removed').first().waitFor();
+    assert.deepEqual([await original.inputValue(), await revised.inputValue()], ['v1', 'v2']);
     await original.selectOption('v2');
     await page.getByText('No changes.', { exact: true }).waitFor();
     await revised.selectOption('v1');

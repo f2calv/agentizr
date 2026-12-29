@@ -117,11 +117,12 @@ else
                                 </td>
                                 <td>
                                     <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
-                                        @if (SelectedVersion is { } left && left != item.DefinitionVersion)
+                                        @if (SelectedVersion is { } selected && selected != item.DefinitionVersion)
                                         {
+                                            var (original, revised) = OrderByPublication(selected, item);
                                             <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
-                                                       Href="@DefinitionComparison.Path(AppId, AgentName, left, item.DefinitionVersion)">
-                                                Compare @left with @item.DefinitionVersion
+                                                       Href="@DefinitionComparison.Path(AppId, AgentName, original, revised)">
+                                                Compare @original with @revised
                                             </MudButton>
                                         }
                                         @if (item.DefinitionVersion != ActiveVersion)

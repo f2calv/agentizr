@@ -23,7 +23,8 @@ else
             var label = original ? "Original" : "Revised";
             <div>
                 <MudLink Href="@VersionPath(version)">@label: @version</MudLink>
-                <select aria-label="@($"{label} version")" value="@version" disabled="@(Versions.Length == 0)"
+                @* Recreate when history arrives; Blazor does not reapply an unchanged value to replaced options. *@
+                <select @key="Versions" aria-label="@($"{label} version")" value="@version" disabled="@(Versions.Length == 0)"
                         @onchange="args => SelectVersion(original, args)">
                     @if (!Versions.Any(item => item.DefinitionVersion == version))
                     {

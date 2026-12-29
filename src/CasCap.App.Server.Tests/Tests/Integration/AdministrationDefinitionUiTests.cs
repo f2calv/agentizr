@@ -32,7 +32,8 @@ public sealed class AdministrationDefinitionUiTests
     {
         using var handler = new DefinitionHandler("v3") { Scenario = "compare" };
         var history = await RenderAsync<AgentDetails>(handler, AgentParameters(), $"?version={left}");
-        Assert.Contains($"compare?left={left}&amp;right={right}", history, StringComparison.Ordinal);
+        Assert.Contains("compare?left=v1&amp;right=v2", history, StringComparison.Ordinal);
+        Assert.DoesNotContain("compare?left=v2&amp;right=v1", history, StringComparison.Ordinal);
         handler.Requests.Clear();
         var html = await RenderAsync<DefinitionComparison>(handler, AgentParameters(), $"?left={left}&right={right}");
         Assert.Contains($"Original: {left}", html, StringComparison.Ordinal);
@@ -654,8 +655,8 @@ public sealed class AdministrationDefinitionUiTests
                     {
                         Items =
                         [
-                            new() { DefinitionVersion = "v2", IsActive = activeVersion == "v2", ChangedProperties = ["instructions"] },
-                            new() { DefinitionVersion = "v1", IsArchived = Scenario == "compare", IsActive = activeVersion == "v1", ChangedProperties = ["initial version"] },
+                            new() { DefinitionVersion = "v2", PublishedAtUtc = DateTimeOffset.UnixEpoch.AddDays(1), IsActive = activeVersion == "v2", ChangedProperties = ["instructions"] },
+                            new() { DefinitionVersion = "v1", PublishedAtUtc = DateTimeOffset.UnixEpoch, IsArchived = Scenario == "compare", IsActive = activeVersion == "v1", ChangedProperties = ["initial version"] },
                         ],
                         TotalCount = 2,
                         Page = 1,
