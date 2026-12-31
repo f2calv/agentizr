@@ -47,6 +47,12 @@ description: Debug Agentizr agent definitions using synthetic fixtures, transien
 - For retained evidence use operational evaluations with approved registered suites, an
   inactive candidate, history enabled and explicit retention. A transient report does not
   appear in that history or satisfy an activation policy.
+  Machine callers use the same runner without the admin site: POST an `EvaluationRequest`
+  to `/api/v1/agents/{agent}/definitions/operational-evaluations/preview`, then send
+  `{ request, previewDigest }` to the same path without `/preview`. The response streams
+  events; the last one carries the report. A run stops after 300 seconds, so split suites
+  beyond about 45 single-turn cases. A profile such as Edge works only when the registered
+  suite lists it in `profileIds`.
 
 ## Preview and dispatch
 
@@ -87,3 +93,6 @@ $helper = Join-Path $skills 'agentizr-evaluation/scripts/Invoke-AgentExperiment.
 5. Only with approval, recheck the active reference, publish one inactive snapshot, compare
    readback against the tested text and all unchanged fields, then use guarded activation
    with the observed active version. Verify active and prior versions. Never retry blindly.
+6. To publish a copy of a stored version, remove the server-added `name` and `version` from its
+   `definition` and send `schemaVersion` 1, even when the source reports 2. Definitions with
+   arguments need an instruction binding key on the server before saved sessions can start.
