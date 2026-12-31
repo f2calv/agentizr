@@ -1,6 +1,6 @@
 namespace CasCap.Services;
 
-/// <summary>Removes echoes of transient values and rendered text before conversation retention.</summary>
+/// <summary>Removes echoes of private values and rendered text before conversation retention.</summary>
 internal sealed class InstructionBindingRedactor
 {
     private readonly Lock _gate = new();
@@ -20,7 +20,7 @@ internal sealed class InstructionBindingRedactor
     {
         if (resolved.Values.Count == 0)
             return;
-        var values = resolved.Values.Values.Append(resolved.Instructions).Append(resolved.Prompt)
+        var values = resolved.PrivateValues.Append(resolved.Instructions).Append(resolved.Prompt)
             .Where(value => !string.IsNullOrEmpty(value)).ToArray();
         if (_history is not null)
             foreach (var value in values)

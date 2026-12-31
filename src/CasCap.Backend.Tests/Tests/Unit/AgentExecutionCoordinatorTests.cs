@@ -298,7 +298,7 @@ public sealed class AgentExecutionCoordinatorTests
         }
     }
 
-    internal sealed class StaticDefinitionStore(bool stateless = false, bool parameterized = false) : IAgentDefinitionStore
+    internal sealed class StaticDefinitionStore(bool stateless = false, bool parameterized = false, bool freeText = false) : IAgentDefinitionStore
     {
         public ValueTask<AgentDefinition?> GetAsync(string agentName, CancellationToken cancellationToken) =>
             ValueTask.FromResult<AgentDefinition?>(new AgentDefinition
@@ -314,7 +314,7 @@ public sealed class AgentExecutionCoordinatorTests
                     Instructions = parameterized ? "Teach {{Language}}" + BaseLanguage(agentName) : "fixed instructions",
                     InstructionArgumentDefinitions = !parameterized ? [] : agentName == "tutor"
                         ? [Language, Language with { Name = "BaseLanguage", DefaultValue = "English", Choices = ["English", "German"] }]
-                        : [Language],
+                        : [freeText ? Language with { AllowFreeText = true, Choices = [] } : Language],
                     Stateless = stateless,
                 },
                 Provider = new ProviderConfig

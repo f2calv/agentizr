@@ -11,4 +11,8 @@ internal sealed class ResolvedInstructionBindings
 
     /// <summary>Gets effective values, including defaults and omitted optional arguments.</summary>
     public required IReadOnlyDictionary<string, string> Values { get; init; }
+
+    /// <summary>Gets the values to keep out of retained content.</summary>
+    /// <remarks>Excludes choices listed by the definition: they are already published and occur in ordinary answers.</remarks>
+    public required IReadOnlyCollection<string> PrivateValues { get; init; }
 }

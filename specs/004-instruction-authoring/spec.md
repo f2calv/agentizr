@@ -77,8 +77,9 @@ publication. Callers can adapt one definition to different lessons without copyi
   values by tenant and session. Substitute only in instructions and default prompts. Text may
   influence model requests but grants no authority. Determine allowed tools, permissions, providers
   and lifecycle rules independently from trusted server policy. Authorize every tool call against
-  that policy before dispatch. Exclude source and values from URLs. Never persist or log raw argument values or resolved
-  instructions or prompts.
+  that policy before dispatch. Exclude source and values from URLs. Never persist or log free-text argument values or
+  resolved instructions or prompts. Values listed as choices are already published in the definition and stay
+  readable in retained conversations, because an exercise can depend on them.
 - **FR-005**: In parameterized text, `{{Language}}` references a case-sensitive name (ASCII letter,
   then letters, digits or underscores). `\{{` emits literal `{{`, including in code examples.
   Reject malformed or undeclared references. Only declarations supply defaults. Ordinary Markdown

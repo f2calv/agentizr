@@ -45,6 +45,9 @@ internal static class InstructionArgumentResolver
         return new()
         {
             Values = values,
+            PrivateValues = [.. agent.InstructionArgumentDefinitions
+                .Where(declaration => !declaration.Choices.Contains(values[declaration.Name], StringComparer.Ordinal))
+                .Select(declaration => values[declaration.Name])],
             Instructions = Substitute(agent.Instructions ?? string.Empty, values),
             Prompt = prompt ?? defaultPrompt,
         };

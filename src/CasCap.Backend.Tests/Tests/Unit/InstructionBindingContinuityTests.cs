@@ -36,6 +36,7 @@ public sealed class InstructionBindingContinuityTests
             Instructions = "Teach French",
             Prompt = "Start French",
             Values = new Dictionary<string, string> { ["Language"] = "French", ["Code"] = "7319", ["Role"] = "assistant", ["Quoted"] = "A\"B" },
+            PrivateValues = ["French", "7319", "assistant", "A\"B"],
         }, history);
         var payload = JsonSerializer.Deserialize<JsonElement>(
             """{"French":7319,"7319":[7319,17],"[omitted]":"kept","nested":{"key-French":"French","result":"{\"value\":\"A\\\"B\"}"}}""");
@@ -87,6 +88,27 @@ public sealed class InstructionBindingContinuityTests
         }
     }
 
+    // A blanked "Say in German" cue left a resumed tutor without its exercise.
+    [Fact]
+    public async Task Retention_KeepsListedChoices()
+    {
+        var definition = await new StaticDefinitionStore(parameterized: true).GetAsync("assistant", TestContext.Current.CancellationToken);
+        Assert.NotNull(definition);
+        definition = definition with
+        {
+            Agent = definition.Agent with
+            {
+                Instructions = "Teach {{Language}} to {{Learner}}",
+                InstructionArgumentDefinitions = [Language, Language with { Name = "Learner", AllowFreeText = true, DefaultValue = null }],
+            },
+        };
+        var resolved = InstructionArgumentResolver.Resolve(definition, new Dictionary<string, string> { ["Learner"] = "Ada" });
+        var redactor = new InstructionBindingRedactor(resolved);
+        Assert.Equal("Say in German: hello, [omitted].", redactor.Redact("Say in German: hello, Ada."));
+        Assert.Equal("[omitted]", redactor.Redact(resolved.Instructions));
+        Assert.Equal("German", resolved.Values["Language"]);
+    }
+
     [Fact]
     public async Task Retention_FrameworkToolRoundTrip()
     {
@@ -94,7 +116,7 @@ public sealed class InstructionBindingContinuityTests
         var tenant = new StaticTenantContext();
         var state = new AgentRuntimeState();
         var sessions = new InMemoryAgentSessionStore(state, tenant);
-        var definitions = new StaticDefinitionStore(parameterized: true);
+        var definitions = new StaticDefinitionStore(parameterized: true, freeText: true);
         var definition = await definitions.GetAsync("assistant", token);
         Assert.NotNull(definition);
         var values = new Dictionary<string, string> { ["Language"] = "French" };
@@ -247,8 +269,9 @@ public sealed class InstructionBindingContinuityTests
             OutputText = "ok",
             SessionStateJson = """{"messages":[{"text":"Teach German","arguments":{"value":"German"}}]}""",
         });
-        var coordinator = CreateCoordinator(sessions, new(), executor, parameterized: true, config: _config);
-        var control = new AgentSessionControlService(new StaticDefinitionStore(parameterized: true),
+        var definitions = new StaticDefinitionStore(parameterized: true, freeText: true);
+        var coordinator = CreateCoordinator(sessions, new(), executor, config: _config, definitions: definitions);
+        var control = new AgentSessionControlService(definitions,
             new StaticCredentialStore(), sessions, new InMemoryAgentOverrideStore(state, tenant), new StaticSessionCodec(),
             Options.Create(_config), tenant, new ConfiguredAgentSessionLock(new InMemoryAgentSessionLock(), tenant));
         var request = new AgentExecutionRequest { AgentName = "assistant", SessionId = "one", Input = "hello" };
