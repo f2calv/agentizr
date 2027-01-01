@@ -90,6 +90,9 @@ $helper = Join-Path $skills 'agentizr-evaluation/scripts/Invoke-AgentExperiment.
    one million. Report reservations separately. Never infer zero cost from a lost report.
 4. Text does not verify speech recognition, timing or playback. Scripted realtime replay
    verifies grading, not model behaviour. Require separate voice acceptance.
+   When a voice lesson goes silent, read the last retained turn's role and the gap after its last speech first.
+   An assistant turn means the model stopped without a question; a user turn means the reply was lost.
+   The text model can pass a case the voice model fails.
 5. Only with approval, recheck the active reference, publish one inactive snapshot, compare
    readback against the tested text and all unchanged fields, then use guarded activation
    with the observed active version. Verify active and prior versions. Never retry blindly.
