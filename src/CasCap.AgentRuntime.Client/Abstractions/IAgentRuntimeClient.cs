@@ -10,6 +10,10 @@ public interface IAgentRuntimeClient
     public Task<RealtimeCapabilitiesResponse?> CheckRealtimeResumeAsync(
         string agentName, Guid conversationId, CancellationToken cancellationToken);
 
+    /// <summary>Checks a retained reference, optionally returning its messages to their owner.</summary>
+    public Task<RealtimeCapabilitiesResponse?> CheckRealtimeResumeAsync(
+        string agentName, RealtimeResumeCheckRequest request, CancellationToken cancellationToken);
+
     /// <summary>Starts a call with the reviewed policy revision and optional retention consent.</summary>
     public Task<RealtimeCallResponse?> CreateRealtimeCallAsync(
         string agentName, CreateRealtimeCallRequest request, CancellationToken cancellationToken);

@@ -43,6 +43,9 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
     private volatile Notice? _notice;
     private Notice? _warning;
     private string? _playing;
+    private readonly RealtimeStallGuard? _stall;
+    private volatile string? _replyEventId;
+    private volatile bool _replyBlocked;
 
     /// <summary>Initializes a call that has been answered by the provider but is not yet controlled.</summary>
     public RealtimeCallSession(
@@ -59,6 +62,8 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
         _logger = logger;
         DeadlineUtc = options.DeadlineUtc ?? options.TimeProvider.GetUtcNow() + options.MaximumDuration;
         LimitReason = options.Lifecycle?.LimitReason ?? "agent";
+        if (options is { Lifecycle: not null, StalledTurnGrace: { } grace })
+            _stall = new(grace, options.TimeProvider);
     }
 
     /// <summary>Gets the earliest known provider or runtime stop.</summary>
@@ -290,6 +295,7 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
         do
         {
             await WarnIfDueAsync(socket, token);
+            await ContinueIfStalledAsync(socket, token);
         }
         while (await poll.WaitForNextTickAsync(token));
     }
@@ -307,6 +313,42 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
         }
         await SendNoticeAsync(socket, _warning, FormattableString.Invariant($"Lifecycle: endingSoon at {now:O}"), token);
     }
+
+    /// <summary>Asks for one more reply when the last one left both sides waiting and nothing else has happened since.</summary>
+    private async Task ContinueIfStalledAsync(WebSocket socket, CancellationToken token)
+    {
+        if (_stall is null || _warning is not null || !_stall.TakeDue() || !await CanRespondAsync(token))
+            return;
+        await SendSystemMessageAsync(socket, $"stall_{Guid.NewGuid():N}", $"control_{Guid.NewGuid():N}",
+            RealtimeTurnCheck.ContinueNotice, token);
+        await RequestReplyAsync(socket, token);
+        if (_logger.IsEnabled(LogLevel.Information))
+            _logger.LogInformation("{ClassName} continued a realtime call after a reply that left the caller waiting",
+                nameof(RealtimeCallSession));
+    }
+
+    /// <summary>Checks a finished reply unless it obviously asks something or the call is about to end.</summary>
+    private async Task CheckTurnAsync(WebSocket socket, JsonElement response, string responseId, CancellationToken token)
+    {
+        if (_stall is null || _warning is not null || RealtimeTurnCheck.GetText(response) is not { } spoken
+            || RealtimeTurnCheck.EndsWithQuestion(spoken) || !_stall.TryBegin(responseId))
+            return;
+        await SendAsync(socket, RealtimeTurnCheck.CreateRequest(responseId, spoken), token);
+    }
+
+    /// <summary>Requests a reply under its own event identifier, so a rejection can be matched and retried.</summary>
+    private Task RequestReplyAsync(WebSocket socket, CancellationToken token)
+    {
+        var eventId = $"reply_{Guid.NewGuid():N}";
+        _replyBlocked = false;
+        _replyEventId = eventId;
+        return SendAsync(socket, new JsonObject { ["type"] = "response.create", ["event_id"] = eventId }, token);
+    }
+
+    private bool IsBlockedReply(JsonElement error) =>
+        _replyEventId is { } eventId
+        && error.TryGetProperty("event_id", out var rejected) && rejected.GetString() == eventId
+        && error.TryGetProperty("code", out var code) && code.GetString() == "conversation_already_has_active_response";
 
     private async Task ConsumeAsync(WebSocket socket, RealtimeCallRegistry registry, CancellationToken token)
     {
@@ -358,13 +400,16 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
     }
 
     private Task SendNoticeAsync(WebSocket socket, Notice notice, string text, CancellationToken token) =>
+        SendSystemMessageAsync(socket, notice.Id, notice.EventId, text, token);
+
+    private Task SendSystemMessageAsync(WebSocket socket, string id, string eventId, string text, CancellationToken token) =>
         SendAsync(socket, new JsonObject
         {
             ["type"] = "conversation.item.create",
-            ["event_id"] = notice.EventId,
+            ["event_id"] = eventId,
             ["item"] = new JsonObject
             {
-                ["id"] = notice.Id,
+                ["id"] = id,
                 ["type"] = "message",
                 ["role"] = "system",
                 ["content"] = new JsonArray(new JsonObject { ["type"] = "input_text", ["text"] = text }),
@@ -425,20 +470,25 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
                     break;
                 case "output_audio_buffer.stopped" or "output_audio_buffer.cleared" when _playing is not null
                     && root.TryGetProperty("response_id", out var finished) && finished.GetString() == _playing:
+                    if (eventType == "output_audio_buffer.stopped")
+                        _stall?.PlaybackEnded(_playing);
                     _playing = null;
                     _options.Conversation?.PlaybackEnded();
                     break;
                 case "input_audio_buffer.speech_started" when _options.Lifecycle is not null:
                     _responseId = null;
+                    _replyBlocked = false;
+                    _stall?.Reset();
                     if (root.TryGetProperty("item_id", out var started) && started.GetString() is { Length: > 0 } speech)
                         _turns.Start(speech);
                     break;
                 case "input_audio_buffer.committed" when _options.Lifecycle is not null:
                     if (root.TryGetProperty("item_id", out var committed) && committed.GetString() is { } id
                         && _turns.Commit(id) && await CanRespondAsync(cancellationToken))
-                        await SendAsync(socket, new JsonObject { ["type"] = "response.create" }, cancellationToken);
+                        await RequestReplyAsync(socket, cancellationToken);
                     break;
-                case "response.created" when _options.Lifecycle is not null && _turns.CanContinue:
+                case "response.created" when _options.Lifecycle is not null && _turns.CanContinue
+                    && RealtimeTurnCheck.GetReplyId(root.GetProperty("response")) is null:
                     _responseId = root.GetProperty("response").GetProperty("id").GetString();
                     break;
                 case "conversation.item.created" or "conversation.item.added" or "conversation.item.done"
@@ -476,15 +526,34 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
                         root.GetProperty("item_id").GetString()!, "assistant",
                         root.GetProperty("transcript").GetString()!, cancellationToken);
                     break;
+                case "response.done" when RealtimeTurnCheck.GetReplyId(root.GetProperty("response")) is { } checkedReply:
+                    var check = root.GetProperty("response");
+                    _meter.Add(check);
+                    if (RealtimeTurnCheck.FoundStall(check))
+                        _stall?.MarkStalled(checkedReply);
+                    break;
                 case "response.done":
                     var response = root.GetProperty("response");
                     _meter.Add(response);
+                    if (response.TryGetProperty("status", out var status) && status.GetString() == "failed"
+                        && _logger.IsEnabled(LogLevel.Warning))
+                        _logger.LogWarning("{ClassName} realtime reply failed at the provider", nameof(RealtimeCallSession));
                     if (_options.Lifecycle is null || (_responseId is not null && response.TryGetProperty("id", out var responseId)
                         && responseId.GetString() == _responseId))
                     {
+                        if (_responseId is { } spokenReply)
+                            await CheckTurnAsync(socket, response, spokenReply, cancellationToken);
                         _responseId = null;
                         await ExecuteFunctionCallsAsync(socket, response, cancellationToken);
                     }
+                    if (_replyBlocked && await CanRespondAsync(cancellationToken))
+                        await RequestReplyAsync(socket, cancellationToken);
+                    break;
+                case "error" when IsBlockedReply(root.GetProperty("error")):
+                    _replyBlocked = true;
+                    if (_logger.IsEnabled(LogLevel.Information))
+                        _logger.LogInformation("{ClassName} will repeat a reply request once the active reply ends",
+                            nameof(RealtimeCallSession));
                     break;
                 case "error":
                     if (_warning is { } sent && root.GetProperty("error").TryGetProperty("event_id", out var rejected)
@@ -551,7 +620,7 @@ internal sealed class RealtimeCallSession : IAsyncDisposable
             outputs++;
         }
         if (outputs > 0 && await CanRespondAsync(cancellationToken))
-            await SendAsync(socket, new JsonObject { ["type"] = "response.create" }, cancellationToken);
+            await RequestReplyAsync(socket, cancellationToken);
     }
 
     private async Task SendAsync(WebSocket socket, JsonObject message, CancellationToken cancellationToken)

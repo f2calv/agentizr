@@ -366,11 +366,12 @@ public sealed class RealtimeCallProtocolTests : IAsyncLifetime
         using var client = _factory.CreateClient();
         var before = _factory.Handler.RequestCount;
         using var response = await client.PostAsJsonAsync("/api/v1/agents/tutor/realtime/resume-check",
-            new { conversationId = Guid.NewGuid() }, TestContext.Current.CancellationToken);
+            new { conversationId = Guid.NewGuid(), includeMessages = true }, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
         Assert.True(response.Headers.CacheControl?.NoStore);
         var preview = await response.Content.ReadFromJsonAsync<RealtimeCapabilitiesResponse>(TestContext.Current.CancellationToken);
         Assert.False(preview!.ResumeEligible);
+        Assert.Null(preview.Messages);
         Assert.Equal("noAgeExpiry", preview.RetentionLifetime);
         Assert.Equal(before, _factory.Handler.RequestCount);
     }

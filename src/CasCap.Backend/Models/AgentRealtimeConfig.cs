@@ -57,6 +57,13 @@ public sealed record AgentRealtimeConfig : IValidatableObject
     [Range(1, int.MaxValue)]
     public int? ServiceMaximumSeconds { get; init; }
 
+    /// <summary>
+    /// Gets the seconds of silence after a reply that gave the caller nothing to do before the runtime asks the model to
+    /// continue, or null to leave such replies alone. Applies to lifecycle calls.
+    /// </summary>
+    [Range(1, 30)]
+    public int? ContinueStalledTurnSeconds { get; init; }
+
     /// <summary>Gets learner voice access: enabled, disabled, or legacy name-only access when unspecified.</summary>
     public bool? LearnerVoiceEnabled { get; init; }
 
@@ -66,6 +73,9 @@ public sealed record AgentRealtimeConfig : IValidatableObject
     /// <inheritdoc/>
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
+        if (ContinueStalledTurnSeconds.HasValue && ProviderMaximumSeconds is null)
+            yield return new($"{nameof(ContinueStalledTurnSeconds)} needs a lifecycle call, so set {nameof(ProviderMaximumSeconds)}.",
+                [nameof(ContinueStalledTurnSeconds)]);
         if ((MandatoryLimitsOnly || ServiceMaximumSeconds.HasValue) && ProviderMaximumSeconds is null)
             yield return new("A verified provider ceiling is required.", [nameof(ProviderMaximumSeconds)]);
         if (!TurnDetectionTypes.Contains(TurnDetection, StringComparer.Ordinal))

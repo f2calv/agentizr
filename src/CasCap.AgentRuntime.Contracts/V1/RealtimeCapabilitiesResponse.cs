@@ -11,6 +11,11 @@ public sealed record RealtimeCapabilitiesResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ResumeEligible { get; init; }
 
+    /// <summary>Gets the retained messages in order, present only when requested for an eligible reference.</summary>
+    /// <example>[{"role":"assistant","text":"Say in German: I need a map."}]</example>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<RealtimeConversationMessage>? Messages { get; init; }
+
     /// <summary>Gets whether the agent is configured for realtime voice.</summary>
     /// <example>true</example>
     public required bool VoiceEnabled { get; init; }

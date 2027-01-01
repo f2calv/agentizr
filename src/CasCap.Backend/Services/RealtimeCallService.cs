@@ -68,7 +68,8 @@ public sealed class RealtimeCallService
 
     /// <summary>Reads realtime policy for the active tenant-scoped agent without starting a call.</summary>
     public async ValueTask<RealtimeCapabilitiesResponse?> GetCapabilitiesAsync(
-        string agentName, CancellationToken cancellationToken, ClaimsPrincipal? caller = null, Guid? conversationId = null)
+        string agentName, CancellationToken cancellationToken, ClaimsPrincipal? caller = null, Guid? conversationId = null,
+        bool includeMessages = false)
     {
         var definition = await definitionStore.GetAsync(agentName, cancellationToken);
         if (definition is null)
@@ -80,15 +81,15 @@ public sealed class RealtimeCallService
         var identity = McpCallerIdentity.Create(tenantContext.TenantId, caller);
         var corpus = knowledge?.CaptureRetentionCorpusAsync is { } capture ? await capture(cancellationToken) : null;
         var allowed = voiceEnabled && (!knowledgeToolsEnabled || corpus is not null);
-        bool? eligible = null;
-        if (conversationId is { } id)
-            eligible = allowed && identity is not null && (!knowledgeToolsEnabled || knowledge is not null
-                && await CanUseKnowledgeAsync(caller!, knowledge, cancellationToken) && await knowledge.IsCurrentAsync(cancellationToken))
-                && await serviceProvider.GetRequiredService<RealtimeConversationStore>().CanResumeAsync(
-                    tenantContext.TenantId, agentName, definition.Version, caller, id, RetentionIdentity(knowledge, corpus), cancellationToken);
+        RealtimeConversation? saved = null;
+        if (conversationId is { } id && allowed && identity is not null && (!knowledgeToolsEnabled || knowledge is not null
+            && await CanUseKnowledgeAsync(caller!, knowledge, cancellationToken) && await knowledge.IsCurrentAsync(cancellationToken)))
+            saved = await serviceProvider.GetRequiredService<RealtimeConversationStore>().FindResumableAsync(
+                tenantContext.TenantId, agentName, definition.Version, caller, id, RetentionIdentity(knowledge, corpus), cancellationToken);
         return new()
         {
-            ResumeEligible = eligible,
+            ResumeEligible = conversationId.HasValue ? saved is not null : null,
+            Messages = includeMessages ? saved?.GetMessages() : null,
             RetentionLifetime = RealtimeCapabilitiesResponse.NoAgeExpiry,
             Lifecycle = voiceEnabled && identity is not null && definition.Realtime is { ProviderMaximumSeconds: not null } reviewed
                 ? Preview(reviewed, definition.Version, identity, agentName) : null,
@@ -246,6 +247,7 @@ public sealed class RealtimeCallService
                     TimeProvider = clock,
                     DeadlineUtc = policy is not null ? deadline : null,
                     Lifecycle = negotiated ? new(callerId!, definition.Version, conversation?.Id, deadline, policy!.LimitReason) : null,
+                    StalledTurnGrace = realtime.ContinueStalledTurnSeconds is { } stalled ? TimeSpan.FromSeconds(stalled) : null,
                     Knowledge = knowledge,
                     Conversation = conversation,
                     Pricing = runtimeConfig.Value.RealtimePricing.GetValueOrDefault(realtime.Deployment),

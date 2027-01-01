@@ -37,6 +37,7 @@ public sealed class RealtimeConversationTests
         context.Record("item_tutor", "assistant", "Late transcript after interruption");
 
         Assert.Equal("user", Assert.Single(context.Replay())["item"]!["role"]!.GetValue<string>());
+        Assert.Equal("Synthetic question", Assert.Single(context.GetMessages()).Text);
     }
 
     [Theory]

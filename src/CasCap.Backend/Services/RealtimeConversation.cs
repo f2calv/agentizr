@@ -1,3 +1,4 @@
+using CasCap.AgentRuntime.Contracts.V1;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
@@ -62,6 +63,17 @@ internal sealed class RealtimeConversation
         while (Messages.Count > 40 || Messages.Sum(item => item!["text"]!.GetValue<string>().Length) > 32_768)
             Messages.RemoveAt(0);
     }
+
+    /// <summary>Gets the completed utterances for display to their owner.</summary>
+    public IReadOnlyList<RealtimeConversationMessage> GetMessages() =>
+    [
+        .. Messages.Where(item => !string.IsNullOrWhiteSpace(item!["text"]!.GetValue<string>()))
+            .Select(item => new RealtimeConversationMessage
+            {
+                Role = item!["role"]!.GetValue<string>(),
+                Text = item["text"]!.GetValue<string>(),
+            }),
+    ];
 
     /// <summary>Builds text-only provider history; no functions are replayed or executed.</summary>
     public IEnumerable<JsonObject> Replay()

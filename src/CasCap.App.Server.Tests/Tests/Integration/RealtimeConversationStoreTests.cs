@@ -61,9 +61,9 @@ public sealed class RealtimeConversationStoreTests(PostgreSqlFixture postgres) :
         await using (var resumed = await store.OpenAsync(tenant, "tutor", "v1", caller, id, Token))
         {
             Assert.NotNull(resumed);
-            Assert.True(await store.CanResumeAsync(tenant, "tutor", "v1", caller, id, null, Token));
-            Assert.False(await store.CanResumeAsync(tenant, "tutor", "v1", Caller("other"), id, null, Token));
-            Assert.False(await store.CanResumeAsync(tenant, "tutor", "v2", caller, id, null, Token));
+            Assert.NotNull(await store.FindResumableAsync(tenant, "tutor", "v1", caller, id, null, Token));
+            Assert.Null(await store.FindResumableAsync(tenant, "tutor", "v1", Caller("other"), id, null, Token));
+            Assert.Null(await store.FindResumableAsync(tenant, "tutor", "v2", caller, id, null, Token));
             await resumed.FinishAsync(clock.GetUtcNow(), Token);
         }
         clock.Advance(TimeSpan.FromDays(7));
@@ -145,7 +145,7 @@ public sealed class RealtimeConversationStoreTests(PostgreSqlFixture postgres) :
             }, now, Token, ownerId: "owner");
         }
         Assert.Equal(RealtimeCallStatus.Ended, (await calls.GetAsync(tenant, "tutor", id, Token))!.Status);
-        Assert.False(await store.CanResumeAsync(tenant, "tutor", original.Version, caller, conversation, null, Token));
+        Assert.Null(await store.FindResumableAsync(tenant, "tutor", original.Version, caller, conversation, null, Token));
         clock.Advance(TimeSpan.FromDays(7));
         await using var db = await postgres.DbContextFactory.CreateDbContextAsync(Token);
         Assert.True(await db.AgentStates.AnyAsync(state => state.TenantId == tenant
@@ -227,8 +227,8 @@ public sealed class RealtimeConversationStoreTests(PostgreSqlFixture postgres) :
         }
 
         Assert.Null(await store.OpenAsync(tenant, "tutor", "v1", caller, id, Token, "reference-policy-v2"));
-        Assert.False(await store.CanResumeAsync(tenant, "tutor", "v1", caller, id, "reference-policy-v2", Token));
-        Assert.True(await store.CanResumeAsync(tenant, "tutor", "v1", caller, id, policy, Token));
+        Assert.Null(await store.FindResumableAsync(tenant, "tutor", "v1", caller, id, "reference-policy-v2", Token));
+        Assert.NotNull(await store.FindResumableAsync(tenant, "tutor", "v1", caller, id, policy, Token));
         Assert.Null(await store.OpenAsync(tenant, "tutor", "v1", caller, id, Token));
         await using var resumed = await store.OpenAsync(tenant, "tutor", "v1", caller, id, Token, policy);
         Assert.NotNull(resumed);

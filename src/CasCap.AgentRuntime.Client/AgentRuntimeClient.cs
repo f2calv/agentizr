@@ -17,9 +17,16 @@ public sealed class AgentRuntimeClient(HttpClient httpClient) : IAgentRuntimeCli
     /// <inheritdoc/>
     public Task<RealtimeCapabilitiesResponse?> CheckRealtimeResumeAsync(
         string agentName, Guid conversationId, CancellationToken cancellationToken) =>
-        SendJsonAsync<RealtimeResumeCheckRequest, RealtimeCapabilitiesResponse>(
-            HttpMethod.Post, BuildPath(agentName, AgentRuntimeRoutes.RealtimeResumeCheck),
-            new() { ConversationId = conversationId }, cancellationToken);
+        CheckRealtimeResumeAsync(agentName, new RealtimeResumeCheckRequest { ConversationId = conversationId }, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<RealtimeCapabilitiesResponse?> CheckRealtimeResumeAsync(
+        string agentName, RealtimeResumeCheckRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return SendJsonAsync<RealtimeResumeCheckRequest, RealtimeCapabilitiesResponse>(
+            HttpMethod.Post, BuildPath(agentName, AgentRuntimeRoutes.RealtimeResumeCheck), request, cancellationToken);
+    }
 
     /// <inheritdoc/>
     public Task<RealtimeCallResponse?> CreateRealtimeCallAsync(

@@ -38,9 +38,11 @@ response. A retained new call returns a new conversation reference; Resume submi
 with retention enabled. Both require fresh opt-in to `retentionLifetime: "noAgeExpiry"`.
 Call IDs remain distinct and continue to identify hang-up requests.
 
-`POST /api/v1/agents/{agentName}/realtime/resume-check` takes only `conversationId` in
-the JSON body. It returns the current capabilities with `resumeEligible`, without locking
-or updating the conversation. Creation checks access again and takes the exclusive lock.
+`POST /api/v1/agents/{agentName}/realtime/resume-check` takes `conversationId` in the JSON body. It
+returns the current capabilities with `resumeEligible`, without locking or updating the conversation.
+Set `includeMessages` to also receive the retained text as ordered `role` and `text` pairs, so a client
+can show it again. Messages are returned only to their owner and only while the conversation can be resumed.
+A runtime without this option answers 400, so deploy it before clients that ask for messages. Creation checks access again and takes the exclusive lock.
 
 Call creation returns an explicit 409 for stale terms, unavailable retention, missing/foreign history,
 definition changes, overlapping use or a conversation reference submitted without retention.
@@ -83,6 +85,25 @@ At the mandatory deadline stop local media and read `GET /calls/{callId}/summary
 the hang-up budget. A 202 is pending, not a final reason. Use `DELETE /calls/{callId}` for
 explicit End or append `?reason=Inactivity` for a negotiated quiet stop. Only the owner
 settles `MaximumDuration`, which takes precedence when the deadline is already due.
+
+### Replies that leave both sides waiting
+
+A model sometimes ends its turn with a comment such as "Well done" and asks nothing. Set
+`realtime.continueStalledTurnSeconds` (1 to 30, off by default) on a definition with a
+`providerMaximumSeconds` ceiling to recover from this:
+
+1. When a reply finishes without a question mark at its end, the runtime asks the voice model for a one-word
+   verdict outside the conversation: did the reply give the caller anything to do? No phrase list is involved,
+   so it works in any language. The check is text only and counts towards the call's usage.
+2. If not, and the caller stays silent for that many seconds after hearing the whole reply, the runtime adds a
+   private notice and requests one more reply.
+
+Each caller turn gets at most one check and one continuation. New speech, mute, a lost connection, a tool call
+and the final minute all cancel it. Missing playback never triggers it. A wrong verdict makes the model repeat
+the open question, because the notice asks for that first.
+
+The provider can also refuse a reply request while another reply is active. The runtime repeats the request when
+that reply ends, unless the caller has spoken again.
 
 ## Optional Tool Activity
 

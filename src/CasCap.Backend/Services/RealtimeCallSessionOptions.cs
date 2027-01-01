@@ -35,6 +35,9 @@ internal sealed record RealtimeCallSessionOptions
     /// <summary>Gets the negotiated call state when the selected definition supports it.</summary>
     public RealtimeLifecycleState? Lifecycle { get; init; }
 
+    /// <summary>Gets the silence after a reply that asked nothing before the runtime continues, or null when off.</summary>
+    public TimeSpan? StalledTurnGrace { get; init; }
+
     /// <summary>Gets the clock used for elapsed time and mandatory termination.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 

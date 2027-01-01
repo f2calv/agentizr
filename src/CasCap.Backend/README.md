@@ -722,6 +722,7 @@ request wins unless the mandatory deadline is already due when the owner settles
 | `endpoint`, `deployment` | HTTPS root endpoint and realtime deployment; the authority must be allowed by `AllowedProviderAuthorities` |
 | `voice`, `turnDetection`, `eagerness` | Output voice and `semantic_vad` or `server_vad` turn detection |
 | `silenceDurationMs` | Optional positive silence duration for `server_vad` only. For example, `2500` allows a two-second hesitation but delays replies to short commands too. Omit for the provider default. |
+| `continueStalledTurnSeconds` | Optional 1 to 30 seconds of silence after a reply that asked nothing before the runtime asks the model to continue. Needs `providerMaximumSeconds`. See [stalled replies](../../docs/realtime-conversations.md#replies-that-leave-both-sides-waiting) |
 | `transcriptionModel`, `transcriptionLanguage` | Optional user-speech transcription |
 | `maximumDurationMinutes` | Hard ceiling from call start, 1 to 120 minutes; speech and tool activity do not extend it |
 | `tools` | Explicit MCP/runtime built-in tool names; MCP tools must also be exposed by the text agent, while document knowledge requires its own operator and caller grants |

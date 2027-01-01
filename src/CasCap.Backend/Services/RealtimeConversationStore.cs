@@ -83,19 +83,20 @@ internal sealed class RealtimeConversationStore(IServiceScopeFactory scopeFactor
         }
     }
 
-    internal async Task<bool> CanResumeAsync(string tenantId, string agentName, string version,
+    /// <summary>Reads the caller's conversation without locking it, or returns null when it cannot be resumed.</summary>
+    internal async Task<RealtimeConversation?> FindResumableAsync(string tenantId, string agentName, string version,
         ClaimsPrincipal? caller, Guid id, string? policy, CancellationToken cancellationToken)
     {
         if (id == Guid.Empty || GetSessionId(caller, id) is not { } session)
-            return false;
+            return null;
         await using var scope = scopeFactory.CreateAsyncScope();
         if (scope.ServiceProvider.GetService<IDbContextFactory<AgentRuntimeDbContext>>() is null)
-            return false;
+            return null;
         var store = ActivatorUtilities.CreateInstance<PostgresAgentStateStore>(
             scope.ServiceProvider, new FixedTenantContext(tenantId));
         var key = AgentStateKey.CreateRedis(StateKind, tenantId, agentName, SchemaVersion, session);
         var context = await store.GetAsync<RealtimeConversation>(key, cancellationToken, useCache: false);
         return context is not null && context.DefinitionVersion == version && context.RetentionPolicyId == policy
-            && context.Replay().Any();
+            && context.Replay().Any() ? context : null;
     }
 }
