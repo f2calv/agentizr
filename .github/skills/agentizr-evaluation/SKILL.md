@@ -93,6 +93,8 @@ $helper = Join-Path $skills 'agentizr-evaluation/scripts/Invoke-AgentExperiment.
    When a voice lesson goes silent, read the last retained turn's role and the gap after its last speech first.
    An assistant turn means the model stopped without a question; a user turn means the reply was lost.
    The text model can pass a case the voice model fails.
+   For prompt wording, replay short synthetic moments on the realtime deployment itself over its WebSocket, text in and
+   audio out. A few runs per moment are cheap and judge the model that callers hear. They still do not reproduce long calls.
 5. Only with approval, recheck the active reference, publish one inactive snapshot, compare
    readback against the tested text and all unchanged fields, then use guarded activation
    with the observed active version. Verify active and prior versions. Never retry blindly.
